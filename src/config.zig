@@ -28,6 +28,7 @@ const font_constants = @import("font/constants.zig");
 const font_spec = @import("font/spec.zig");
 const terminal_size = @import("font/terminal_size.zig");
 const physical_key = @import("physical_key.zig");
+const hotkey_status = @import("hotkey_status.zig");
 const command_menu = @import("command_menu.zig");
 const input_policy = @import("input_policy.zig");
 const pane_layout = @import("pane_layout.zig");
@@ -614,6 +615,114 @@ pub fn capturedHotkeyText(buf: []u8, key_code: u32, modifiers: u32) ?[]const u8 
         .ok => |reread| if (std.meta.eql(reread, parsed)) text else null,
         else => null,
     };
+}
+
+/// #869 — 캡처 창이 키 하나를 읽은 결과. 세 OS 의 캡처 창이 이 셋으로만 갈린다.
+pub const CapturedKey = union(enum) {
+    /// config 에 적을 이름.
+    name: []const u8,
+    /// 모르는 척한다 — 수식키만 눌렀거나, 이 창이 받지 않는 키다.
+    ignore,
+    /// 적을 이름이 없는 키다. 키 이름 도구만 낸다.
+    unsupported,
+};
+
+/// #869 — 캡처 창의 쓰임새에 맞게 키를 읽는다. 세 OS 의 캡처 창이 이것 하나를 부른다.
+/// `position` 은 그 키의 자리 (`physical_key.fromEvdev` · `fromScanCode` · `fromMacKeyCode`) 다.
+pub fn captureKey(buf: []u8, key_code: u32, modifiers: u32, position: ?physical_key.PhysicalCode, purpose: hotkey_status.Purpose) CapturedKey {
+    return switch (purpose) {
+        // 새 인스턴스는 전역 hotkey 로 쓸 수 있는 키만 받는다. 나머지는 예전대로 무반응이다.
+        .new_instance => if (capturedHotkeyText(buf, key_code, modifiers)) |text| .{ .name = text } else .ignore,
+        .identify => identifyKey(buf, key_code, modifiers, position),
+    };
+}
+
+/// #869 — 키 이름 도구의 캡처. `capturedHotkeyText` 와 달리 전역 hotkey 로 못 쓰는 키도 이름을
+/// 낸다. 어디에 쓸 수 있는지는 `keyUseOfText` 가 따로 답한다.
+///
+/// 이름은 **라벨이 먼저, 없으면 위치**다. 라벨 (`ctrl+shift+t`) 이 읽기 쉽고 기본 config 도 그
+/// 모양이다. 라벨 표에 없는 키 (`Home` · `Delete` · 숫자 패드 · 비라틴 자판의 글자) 는 위치
+/// 표기 (`[Home]`) 로 낸다 — `hotkey` 와 `[keys]` 가 둘 다 받는 표기다. 자리 표에도 없으면
+/// (볼륨 · 밝기 같은 미디어 키) 적을 이름이 없다.
+pub fn identifyKey(buf: []u8, key_code: u32, modifiers: u32, position: ?physical_key.PhysicalCode) CapturedKey {
+    const token: HotkeyKeyToken = tokenFromNativeKey(key_code) orelse blk: {
+        const code = position orelse return .unsupported;
+        // 수식키는 자리 표에 있지만 바인딩할 수 없다 (`fromName` 이 거른다) — 조합의 일부다.
+        if (physical_key.fromName(physical_key.name(code)) == null) return .ignore;
+        if (!physical_key.availableOnThisPlatform(code)) return .unsupported;
+        break :blk .{ .code = code };
+    };
+    const parsed: ParsedHotkey = .{
+        .ctrl = (modifiers & CAPTURE_MOD_CTRL) != 0,
+        .shift = (modifiers & CAPTURE_MOD_SHIFT) != 0,
+        .alt = (modifiers & CAPTURE_MOD_ALT) != 0,
+        .super = (modifiers & CAPTURE_MOD_PRIMARY) != 0,
+        .key = token,
+    };
+    return if (hotkeyConfigText(buf, parsed)) |text| .{ .name = text } else .unsupported;
+}
+
+/// #869 — config 에 적을 글자를 두 파서 기준으로 읽어 본다. 판정은 파서 한 곳이 정한다 —
+/// 규칙을 여기에 다시 적지 않는다.
+pub fn keyUseOfText(text: []const u8) hotkey_status.KeyUse {
+    const as_hotkey = parseHotkeyString(text, .global_hotkey) == .ok;
+    const as_binding = parseHotkeyString(text, .app_binding) == .ok;
+    if (as_hotkey and as_binding) return .hotkey_and_keys;
+    if (as_binding) return .keys_only;
+    if (as_hotkey) return .hotkey_only;
+    return .neither;
+}
+
+test "#869 identified key text names every labelled key and says where it works" {
+    var buf: [64]u8 = undefined;
+    const Case = struct { text: []const u8, use: hotkey_status.KeyUse };
+    const cases = [_]Case{
+        .{ .text = "f1", .use = .hotkey_and_keys },
+        .{ .text = "ctrl+shift+t", .use = .hotkey_and_keys },
+        // `[keys]` 전용 키 — 전역 hotkey 캡처는 거부하지만 도구는 이름을 낸다.
+        .{ .text = "ctrl+shift+=", .use = .keys_only },
+        .{ .text = "ctrl+/", .use = .keys_only },
+        .{ .text = "shift+pageup", .use = .keys_only },
+        // 수식키 없는 글자 · Shift 만 — 어디에도 못 쓴다.
+        .{ .text = "t", .use = .neither },
+        .{ .text = "shift+t", .use = .neither },
+    };
+    for (cases) |case| {
+        const parsed = switch (parseHotkeyString(case.text, .app_binding)) {
+            .ok => |p| p,
+            else => switch (parseHotkeyString(case.text, .global_hotkey)) {
+                .ok => |p| p,
+                // 어디에도 못 쓰는 글자는 파서가 값을 안 준다 — 손으로 만든다.
+                else => ParsedHotkey{ .ctrl = false, .shift = std.mem.startsWith(u8, case.text, "shift+"), .alt = false, .super = false, .key = .{ .char = 't' } },
+            },
+        };
+        var mods: u32 = 0;
+        if (parsed.ctrl) mods |= CAPTURE_MOD_CTRL;
+        if (parsed.shift) mods |= CAPTURE_MOD_SHIFT;
+        if (parsed.alt) mods |= CAPTURE_MOD_ALT;
+        if (parsed.super) mods |= CAPTURE_MOD_PRIMARY;
+        const got = captureKey(&buf, nativeKeyOf(parsed.key), mods, null, .identify);
+        try std.testing.expectEqualStrings(case.text, got.name);
+        try std.testing.expectEqual(case.use, keyUseOfText(got.name));
+        // 전역 hotkey 캡처는 hotkey 로 쓸 수 있는 키만 낸다 — 두 캡처가 그 점에서만 다르다.
+        const for_new_instance = captureKey(&buf, nativeKeyOf(parsed.key), mods, null, .new_instance);
+        try std.testing.expectEqual(case.use == .hotkey_and_keys or case.use == .hotkey_only, for_new_instance == .name);
+    }
+}
+
+test "#869 a key without a label falls back to its position, and a key with neither is unsupported" {
+    var buf: [64]u8 = undefined;
+    const no_label: u32 = 0xfffffff;
+    // 라벨 표에 없는 키 — 자리가 있으면 위치 표기로 낸다. `[keys]` 가 받는 이름이다.
+    const home = captureKey(&buf, no_label, CAPTURE_MOD_CTRL, .home, .identify);
+    try std.testing.expectEqualStrings("ctrl+[Home]", home.name);
+    try std.testing.expect(keyUseOfText(home.name) != .neither);
+    // 수식키만 누른 것은 조합의 일부다 — 아무 말도 하지 않는다.
+    try std.testing.expect(captureKey(&buf, no_label, 0, .shift_left, .identify) == .ignore);
+    // 라벨도 자리도 없으면 적을 이름이 없다.
+    try std.testing.expect(captureKey(&buf, no_label, 0, null, .identify) == .unsupported);
+    // 새 인스턴스 창은 그런 키에 예전대로 반응하지 않는다.
+    try std.testing.expect(captureKey(&buf, no_label, 0, .home, .new_instance) == .ignore);
 }
 
 /// Parsed platform-native hotkey 를 화면에 보일 글자로 되돌린다 (메뉴 · 시작 안내 · 오류 문구).
@@ -3042,6 +3151,8 @@ pub fn commandMenuHints(bindings: []const KeyBinding, toggle_hotkey: []const u8)
             .open_config => firstBindingDisplay(&buf, bindings, .open_config),
             .open_log => firstBindingDisplay(&buf, bindings, .open_log),
             .keyboard_shortcuts => firstBindingDisplay(&buf, bindings, .open_shortcuts),
+            // #869 — 메뉴 전용 항목이다. `[keys]` 액션이 없어 안내할 단축키도 없다.
+            .key_tool => "",
             .about => firstBindingDisplay(&buf, bindings, .show_about),
         };
         hints.setCommand(command, text);
@@ -3100,6 +3211,8 @@ test "#682 — 메뉴 글자는 실제 바인딩에서 나온다 · 기본값은
         .{ .command = .open_log, .mac = "Shift+Cmd+L", .pc = "Ctrl+Shift+L" },
         // 새로 채운 두 칸.
         .{ .command = .keyboard_shortcuts, .mac = "Shift+Cmd+/", .pc = "Ctrl+Shift+/" },
+        // #869 — 메뉴 전용 항목이라 단축키 글자가 없다.
+        .{ .command = .key_tool, .mac = "", .pc = "" },
         .{ .command = .about, .mac = "Shift+Cmd+I", .pc = "Ctrl+Shift+I" },
     };
     try std.testing.expectEqual(@typeInfo(command_menu.Command).@"enum".field_names.len, expected.len);

@@ -28,9 +28,22 @@ pub const HotkeyValidation = hotkey_status.HotkeyValidation;
 pub const HotkeyValidator = struct {
     ctx: *anyopaque,
     validate_fn: *const fn (ctx: *anyopaque, hotkey: []const u8) HotkeyValidation,
+    /// #869 — 캡처 창의 쓰임새. 받는 키 · 상태 문구 후보 · 버튼 글자가 이것으로 갈린다.
+    purpose: hotkey_status.Purpose = .new_instance,
+    /// #869 — primary 버튼 (`Copy`) 을 눌렀을 때 부른다. **있으면 창이 닫히지 않는다** — 창은
+    /// 이 함수를 부르고 상태 칸에 `copied` 문구를 보인 뒤 다음 키를 기다린다. 없으면 예전대로
+    /// 창을 닫고 그 글자를 돌려준다 (`Create`).
+    accept_fn: ?*const fn (ctx: *anyopaque, text: []const u8) void = null,
 
     pub fn validate(self: HotkeyValidator, hotkey: []const u8) HotkeyValidation {
         return self.validate_fn(self.ctx, hotkey);
+    }
+
+    /// primary 버튼 처리. true = 창을 연 채로 둔다 (호출자는 `copied` 문구를 보인다).
+    pub fn acceptInPlace(self: HotkeyValidator, text: []const u8) bool {
+        const accept = self.accept_fn orelse return false;
+        accept(self.ctx, text);
+        return true;
     }
 };
 

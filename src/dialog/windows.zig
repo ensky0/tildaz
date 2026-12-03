@@ -7,6 +7,7 @@ const std = @import("std");
 const test_text = @import("../test_text.zig");
 const Runtime = @import("../runtime.zig").Runtime;
 const config = @import("../config.zig");
+const physical_key = @import("../physical_key.zig");
 const dialog = @import("../dialog.zig");
 const hotkey_status = @import("../hotkey_status.zig");
 const log = @import("../log.zig");
@@ -1492,7 +1493,7 @@ fn promptWndProc(hwnd: HWND, msg: UINT, wparam: WPARAM, lparam: LPARAM) callconv
     if (msg == WM_COMMAND) {
         const id = wparam & 0xffff;
         if (id == IDOK) {
-            if (!updatePromptValidation()) return 0;
+            if (!promptAccept()) return 0;
             prompt_ok = true;
             prompt_done = true;
             return 0;
@@ -1551,10 +1552,13 @@ fn updatePromptValidation() bool {
         return false;
     };
     const result = if (prompt_validator) |validator| validator.validate(text) else dialog.HotkeyValidation.check_failed;
-    const available = switch (result) {
-        .available => true,
-        else => false,
-    };
+    return setPromptStatus(result);
+}
+
+/// 캡처 창의 상태 칸과 primary 버튼을 한 결과로 맞춘다. 반환 = primary 를 누를 수 있는가.
+fn setPromptStatus(result: dialog.HotkeyValidation) bool {
+    const controls = promptControls();
+    const available = hotkey_status.accepts(result);
     if (controls.create != null) _ = EnableWindow(controls.create, if (available) 1 else 0);
     var status_buf: [256]u8 = undefined;
     const status = dialog.hotkeyValidationMessage(&status_buf, result);
@@ -1565,7 +1569,29 @@ fn updatePromptValidation() bool {
     return available;
 }
 
-fn handlePromptKey(vkey: usize) bool {
+/// 캡처 창의 primary (버튼 · Enter). true = 창을 닫고 글자를 돌려준다 (새 인스턴스). 키 이름
+/// 도구 (#869) 는 그 자리에서 복사하고 창을 연 채로 둔다 — false 다.
+fn promptAccept() bool {
+    // 잡힌 키가 없으면 아무 일도 하지 않는다 — 상태 칸의 안내 ("쓸 수 없는 키") 를 지우지 않는다.
+    var probe_buf: [256]u8 = undefined;
+    if (promptText(&probe_buf) == null) return false;
+    if (!updatePromptValidation()) return false;
+    const validator = prompt_validator orelse return true;
+    var text_buf: [256]u8 = undefined;
+    const text = promptText(&text_buf) orelse return true;
+    if (!validator.acceptInPlace(text)) return true;
+    _ = setPromptStatus(.copied);
+    return false;
+}
+
+/// #869 — 떠 있는 캡처 창의 쓰임새 (새 인스턴스 · 키 이름 도구). 받는 키 · 상태 문구 후보 ·
+/// 버튼 글자가 이것을 따른다.
+fn promptPurpose() hotkey_status.Purpose {
+    return if (prompt_validator) |validator| validator.purpose else .new_instance;
+}
+
+/// `lparam` 은 키 메시지의 것이다 — bit 16~23 이 scan code, bit 24 가 `0xE0` prefix 다.
+fn handlePromptKey(vkey: usize, lparam: LPARAM) bool {
     const capture = promptControls().capture;
     if (vkey == VK_ESCAPE) {
         prompt_ok = false;
@@ -1573,7 +1599,7 @@ fn handlePromptKey(vkey: usize) bool {
         return true;
     }
     if (vkey == VK_RETURN) {
-        if (updatePromptValidation()) {
+        if (promptAccept()) {
             prompt_ok = true;
             prompt_done = true;
         }
@@ -1592,7 +1618,18 @@ fn handlePromptKey(vkey: usize) bool {
     if (GetKeyState(VK_SHIFT) < 0) modifiers |= config.CAPTURE_MOD_SHIFT;
     if (GetKeyState(VK_LWIN) < 0 or GetKeyState(VK_RWIN) < 0) modifiers |= config.CAPTURE_MOD_PRIMARY;
     var text_buf: [64]u8 = undefined;
-    const captured = config.capturedHotkeyText(&text_buf, @intCast(vkey), modifiers) orelse return true;
+    // #869 — 라벨 이름이 없는 키는 그 자리 (scan code) 로 이름을 낸다.
+    const bits: usize = @bitCast(lparam);
+    const position = physical_key.fromScanCode(@intCast((bits >> 16) & 0xff), ((bits >> 24) & 1) != 0);
+    const captured = switch (config.captureKey(&text_buf, @intCast(vkey), modifiers, position, promptPurpose())) {
+        .name => |text| text,
+        .ignore => return true,
+        .unsupported => {
+            _ = SetWindowTextW(capture, std.unicode.utf8ToUtf16LeStringLiteral(""));
+            _ = setPromptStatus(.unsupported_key);
+            return true;
+        },
+    };
     var wide_buf: [128]WCHAR = undefined;
     const len = std.unicode.utf8ToUtf16Le(&wide_buf, captured) catch return true;
     wide_buf[len] = 0;
@@ -1773,7 +1810,7 @@ fn measurePromptLayout(
         if (body_line_rect.bottom > 0) metrics.body_line_h = @intCast(body_line_rect.bottom);
         wrap_ctx.dc = dc;
         // 상태 칸도 본문 글꼴이다 (`setPromptFonts`). 세 OS 공통 규칙으로 자리를 정한다.
-        const status_fit = hotkey_status.fit(c_int, DcStatusMeasurer{ .dc = dc }, widths.preferred_content_w);
+        const status_fit = hotkey_status.fit(c_int, DcStatusMeasurer{ .dc = dc }, widths.preferred_content_w, promptPurpose());
         status_text_h = status_fit.height;
         status_w = status_fit.width;
         natural_w = @max(title_natural_w, longestExplicitLineWidth(dc, message_w) + edit_inset);
@@ -1892,6 +1929,8 @@ pub fn promptHotkey(rt: Runtime, allocator: std.mem.Allocator, title: []const u8
         prompt_validator = null;
     }
     const ctx = &prompt_ctx.?;
+    // #869 — 크기 계산과 버튼 글자가 쓰임새 (`promptPurpose`) 를 보므로 창을 만들기 전에 정한다.
+    prompt_validator = validator;
 
     const work = dialogWorkArea(owner);
     const layout = measurePromptLayout(hinstance, dpi, work, title_w, message_w, ctx.fonts) orelse return null;
@@ -1965,8 +2004,14 @@ pub fn promptHotkey(rt: Runtime, allocator: std.mem.Allocator, title: []const u8
     // #721 — `SS_CENTERIMAGE` 를 두지 않는다. 그 스타일은 글자를 한 줄로만 그려서 긴 문구가
     // 잘렸다. 줄바꿈은 `SS_CENTER` 의 기본 동작이다.
     ctx.controls.status = CreateWindowExW(0, std.unicode.utf8ToUtf16LeStringLiteral("STATIC"), std.unicode.utf8ToUtf16LeStringLiteral(""), WS_CHILD | WS_VISIBLE | SS_CENTER, 0, 0, 0, 0, hwnd, null, hinstance, null);
-    ctx.controls.cancel = CreateWindowExW(0, std.unicode.utf8ToUtf16LeStringLiteral("BUTTON"), std.unicode.utf8ToUtf16LeStringLiteral(messages.button_cancel), WS_CHILD | WS_VISIBLE | WS_TABSTOP, 0, 0, 0, 0, hwnd, @ptrFromInt(IDCANCEL), hinstance, null);
-    ctx.controls.create = CreateWindowExW(0, std.unicode.utf8ToUtf16LeStringLiteral("BUTTON"), std.unicode.utf8ToUtf16LeStringLiteral(messages.button_create), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON, 0, 0, 0, 0, hwnd, @ptrFromInt(IDOK), hinstance, null);
+    ctx.controls.cancel = CreateWindowExW(0, std.unicode.utf8ToUtf16LeStringLiteral("BUTTON"), switch (promptPurpose()) {
+        .new_instance => std.unicode.utf8ToUtf16LeStringLiteral(messages.button_cancel),
+        .identify => std.unicode.utf8ToUtf16LeStringLiteral(messages.button_close),
+    }, WS_CHILD | WS_VISIBLE | WS_TABSTOP, 0, 0, 0, 0, hwnd, @ptrFromInt(IDCANCEL), hinstance, null);
+    ctx.controls.create = CreateWindowExW(0, std.unicode.utf8ToUtf16LeStringLiteral("BUTTON"), switch (promptPurpose()) {
+        .new_instance => std.unicode.utf8ToUtf16LeStringLiteral(messages.button_create),
+        .identify => std.unicode.utf8ToUtf16LeStringLiteral(messages.button_copy),
+    }, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON, 0, 0, 0, 0, hwnd, @ptrFromInt(IDOK), hinstance, null);
     if (ctx.controls.create != null) _ = EnableWindow(ctx.controls.create, 0);
     setPromptFonts(ctx.controls, ctx.fonts);
     applyPromptLayout(hwnd, ctx.controls, layout);
@@ -1975,10 +2020,9 @@ pub fn promptHotkey(rt: Runtime, allocator: std.mem.Allocator, title: []const u8
     _ = SetFocus(hwnd);
     prompt_done = false;
     prompt_ok = false;
-    prompt_validator = validator;
     var msg: MSG = undefined;
     while (!prompt_done and GetMessageW(&msg, null, 0, 0) > 0) {
-        if ((msg.message == WM_KEYDOWN or msg.message == WM_SYSKEYDOWN) and handlePromptKey(msg.wParam)) continue;
+        if ((msg.message == WM_KEYDOWN or msg.message == WM_SYSKEYDOWN) and handlePromptKey(msg.wParam, msg.lParam)) continue;
         if (IsDialogMessageW(hwnd, &msg) == 0) {
             _ = TranslateMessage(&msg);
             _ = DispatchMessageW(&msg);

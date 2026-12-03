@@ -62,6 +62,8 @@ KEY = {
     "f11": 87, "f12": 88,
     "home": 102, "up": 103, "pageup": 104, "left": 105, "right": 106, "end": 107, "down": 108,
     "pagedown": 109, "insert": 110, "delete": 111, "super": 125, "logo": 125,
+    # 미디어 키 — config 에 적을 이름이 없는 키다 (#869 의 "쓸 수 없는 키" 회차).
+    "mute": 113,
 }
 MOD_NAMES = {"ctrl", "shift", "alt", "super", "logo"}
 # xkb real modifier 비트 — `modifiers(mods_depressed, …)` 에 넣는 값. keycode → mask.

@@ -88,6 +88,9 @@ pub const Shortcut = enum {
     open_command_menu,
     /// command menu 의 `Keyboard Shortcuts` — 기본 브라우저 열기 (#329).
     open_shortcuts,
+    /// #869 — command menu 의 `Key Identifier Tool`. 캡처 창이 키보드를 가져가므로 다른 상태
+    /// 변경과 같이 preedit 을 먼저 commit 한다.
+    open_key_tool,
     /// #483 — 화면 분할. 방향은 `config.ActionInput.direction` 에 있다 (`switch_tab` 의
     /// `tab_index` 와 같은 방식). 상태를 바꾸므로 preedit 은 commit 후 실행한다.
     split,
@@ -206,7 +209,7 @@ fn expectDisp(input: Input, state: State, pending: Pending, target: Target) !voi
 test "SPEC §4.1 — preedit 중 action 단축키는 commit 후 실행" {
     // 상태를 바꾸는 단축키(탭/reset/about/config/log/fullscreen/quit)는 focus-loss 로
     // preedit 을 확정한 뒤 실행.
-    for ([_]Shortcut{ .new_tab, .close_tab, .next_tab, .prev_tab, .switch_tab, .reset_terminal, .show_about, .open_config, .open_log, .toggle_visibility, .fullscreen, .fullscreen_workarea, .quit, .open_command_menu, .open_shortcuts, .split, .focus_pane, .resize_pane, .equalize_panes, .zoom_pane, .close_pane, .font_size }) |sc| {
+    for ([_]Shortcut{ .new_tab, .close_tab, .next_tab, .prev_tab, .switch_tab, .reset_terminal, .show_about, .open_config, .open_log, .toggle_visibility, .fullscreen, .fullscreen_workarea, .quit, .open_command_menu, .open_shortcuts, .open_key_tool, .split, .focus_pane, .resize_pane, .equalize_panes, .zoom_pane, .close_pane, .font_size }) |sc| {
         try expectDisp(.{ .shortcut = sc }, preedit, .commit, .run_action);
     }
 }

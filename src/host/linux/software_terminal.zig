@@ -31,6 +31,7 @@ const session_core = @import("../../session_core.zig");
 const tab_interaction = @import("../../tab_interaction.zig");
 const dialog_mod = @import("../../dialog.zig");
 const messages = @import("../../messages.zig");
+const hotkey_status = @import("../../hotkey_status.zig");
 const command_menu = @import("../../command_menu.zig");
 const search_bar = @import("../../search_bar.zig");
 const dialog_layout = @import("dialog_layout.zig");
@@ -372,6 +373,9 @@ pub const Renderer = struct {
     /// 오타를 냈을 때 fallback 인 비례폭 폰트로 그려져 자간이 벌어졌다. 폰트 검증 실패
     /// 경로가 dialog 를 띄우기 전에 세운다.
     dialog_use_system_font: bool = false,
+    /// #869 — 떠 있는 캡처 창의 쓰임새. 상태 칸 크기와 버튼 글자가 이것을 따른다. 창을 여는 쪽
+    /// (`openPromptDialog`) 이 정한다.
+    dialog_prompt_purpose: hotkey_status.Purpose = .new_instance,
     scale_num: u32 = 120,
     scale_den: u32 = 120,
     /// L10-β — IME 조합 중 (preedit) 텍스트. host (wayland_minimal) 가 매
@@ -2086,7 +2090,7 @@ pub const Renderer = struct {
         const ok_bg = if (create_enabled) dialog_button_color else dialog_disabled_button_color;
         const ok_fg = if (create_enabled) dialog_button_text_color else dialog_disabled_button_text_color;
         fillRoundedRect(memory, buffer_w, buffer_h, stride, ok_x, button_y, button_w, button_h, button_r, ok_bg);
-        const ok_text = if (prompt_input != null) messages.button_create else messages.button_ok;
+        const ok_text = if (prompt_input != null) hotkey_status.primaryLabel(self.dialog_prompt_purpose) else messages.button_ok;
         // **라벨 폭도 실제 advance 로 잰다** (#407). 예전에는 `cell_width × 글자수`
         // 였는데 비례폭에서는 그 값이 실제보다 넓어서 **라벨이 버튼 안에서 왼쪽으로
         // 밀렸다** (긴 라벨일수록 심해서 `Cancel` 이 `OK` 보다 눈에 띄었다).
@@ -2101,7 +2105,7 @@ pub const Renderer = struct {
             const cancel_x: i32 = group_x;
             self.last_dialog_cancel_rect = .{ .x = cancel_x, .y = button_y, .w = button_w, .h = button_h };
             fillRoundedRect(memory, buffer_w, buffer_h, stride, cancel_x, button_y, button_w, button_h, button_r, dialog_cancel_color);
-            const cancel_text = secondary_label orelse messages.button_cancel;
+            const cancel_text = secondary_label orelse if (prompt_input != null) hotkey_status.secondaryLabel(self.dialog_prompt_purpose) else messages.button_cancel;
             const cancel_text_w: i32 = button_measure.width(cancel_text);
             const cancel_text_x: i32 = cancel_x + @divTrunc(button_w - cancel_text_w, 2);
             self.drawDialogTextLine(self.dialogFont(), memory, buffer_w, buffer_h, stride, cancel_text_x, button_text_y, cancel_text, dialog_cancel_text_color);
@@ -2200,6 +2204,7 @@ pub const Renderer = struct {
             .max_w = scaledPt(ui_metrics.DIALOG_MAX_WIDTH_PT, self.scale),
             .min_w = scaledPt(ui_metrics.DIALOG_MIN_WIDTH_PT, self.scale),
             .prompt_min_w = scaledPt(ui_metrics.DIALOG_PROMPT_MIN_WIDTH_PT, self.scale),
+            .prompt_purpose = self.dialog_prompt_purpose,
             .scrollbar_w = scaledPt(ui_metrics.SCROLLBAR_W_PT, self.scale),
             .scrollbar_gap = scaledPt(ui_metrics.DIALOG_SCROLLBAR_GAP_PT, self.scale),
         };

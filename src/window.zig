@@ -3509,8 +3509,14 @@ pub const Window = struct {
     }
 
     pub fn copyToClipboard(self: *Window, text: [:0]const u8) void {
+        copyTextToClipboard(self.hwnd, text);
+    }
+
+    /// 클립보드에 글자를 넣는다. `hwnd` 가 null 이면 창 없이 연다 — `tildaz --key` 처럼 터미널
+    /// 창이 없는 프로세스가 쓴다 (#869).
+    pub fn copyTextToClipboard(hwnd: HWND, text: [:0]const u8) void {
         if (text.len == 0) return;
-        if (!OpenClipboard(self.hwnd).toBool()) return;
+        if (!OpenClipboard(hwnd).toBool()) return;
         defer _ = CloseClipboard();
 
         _ = EmptyClipboard();

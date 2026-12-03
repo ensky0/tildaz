@@ -19,7 +19,55 @@ pub const HotkeyValidation = union(enum) {
     available,
     duplicate: u32,
     check_failed,
+    /// #869 — 키 이름 도구. 누른 키를 config 의 어디에 쓸 수 있는지다.
+    usable: KeyUse,
+    /// #869 — 키 이름 도구. config 에 적을 이름이 없는 키다 (볼륨 · 밝기 같은 미디어 키).
+    unsupported_key,
+    /// #869 — 키 이름 도구. 방금 이름을 복사했다. 창은 닫히지 않는다.
+    copied,
 };
+
+/// #869 — 캡처 창을 무엇에 쓰는가. 받는 키 · 상태 문구 후보 · 버튼 글자가 이것으로 갈린다.
+pub const Purpose = enum {
+    /// 새 인스턴스의 전역 hotkey 를 고른다. 전역 hotkey 로 쓸 수 있는 키만 받는다.
+    new_instance,
+    /// 누른 키의 config 이름을 알려 준다 (`Key Identifier Tool`). 이름이 있는 키는 다 받는다.
+    identify,
+};
+
+/// #869 — 키 하나를 `hotkey` (전역) 와 `[keys]` (앱 안) 두 기준으로 읽어 본 결과.
+pub const KeyUse = enum {
+    hotkey_and_keys,
+    keys_only,
+    hotkey_only,
+    neither,
+};
+
+/// 이 결과에서 primary 버튼 (`Create` · `Copy`) 을 누를 수 있는가. 세 OS 가 같은 판정을 쓴다.
+pub fn accepts(result: HotkeyValidation) bool {
+    return switch (result) {
+        .available => true,
+        .duplicate, .check_failed, .unsupported_key => false,
+        // 복사한 이름은 그대로 남아 있다 — 다시 눌러도 된다.
+        .copied => true,
+        // 쓸 수 없는 키도 이름은 보여 주지만, 복사해 갈 곳이 없으니 버튼은 막는다.
+        .usable => |use| use != .neither,
+    };
+}
+
+pub fn primaryLabel(purpose: Purpose) []const u8 {
+    return switch (purpose) {
+        .new_instance => messages.button_create,
+        .identify => messages.button_copy,
+    };
+}
+
+pub fn secondaryLabel(purpose: Purpose) []const u8 {
+    return switch (purpose) {
+        .new_instance => messages.button_cancel,
+        .identify => messages.button_close,
+    };
+}
 
 /// 다른 인스턴스 번호의 상한. `instances.max_config_index` 와 같아야 한다 — 그쪽 테스트가
 /// 대조한다 (이 모듈이 `instances.zig` 를 끌어오면 순수 모듈이 아니게 된다).
@@ -30,6 +78,18 @@ pub fn message(buf: []u8, result: HotkeyValidation) []const u8 {
         .available => "",
         .duplicate => |index| std.mem.print(buf, messages.new_instance_hotkey_duplicate_format, .{index}) catch messages.new_instance_hotkey_duplicate_fallback,
         .check_failed => messages.new_instance_hotkey_check_failed_msg,
+        .usable => |use| keyUseMessage(use),
+        .unsupported_key => messages.key_tool_unsupported_msg,
+        .copied => messages.key_tool_copied_msg,
+    };
+}
+
+pub fn keyUseMessage(use: KeyUse) []const u8 {
+    return switch (use) {
+        .hotkey_and_keys => messages.key_tool_use_both_msg,
+        .keys_only => messages.key_tool_use_keys_only_msg,
+        .hotkey_only => messages.key_tool_use_hotkey_only_msg,
+        .neither => messages.key_tool_use_neither_msg,
     };
 }
 
@@ -45,6 +105,23 @@ pub const candidates: [2 + max_index + 1][]const u8 = blk: {
     const final = list;
     break :blk final;
 };
+
+/// #869 — 키 이름 도구의 상태 문구 전부.
+pub const identify_candidates = [_][]const u8{
+    messages.key_tool_use_both_msg,
+    messages.key_tool_use_keys_only_msg,
+    messages.key_tool_use_hotkey_only_msg,
+    messages.key_tool_use_neither_msg,
+    messages.key_tool_unsupported_msg,
+    messages.key_tool_copied_msg,
+};
+
+pub fn candidatesFor(purpose: Purpose) []const []const u8 {
+    return switch (purpose) {
+        .new_instance => &candidates,
+        .identify => &identify_candidates,
+    };
+}
 
 pub fn Fit(comptime T: type) type {
     return struct {
@@ -64,12 +141,13 @@ pub fn Fit(comptime T: type) type {
 ///
 /// `measurer` 는 두 메서드를 가진다 — `naturalWidth(text) T` (한 줄로 둔 폭) 와
 /// `wrappedHeight(text, width: T) T` (그 폭에서 줄바꿈한 높이).
-pub fn fit(comptime T: type, measurer: anytype, cap: T) Fit(T) {
+pub fn fit(comptime T: type, measurer: anytype, cap: T, purpose: Purpose) Fit(T) {
+    const texts = candidatesFor(purpose);
     var longest: T = 0;
-    for (candidates) |text| longest = @max(longest, measurer.naturalWidth(text));
+    for (texts) |text| longest = @max(longest, measurer.naturalWidth(text));
     const width = @min(longest, cap);
     var height: T = 0;
-    for (candidates) |text| height = @max(height, measurer.wrappedHeight(text, width));
+    for (texts) |text| height = @max(height, measurer.wrappedHeight(text, width));
     return .{ .width = width, .height = height };
 }
 
@@ -95,6 +173,29 @@ test "#721 candidates cover every status message that can appear" {
     try std.testing.expect(has(message(&tiny, .{ .duplicate = 3 })));
 }
 
+test "#869 identify candidates cover every key-use message, and only a usable key can be copied" {
+    var buf: [128]u8 = undefined;
+    for (std.enums.values(KeyUse)) |use| {
+        const text = message(&buf, .{ .usable = use });
+        try std.testing.expect(text.len > 0);
+        var found = false;
+        for (candidatesFor(.identify)) |c| found = found or std.mem.eql(u8, c, text);
+        try std.testing.expect(found);
+        try std.testing.expectEqual(use != .neither, accepts(.{ .usable = use }));
+    }
+    for ([_]HotkeyValidation{ .unsupported_key, .copied }) |result| {
+        var found = false;
+        for (candidatesFor(.identify)) |c| found = found or std.mem.eql(u8, c, message(&buf, result));
+        try std.testing.expect(found);
+    }
+    try std.testing.expect(!accepts(.unsupported_key));
+    try std.testing.expect(accepts(.copied));
+    try std.testing.expect(accepts(.available));
+    try std.testing.expect(!accepts(.check_failed));
+    try std.testing.expectEqualStrings("Copy", primaryLabel(.identify));
+    try std.testing.expectEqualStrings("Create", primaryLabel(.new_instance));
+}
+
 /// 글자 하나가 폭 1 · 줄 높이 10 인 측정기. 줄바꿈은 낱말 경계 없이 폭으로만 나눈다 —
 /// 규칙 함수만 보는 테스트라 그것으로 충분하다.
 const FixedMeasurer = struct {
@@ -110,7 +211,7 @@ const FixedMeasurer = struct {
 test "#721 fit keeps every candidate on one line when the longest fits the cap" {
     var longest: usize = 0;
     for (candidates) |c| longest = @max(longest, c.len);
-    const got = fit(i32, FixedMeasurer{}, 1000);
+    const got = fit(i32, FixedMeasurer{}, 1000, .new_instance);
     try std.testing.expectEqual(@as(i32, @intCast(longest)), got.width);
     try std.testing.expectEqual(@as(i32, 10), got.height);
 }
@@ -120,7 +221,7 @@ test "#721 fit wraps at the cap and reserves the tallest candidate" {
     for (candidates) |c| longest = @max(longest, c.len);
     // 가장 긴 후보보다 좁은 폭 — 그 폭에서 줄바꿈하고, 가장 긴 후보의 줄 수만큼 잡는다.
     const cap: i32 = @intCast(longest - 1);
-    const got = fit(i32, FixedMeasurer{}, cap);
+    const got = fit(i32, FixedMeasurer{}, cap, .new_instance);
     try std.testing.expectEqual(cap, got.width);
     const rows: i32 = @intCast((longest + longest - 2) / (longest - 1));
     try std.testing.expectEqual(10 * rows, got.height);

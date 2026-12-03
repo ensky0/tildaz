@@ -54,6 +54,8 @@ pub const Command = enum {
     /// #646 — `Open Config` 와 짝이다. 둘 다 앱의 파일을 여는 항목이라 마지막 묶음으로 내렸다.
     open_log,
     keyboard_shortcuts,
+    /// #869 — 누른 키의 config 이름을 알려 주는 창.
+    key_tool,
     about,
 };
 
@@ -81,10 +83,11 @@ pub const entries = [_]?Command{
     .open_config,
     .open_log,
     .keyboard_shortcuts,
+    .key_tool,
     .about,
 };
 
-/// 전체 content 높이 (padding 제외) — 항목과 구분선을 `entries` 에서 센다 (항목 13 + 구분선 2).
+/// 전체 content 높이 (padding 제외) — 항목과 구분선을 `entries` 에서 센다 (항목 14 + 구분선 2).
 const CONTENT_HEIGHT_PT: f32 = blk: {
     var h: f32 = 0;
     for (entries) |entry| h += entryHeight(entry);
@@ -110,6 +113,7 @@ pub fn label(command: Command) []const u8 {
         .open_config => messages.command_open_config,
         .open_log => messages.command_open_log,
         .keyboard_shortcuts => messages.command_keyboard_shortcuts,
+        .key_tool => messages.command_key_tool,
         .about => messages.command_about,
     };
 }
@@ -479,7 +483,7 @@ test "command menu order and hit rectangles include separator gap" {
     // 항목 y (ITEM=22, SEP=9, PAD=6, top=28): toggle [34,56) / sep [56,65) /
     // new [65,87) / close [87,109) / split_right [109,131) / split_down [131,153) /
     // copy [153,175) / paste [175,197) / find [197,219) / fs [219,241) / sep [241,250) /
-    // config [250,272) / log [272,294) / ks [294,316) / about [316,338).
+    // config [250,272) / log [272,294) / ks [294,316) / key tool [316,338) / about [338,360).
     try std.testing.expectEqual(Command.toggle_visibility, hit(v, 490, 40).?);
     try std.testing.expect(hit(v, 490, 60) == null); // first separator
     try std.testing.expectEqual(Command.new_tab, hit(v, 490, 70).?);
@@ -492,7 +496,8 @@ test "command menu order and hit rectangles include separator gap" {
     try std.testing.expectEqual(Command.open_config, hit(v, 490, 260).?);
     try std.testing.expectEqual(Command.open_log, hit(v, 490, 280).?);
     try std.testing.expectEqual(Command.keyboard_shortcuts, hit(v, 490, 300).?);
-    try std.testing.expectEqual(Command.about, hit(v, 490, 320).?);
+    try std.testing.expectEqual(Command.key_tool, hit(v, 490, 320).?);
+    try std.testing.expectEqual(Command.about, hit(v, 490, 345).?);
     try std.testing.expect(hit(v, 470, 40) == null); // 메뉴 왼쪽 밖
 }
 

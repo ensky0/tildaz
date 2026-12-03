@@ -97,6 +97,7 @@ pub fn main(init: std.process.Init) void {
     var autostart_launch = false;
     var toggle_index: ?u32 = null;
     var desktop_action: ?desktop_setup.Action = null;
+    var key_tool_requested = false;
     // #382 — 측정용 내부 옵션. 문서화하지 않는다 (`run_options.zig` 참고).
     var run_opts: run_options.RunOptions = .{};
 
@@ -157,6 +158,8 @@ pub fn main(init: std.process.Init) void {
             run_opts.scrollback = std.fmt.parseInt(usize, args[i], 10) catch exitInvalidValue(rt.io, arg, args[i]);
         } else if (std.mem.eql(u8, arg, "--autostart")) {
             autostart_launch = true;
+        } else if (std.mem.eql(u8, arg, "--key")) {
+            key_tool_requested = true;
         } else if (std.mem.eql(u8, arg, "--desktop")) {
             if (i + 1 >= args.len) exitOptionNeedsValue(rt.io, arg);
             i += 1;
@@ -196,6 +199,14 @@ pub fn main(init: std.process.Init) void {
             console.errLine(rt.io, std.mem.print(&buf, messages.desktop_failed_format, .{ @tagName(action), @errorName(err) }) catch @errorName(err));
             std.process.exit(1);
         };
+        std.process.exit(0);
+    }
+
+    // #869 — `Key Identifier Tool` 을 혼자 띄운다. 창 · worker lock · launcher 를 건드리지
+    // 않는다 — TildaZ 가 숨어 있거나 뜨지 못할 때 쓰는 진입점이라 떠 있는 TildaZ 에 기대지 않는다.
+    if (key_tool_requested) {
+        initLogging(rt, arena);
+        host.runKeyTool(rt, rt.gpa);
         std.process.exit(0);
     }
 

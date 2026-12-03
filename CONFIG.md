@@ -506,6 +506,10 @@ safest choice there, being identical on every layout.
 
 ## Hotkey syntax
 
+Not sure what a key is called? Open **Key Identifier Tool** from the `⋯` menu, or run
+`tildaz --key`. Press the key and it shows the name to write here, and whether that
+name works for `hotkey`, for `[keys]`, or for both.
+
 `hotkey` accepts a single key optionally combined with modifiers, joined by `+`
 (e.g. `"f1"`, `"ctrl+space"`, `"shift+cmd+t"`). Rules (validated at startup — an
 invalid value falls back to the default hotkey and is named in the dialog):

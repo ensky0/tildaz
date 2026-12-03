@@ -27,6 +27,7 @@
 const std = @import("std");
 const Runtime = @import("../runtime.zig").Runtime;
 const config = @import("../config.zig");
+const physical_key = @import("../physical_key.zig");
 const objc = @import("../macos_objc.zig");
 const dialog = @import("../dialog.zig");
 const hotkey_status = @import("../hotkey_status.zig");
@@ -181,15 +182,30 @@ fn updatePromptValidation() bool {
         validator.validate(prompt_capture_buf[0..prompt_capture_len])
     else
         dialog.HotkeyValidation.check_failed;
-    const available = switch (result) {
-        .available => true,
-        else => false,
-    };
+    return setPromptStatus(result);
+}
+
+/// 캡처 창의 상태 칸과 primary 버튼을 한 결과로 맞춘다. 반환 = primary 를 누를 수 있는가.
+fn setPromptStatus(result: dialog.HotkeyValidation) bool {
+    const available = hotkey_status.accepts(result);
     setPromptCreateEnabled(available);
     var status_buf: [256]u8 = undefined;
     const status = dialog.hotkeyValidationMessage(&status_buf, result);
     setPromptStatusText(status);
     return available;
+}
+
+/// #869 — 캡처 창의 primary (버튼 · Return) 를 **창을 닫지 않고** 처리했는가. 키 이름 도구가
+/// 이 길이다: 그 자리에서 복사하고 다음 키를 기다린다. false 면 호출자가 예전대로 창을 닫는다.
+fn promptAcceptedInPlace() bool {
+    const validator = prompt_validator orelse return false;
+    if (validator.accept_fn == null) return false;
+    // 잡힌 키가 없으면 아무 일도 하지 않는다 — 상태 칸의 안내 ("쓸 수 없는 키") 를 지우지 않는다.
+    if (prompt_capture_len == 0) return true;
+    if (!updatePromptValidation()) return true; // 누를 수 없는 상태 — 닫지도 않는다.
+    _ = validator.acceptInPlace(prompt_capture_buf[0..prompt_capture_len]);
+    _ = setPromptStatus(.copied);
+    return true;
 }
 
 fn promptMonitorInvoke(_: *DismissMonitorBlock, event: objc.id) callconv(.c) objc.id {
@@ -205,6 +221,7 @@ fn promptMonitorInvoke(_: *DismissMonitorBlock, event: objc.id) callconv(.c) obj
         return null;
     }
     if (keycode == kVK_Return or keycode == kVK_KeypadEnter) {
+        if (promptAcceptedInPlace()) return null;
         if (updatePromptValidation() and app != null) {
             const stopModal = objc.objcSend(fn (objc.id, objc.SEL, c_long) callconv(.c) void);
             stopModal(app, objc.sel("stopModalWithCode:"), 1000);
@@ -225,10 +242,21 @@ fn promptMonitorInvoke(_: *DismissMonitorBlock, event: objc.id) callconv(.c) obj
     if ((flags & (1 << 18)) != 0) modifiers |= config.CAPTURE_MOD_CTRL;
     if ((flags & (1 << 17)) != 0) modifiers |= config.CAPTURE_MOD_SHIFT;
     if ((flags & (1 << 20)) != 0) modifiers |= config.CAPTURE_MOD_PRIMARY;
-    if (config.capturedHotkeyText(&prompt_capture_buf, keycode, modifiers)) |captured| {
-        prompt_capture_len = captured.len;
-        setPromptFieldText(captured);
-        _ = updatePromptValidation();
+    // #869 — 받는 키는 창의 쓰임새가 정한다 (새 인스턴스 · 키 이름 도구).
+    const purpose: hotkey_status.Purpose = if (prompt_validator) |v| v.purpose else .new_instance;
+    // macOS 의 keyCode 는 자리다 — 라벨 이름이 없는 키는 그 자리로 이름을 낸다.
+    switch (config.captureKey(&prompt_capture_buf, keycode, modifiers, physical_key.fromMacKeyCode(keycode), purpose)) {
+        .name => |captured| {
+            prompt_capture_len = captured.len;
+            setPromptFieldText(captured);
+            _ = updatePromptValidation();
+        },
+        .ignore => {},
+        .unsupported => {
+            prompt_capture_len = 0;
+            setPromptFieldText("");
+            _ = setPromptStatus(.unsupported_key);
+        },
     }
     return null;
 }
@@ -444,6 +472,9 @@ fn dialogActionPressed(_: objc.id, _: objc.SEL, sender: objc.id) callconv(.c) vo
         if (dialog_inline_action) |run| run();
         return;
     }
+
+    // #869 — 키 이름 도구의 `Copy`. 복사하고 창을 그대로 둔다.
+    if (response == 1000 and promptAcceptedInPlace()) return;
 
     const app = sharedApp();
     if (app == null) return;
@@ -1453,8 +1484,8 @@ pub fn promptHotkey(rt: Runtime, allocator: std.mem.Allocator, title: []const u8
     };
     setMessage(alert, title);
     setStyle(alert, 1);
-    _ = addButton(alert, messages.button_create);
-    _ = addButton(alert, messages.button_cancel);
+    _ = addButton(alert, hotkey_status.primaryLabel(validator.purpose));
+    _ = addButton(alert, hotkey_status.secondaryLabel(validator.purpose));
     setButtonEsc(alert, 1);
 
     const NSTextField = objc.getClass("NSTextField");
@@ -1494,7 +1525,7 @@ pub fn promptHotkey(rt: Runtime, allocator: std.mem.Allocator, title: []const u8
     // 세 OS 공통 규칙으로 자리를 정한다 — 짧으면 한 줄로 두고 창을 그만큼 넓히되 본문 기본
     // 폭까지, 넘으면 그 폭에서 줄바꿈. 높이는 후보 중 최대라 키를 눌러도 창이 안 바뀐다.
     const status_cap = dialogPreferredAccessoryWidth(dialogVisibleFrame().w);
-    const status_fit = hotkey_status.fit(f64, StatusFieldMeasurer{ .field = status }, status_cap);
+    const status_fit = hotkey_status.fit(f64, StatusFieldMeasurer{ .field = status }, status_cap, validator.purpose);
     // 재느라 바꾼 글자를 비워 둔다 — 첫 키를 누르기 전에는 상태 문구가 없다.
     const setStr = objc.objcSend(fn (objc.id, objc.SEL, objc.id) callconv(.c) void);
     setStr(status, objc.sel("setStringValue:"), nsStringFromSlice(""));
@@ -1505,8 +1536,8 @@ pub fn promptHotkey(rt: Runtime, allocator: std.mem.Allocator, title: []const u8
     const prompt_controls_h = status_h + field_gap + field_h;
     const prompt_body_gap = 16.0;
     const actions = [_]DialogAction{
-        .{ .title = messages.button_cancel, .response = 1001, .key_equivalent = "\x1b" },
-        .{ .title = messages.button_create, .response = 1000, .key_equivalent = "\r" },
+        .{ .title = hotkey_status.secondaryLabel(validator.purpose), .response = 1001, .key_equivalent = "\x1b" },
+        .{ .title = hotkey_status.primaryLabel(validator.purpose), .response = 1000, .key_equivalent = "\r" },
     };
     const attached = attachBrandedContent(
         alert,
