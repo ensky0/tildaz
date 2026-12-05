@@ -1,10 +1,11 @@
 ﻿# Key Identifier Tool (#869) 과 캡처 창의 입력기 (#870) 를 Windows 에서 합성 키로 판정한다.
 #
-# powershell.exe -NoProfile -File tool\key-tool-check_windows.ps1                 # 네 모드 전부 (창 여섯 번 남짓 · 2 분)
+# powershell.exe -NoProfile -File tool\key-tool-check_windows.ps1                 # 다섯 모드 전부 (창 여섯 번 남짓 · 2 분)
 # powershell.exe -NoProfile -File tool\key-tool-check_windows.ps1 -Mode key       # `tildaz --key` (B)
 # powershell.exe -NoProfile -File tool\key-tool-check_windows.ps1 -Mode menu      # 메뉴 경로 (A)
 # powershell.exe -NoProfile -File tool\key-tool-check_windows.ps1 -Mode newinst   # 새 인스턴스 창 (C)
 # powershell.exe -NoProfile -File tool\key-tool-check_windows.ps1 -Mode ime       # 한글 모드 (D)
+# powershell.exe -NoProfile -File tool\key-tool-check_windows.ps1 -Mode leak      # 메뉴의 Enter 가 셸에 새지 않는가 (#871)
 # powershell.exe -NoProfile -File tool\key-tool-check_windows.ps1 -Mode newinst -Bin <main 판>\tildaz.exe   # 대조군
 #
 # ## 판정
@@ -323,11 +324,12 @@ function Run-ToolCases([IntPtr]$d) {
     Record 'A12' 'F13' '[F13]' $s.field ($s.field -eq '[F13]' -and $s.okOn)
 
     # 쓸 수 없는 키 — 칸에 그 키의 이름, 빨간 안내, Copy 비활성. Enter 를 눌러도 그대로다.
-    foreach ($u in @(@{ id = 'A13a'; what = '브라우저 새로 고침 키 (미디어 키 부류)'; vk = $VK.BrowserRefresh },
-                     @{ id = 'A13b'; what = '한/영 키'; vk = $VK.Hangul }, @{ id = 'A13c'; what = '한자 키'; vk = $VK.Hanja })) {
+    # 유명한 키는 번호가 아니라 이름으로 보인다 (`config.windowsUnnamedKeyLabel`).
+    foreach ($u in @(@{ id = 'A13a'; what = '브라우저 새로 고침 키 (미디어 키 부류)'; vk = $VK.BrowserRefresh; name = 'Browser Refresh' },
+                     @{ id = 'A13b'; what = '한/영 키'; vk = $VK.Hangul; name = 'Hangul' }, @{ id = 'A13c'; what = '한자 키'; vk = $VK.Hanja; name = 'Hanja' })) {
         Tap @($u.vk); $s = Dlg $d
         Tap @($VK.Enter); $e = Dlg $d
-        Record $u.id $u.what "이름 · 빨간 '$MsgUnsupported' · Copy 비활성 · Enter 무반응" "$(Say $s) · Enter 뒤 상태 '$($e.status)'" ($s.field -ne '' -and $s.status -eq $MsgUnsupported -and $s.red -gt 0 -and -not $s.okOn -and $e.status -eq $MsgUnsupported -and (Alive $d))
+        Record $u.id $u.what "칸 $($u.name) · 빨간 '$MsgUnsupported' · Copy 비활성 · Enter 무반응" "$(Say $s) · Enter 뒤 상태 '$($e.status)'" ($s.field -eq $u.name -and $s.status -eq $MsgUnsupported -and $s.red -gt 0 -and -not $s.okOn -and $e.status -eq $MsgUnsupported -and (Alive $d))
     }
     [void](Shot $d 'unsupported')
 
@@ -486,6 +488,9 @@ function Run-Ime {
     Record 'D0' '본 창을 한글 모드로' 'native 비트 켜짐' "mode=$([KT]::ImeMode($script:h))" $han
     if (-not $han) { return }
     # 단계마다 터미널을 찍는다 — 다이얼로그에서 터미널로 키가 새면 화면이 바뀐다.
+    # 포인터를 먼저 `⋯` 위에 둔다. 메뉴를 누른 뒤 포인터가 거기 남아 버튼이 강조되므로, 처음 사진도
+    # 같은 상태여야 차이가 0 이다.
+    $mp = MorePt; $sp = [KT]::ToScreen($script:h, $mp[0], $mp[1]); [KT]::MoveTo($sp.x, $sp.y)
     Start-Sleep -Milliseconds 400; $t0 = [KT]::CaptureWindow($script:h); $t0.Save((Join-Path $script:Out 'term_0_start.png'))
 
     $o = Open-ToolFromMenu; $d = $o.d
@@ -496,14 +501,14 @@ function Run-Ime {
     Tap @($VK.Ctrl, $VK.T); $b = Dlg $d
     Record 'D2' "Ctrl + 'ㅅ' 자리" '칸 ctrl+t' (Say $b) ($b.field -eq 'ctrl+t')
     Tap @($VK.Hangul); $c = Dlg $d
-    Record 'D2b' '도구에서 한/영 키' '입력기 전환이 아니라 키로 온다 (쓸 수 없는 키)' (Say $c) ($c.status -eq $MsgUnsupported)
+    Record 'D2b' '도구에서 한/영 키' '입력기 전환이 아니라 키로 온다 (칸 Hangul · 쓸 수 없는 키)' (Say $c) ($c.field -eq 'Hangul' -and $c.status -eq $MsgUnsupported)
     Tap @($VK.Esc); Start-Sleep -Milliseconds 700
     $mode = [KT]::ImeMode($script:h)
     Record 'D3' '도구를 닫은 뒤 본 창의 입력기' '여전히 한글' "mode=$mode" (($mode -band 1) -eq 1)
     $t1 = [KT]::CaptureWindow($script:h); $t1.Save((Join-Path $script:Out 'term_1_after_tool.png'))
     $leak = [KT]::Diff($t0, $t1)
-    # 메뉴의 Enter 가 셸에 빈 줄을 넣는다 (#871 — #869 이전부터 있던 결함). 판정하지 않고 적기만 한다.
-    Record 'D3b' '도구를 쓰는 동안 터미널 화면 (#871)' '그대로' "차이 $leak px" $(if ($leak -eq 0) { 'PASS' } else { 'KNOWN' })
+    # 메뉴의 Enter 가 셸에 빈 줄을 넣던 결함 (#871) 의 회귀 검사다.
+    Record 'D3b' '도구를 쓰는 동안 터미널 화면 (#871)' '그대로' "차이 $leak px" ($leak -eq 0)
 
     # D4 — 새 인스턴스 창. 한글 모드에서 글자 키가 든 조합이 잡히는가.
     if (-not (Set-Hangul)) { Record 'D4' '새 인스턴스 창 (한글)' '한글 모드' '한글로 못 바꿈' $false; return }
@@ -547,6 +552,7 @@ function Run-Ime {
 # #869 이전부터 있던 결함이라 `all` 에는 넣지 않는다 (main 판도 실패한다 — 2026-12-05 실측).
 function Run-Leak {
     Start-Worker
+    $mp = MorePt; $sp = [KT]::ToScreen($script:h, $mp[0], $mp[1]); [KT]::MoveTo($sp.x, $sp.y)
     Start-Sleep -Milliseconds 500
     $t0 = [KT]::CaptureWindow($script:h); $t0.Save((Join-Path $script:Out 'term_0.png'))
     $m = MorePt; ClickMain $m[0] $m[1]
@@ -557,7 +563,7 @@ function Run-Leak {
     Start-Sleep -Milliseconds 500; $script:target = $q; Tap @($VK.Esc); Start-Sleep -Milliseconds 800
     $t1 = [KT]::CaptureWindow($script:h); $t1.Save((Join-Path $script:Out 'term_1.png'))
     $d = [KT]::Diff($t0, $t1)
-    Record 'L1' '메뉴에서 Enter 로 About 을 연 뒤 터미널 화면 (#871)' '그대로' "차이 $d px" ($d -ge 0 -and $d -lt 500)
+    Record 'L1' '메뉴에서 Enter 로 About 을 연 뒤 터미널 화면 (#871)' '그대로' "차이 $d px" ($d -eq 0)
 }
 
 # ---------- 실행 ----------
@@ -570,7 +576,7 @@ $clipBefore = Clip
 $runBefore = (Get-ItemProperty $RunKey -ErrorAction SilentlyContinue).'tildaz-dev'
 $appDataBefore = $env:APPDATA
 
-$modes = if ($Mode -eq 'all') { @('key', 'menu', 'newinst', 'ime') } else { @($Mode) }
+$modes = if ($Mode -eq 'all') { @('key', 'menu', 'newinst', 'ime', 'leak') } else { @($Mode) }
 try {
     foreach ($m in $modes) {
         $script:mode = $m

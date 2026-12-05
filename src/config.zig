@@ -658,6 +658,67 @@ pub const CapturedKey = union(enum) {
     unsupported,
 };
 
+/// #869 — config 에 적을 이름이 없는 Windows 키의 표시 이름. 키 이름 도구가 "쓸 수 없는 키" 를
+/// 보여 줄 때 쓴다. 가상 키 코드는 Windows 가 정한 표라 기기가 달라도 같다
+/// (https://learn.microsoft.com/en-us/windows/win32/inputdev/virtual-key-codes). 표에 없으면
+/// null — 부르는 쪽이 OS 가 주는 이름이나 키 코드로 물러선다.
+///
+/// `0x15` · `0x19` 는 한국어와 일본어가 같은 값을 쓴다 (`VK_HANGUL` = `VK_KANA`,
+/// `VK_HANJA` = `VK_KANJI`). `japanese` 는 지금 자판이 일본어인가다.
+pub fn windowsUnnamedKeyLabel(vkey: u32, japanese: bool) ?[]const u8 {
+    return switch (vkey) {
+        0x13 => "Pause",
+        0x14 => "Caps Lock",
+        0x15 => if (japanese) "Kana" else "Hangul",
+        0x16 => "IME On",
+        0x17 => "Junja",
+        0x18 => "Final",
+        0x19 => if (japanese) "Kanji" else "Hanja",
+        0x1A => "IME Off",
+        0x1C => "Convert",
+        0x1D => "Non-convert",
+        0x1E => "Accept",
+        0x1F => "Mode Change",
+        0x2C => "Print Screen",
+        0x5B => "Left Windows",
+        0x5C => "Right Windows",
+        0x5D => "Menu",
+        0x5F => "Sleep",
+        0x90 => "Num Lock",
+        0x91 => "Scroll Lock",
+        0xA6 => "Browser Back",
+        0xA7 => "Browser Forward",
+        0xA8 => "Browser Refresh",
+        0xA9 => "Browser Stop",
+        0xAA => "Browser Search",
+        0xAB => "Browser Favorites",
+        0xAC => "Browser Home",
+        0xAD => "Volume Mute",
+        0xAE => "Volume Down",
+        0xAF => "Volume Up",
+        0xB0 => "Next Track",
+        0xB1 => "Previous Track",
+        0xB2 => "Media Stop",
+        0xB3 => "Play/Pause",
+        0xB4 => "Mail",
+        0xB5 => "Media Select",
+        0xB6 => "App 1",
+        0xB7 => "App 2",
+        else => null,
+    };
+}
+
+test "windowsUnnamedKeyLabel — 유명한 키는 이름, 나머지는 null (#869)" {
+    try std.testing.expectEqualStrings("Hangul", windowsUnnamedKeyLabel(0x15, false).?);
+    try std.testing.expectEqualStrings("Kana", windowsUnnamedKeyLabel(0x15, true).?);
+    try std.testing.expectEqualStrings("Hanja", windowsUnnamedKeyLabel(0x19, false).?);
+    try std.testing.expectEqualStrings("Kanji", windowsUnnamedKeyLabel(0x19, true).?);
+    try std.testing.expectEqualStrings("Volume Mute", windowsUnnamedKeyLabel(0xAD, false).?);
+    try std.testing.expectEqualStrings("Browser Refresh", windowsUnnamedKeyLabel(0xA8, false).?);
+    try std.testing.expect(windowsUnnamedKeyLabel(0xFF, false) == null);
+    try std.testing.expect(windowsUnnamedKeyLabel(0x41, false) == null);
+}
+
 /// #869 — 캡처 창의 쓰임새에 맞게 키를 읽는다. 세 OS 의 캡처 창이 이것 하나를 부른다.
 /// `position` 은 그 키의 자리 (`physical_key.fromEvdev` · `fromScanCode` · `fromMacKeyCode`) 다.
 pub fn captureKey(buf: []u8, key_code: u32, modifiers: u32, position: ?physical_key.PhysicalCode, purpose: hotkey_status.Purpose) CapturedKey {

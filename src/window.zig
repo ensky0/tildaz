@@ -2447,16 +2447,22 @@ pub const Window = struct {
                     return 0;
                 }
                 if (maybe_key) |key| {
-                    if (self.dispatchAppEvent(.{ .key_input = key })) {
-                        // Enter / Escape / Backspace 는 TranslateMessage 가
-                        // 짝꿍 WM_CHAR 를 큐에 넣는다 — 소비된 keydown 의 의도가
-                        // PTY 로 새지 않도록 다음 WM_CHAR 1 회 swallow.
-                        switch (wParam) {
-                            0x0D, 0x1B, 0x08, 0x09 => self.swallow_next_wm_char = true,
-                            else => {},
-                        }
-                        return 0;
-                    }
+                    // Enter / Escape / Backspace / Tab 은 TranslateMessage 가 짝꿍 WM_CHAR 를 이미
+                    // 큐에 넣어 두었다 — 소비된 keydown 의 의도가 PTY 로 새지 않도록 다음 WM_CHAR
+                    // 1 회를 삼킨다.
+                    //
+                    // #871 — **표시를 `dispatchAppEvent` 보다 먼저 세운다.** 메뉴에서 Enter 로 고른
+                    // 항목이 다이얼로그 (About · Key Identifier Tool) 를 열면 그 안의 메시지 루프가
+                    // 큐의 WM_CHAR 를 이 창에 넘긴다. 돌아온 뒤에 세우면 이미 늦어서 셸에 빈 줄이
+                    // 들어갔다. 그 루프가 삼켰으면 표시는 내려가 있고, 아니면 다음 WM_CHAR 가 내린다.
+                    const has_char_pair = switch (wParam) {
+                        0x0D, 0x1B, 0x08, 0x09 => true,
+                        else => false,
+                    };
+                    if (has_char_pair) self.swallow_next_wm_char = true;
+                    if (self.dispatchAppEvent(.{ .key_input = key })) return 0;
+                    // 소비되지 않았다 — 이 키는 아래 PTY 경로가 처리하고, 삼킬지도 그쪽이 정한다.
+                    if (has_char_pair) self.swallow_next_wm_char = false;
                 }
 
                 const vk_prior: WPARAM = 0x21; // Page Up

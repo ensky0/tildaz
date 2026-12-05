@@ -55,6 +55,7 @@ extern "user32" fn DestroyWindow(HWND) callconv(.c) c_int;
 extern "user32" fn ShowWindow(HWND, c_int) callconv(.c) c_int;
 extern "imm32" fn ImmAssociateContext(HWND, ?*anyopaque) callconv(.c) ?*anyopaque;
 extern "user32" fn GetKeyNameTextW(c_long, [*]WCHAR, c_int) callconv(.c) c_int;
+extern "user32" fn GetKeyboardLayout(DWORD) callconv(.c) ?*anyopaque;
 extern "user32" fn SetFocus(HWND) callconv(.c) HWND;
 extern "user32" fn GetMessageW(*MSG, HWND, UINT, UINT) callconv(.c) c_int;
 extern "user32" fn TranslateMessage(*const MSG) callconv(.c) c_int;
@@ -1690,14 +1691,20 @@ fn handlePromptKey(vkey: usize, lparam: LPARAM) bool {
             // 무슨 키였는지는 보여 준다 — 칸이 비면 눌린 것인지조차 알 수 없다. 이름은 Windows 가
             // 준다 (`GetKeyNameTextW` — 자판 배열의 키 이름). config 에 적는 이름이 아니라서
             // 고를 수 없게 표시해 둔다 (`promptAccept`).
+            //
+            // 유명한 키는 우리 표의 이름을 먼저 쓴다 (`Hangul` · `Volume Mute`). Windows 는 그런 키에
+            // 이름을 안 주거나 자판 언어로 준다. 표에 없으면 Windows 의 이름, 그것도 없으면 키 코드다.
             var name_w: [64:0]WCHAR = undefined;
-            const n = GetKeyNameTextW(@intCast(bits & 0xffffffff), &name_w, name_w.len);
+            // 자판의 언어 — HKL 의 아래 word 가 LANGID 이고 그 아래 10 비트가 주 언어다 (일본어 0x11).
+            const japanese = (@intFromPtr(GetKeyboardLayout(0)) & 0x3ff) == 0x11;
+            var shown_buf: [32]u8 = undefined;
+            const label: ?[]const u8 = config.windowsUnnamedKeyLabel(@intCast(vkey), japanese);
+            const n = if (label == null) GetKeyNameTextW(@intCast(bits & 0xffffffff), &name_w, name_w.len) else 0;
             if (n > 0) {
                 name_w[@intCast(n)] = 0;
                 _ = SetWindowTextW(capture, &name_w);
             } else {
-                var shown_buf: [32]u8 = undefined;
-                const shown = std.mem.print(&shown_buf, messages.key_tool_unnamed_key_format, .{vkey}) catch "";
+                const shown = label orelse (std.mem.print(&shown_buf, messages.key_tool_unnamed_key_format, .{vkey}) catch "");
                 var wide: [64]WCHAR = undefined;
                 const len = std.unicode.utf8ToUtf16Le(&wide, shown) catch 0;
                 wide[len] = 0;
