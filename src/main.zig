@@ -206,6 +206,9 @@ pub fn main(init: std.process.Init) void {
     // 않는다 — TildaZ 가 숨어 있거나 뜨지 못할 때 쓰는 진입점이라 떠 있는 TildaZ 에 기대지 않는다.
     if (key_tool_requested) {
         initLogging(rt, arena);
+        // 자세한 로그는 `host.run` 이 켜는데 이 길은 그것을 거치지 않는다. 검사 도구가 캡처 창의
+        // 상태 줄 (`log.logPromptState`) 을 읽으려면 여기서도 켜야 한다.
+        log.setVerbose(rt.envHas("TILDAZ_VERBOSE"));
         host.runKeyTool(rt, rt.gpa);
         std.process.exit(0);
     }

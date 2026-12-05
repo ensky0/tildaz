@@ -268,6 +268,17 @@ pub fn logOutputWakeInstalled() void {
     appendLine("startup", "output wake installed (idle PTY notify)", .{});
 }
 
+/// #869 — 캡처 창 (새 인스턴스 · `Key Identifier Tool`) 에 지금 보이는 것. 자세한 로그
+/// (`TILDAZ_VERBOSE`) 에만 남긴다.
+///
+/// 검사 도구가 읽는 줄이다. Windows 는 캡처 창이 표준 컨트롤이라 밖에서 글자를 읽지만,
+/// Linux · macOS 는 창을 직접 그려서 읽을 길이 없다 — 화면에 보이는 것을 이 한 줄로 낸다.
+/// `field` 는 칸의 글자, `kind` 는 그 글자의 종류 (`hotkey_status.FieldKind`), `status` 는 상태
+/// 줄, `tone` 은 그 색 (`notice` · `problem`), `accept` 는 primary 버튼을 누를 수 있는가다.
+pub fn logPromptState(field: []const u8, kind: []const u8, status: []const u8, tone: []const u8, accept: bool) void {
+    appendLineVerbose("dialog", "prompt state field=\"{s}\" kind={s} status=\"{s}\" tone={s} accept={}", .{ field, kind, status, tone, accept });
+}
+
 pub fn logDisplayTiming(refresh_hz: f64) void {
     if (!std.math.isFinite(refresh_hz) or refresh_hz <= 0.0) return;
     appendLine("startup", "display timing: refresh={d:.3}Hz period={d:.3}ms", .{

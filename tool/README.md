@@ -68,6 +68,7 @@
 | [`key-bytes-check_windows.ps1`](key-bytes-check_windows.ps1) | Windows | 위 도구를 합성 입력으로 돌려 `Ctrl+[` · `Ctrl+Shift+<글자>` 등과 위 표의 바이트를 기대값과 자동 판정 (legacy · kitty · mok2) | `# Windows — 합성 입력으로 …` |
 | [`key-redraw-probe.patch`](key-redraw-probe.patch) | 무관 | 측정할 때만 얹는 진단 패치 — 키 입력 뒤 빈 프레임이 에코를 막는지 (Linux `wp_presentation` 화면 표시 시각 · macOS · Windows 출력 통보 계수) ([#763](https://github.com/ensky0/tildaz/issues/763)) | `# 키 입력 뒤 빈 프레임을 재는 법` |
 | [`key-redraw-check_linux.sh`](key-redraw-check_linux.sh) | Linux | 키가 화면을 바꾸는 장면 (스크롤백 · 붙여넣기 · dead key · 탭 · 메뉴 · 한글 조합) 을 기준판과 수정판에 똑같이 보내 캡처를 견줌 ([#763](https://github.com/ensky0/tildaz/issues/763)) | `# Linux — headless sway …` |
+| [`key-tool-check_linux.sh`](key-tool-check_linux.sh) | Linux | Key Identifier Tool ([#869](https://github.com/ensky0/tildaz/issues/869)) 과 다이얼로그의 입력기 ([#870](https://github.com/ensky0/tildaz/issues/870)) 를 headless sway 에서 합성 키로 판정 — `--key` · 메뉴 · 새 인스턴스 창 · 한글 모드 | `# Linux — headless sway …` |
 | [`key-redraw-check_windows.ps1`](key-redraw-check_windows.ps1) | Windows | 키가 화면을 바꾸는 장면 (스크롤백 · 붙여넣기 · IME 조합 · 탭 전환 · 메뉴) 이 키 뒤 150 ms 에 이미 그려졌는지 판정 ([#763](https://github.com/ensky0/tildaz/issues/763)) | `# Windows — 합성 입력으로 …` |
 | [`kitty-text-check_windows.ps1`](kitty-text-check_windows.ps1) | Windows | kitty keyboard protocol 의 글자 키 바이트 판정 | `# Windows — 합성 입력으로 …` |
 | [`launcher-fatal-check_windows.ps1`](launcher-fatal-check_windows.ps1) | Windows | launcher 기동 실패가 화면에 뜨는지 | `# Windows — 합성 입력으로 …` |

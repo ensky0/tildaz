@@ -10189,9 +10189,7 @@ const Client = struct {
             if (sym == xkb_key_backspace) {
                 self.dialog.input_len = 0;
                 self.dialog.input_kind = .empty;
-                self.dialog.status_len = 0;
-                self.dialog.prompt_available = false;
-                self.repaintDialog();
+                self.clearPromptStatus();
                 return;
             }
             var modifiers: u32 = 0;
@@ -10216,11 +10214,13 @@ const Client = struct {
                 // 누를 때와 뗄 때 둘 다 온다.
                 .ignore, .modifier => {},
                 .unsupported => {
-                    // 무슨 키였는지는 보여 준다 — 칸이 비면 눌린 것인지조차 알 수 없다. 이름은
-                    // xkb 의 keysym 이름이다 (`Hangul` · `XF86AudioMute`). config 에 적는 이름이
-                    // 아니라서 고를 수 없게 표시해 둔다.
+                    // 무슨 키였는지는 보여 준다 — 칸이 비면 눌린 것인지조차 알 수 없다. 유명한
+                    // 키는 세 OS 가 같이 쓰는 이름이다 (`Hangul` · `Volume Mute` —
+                    // `config.unnamedKeyLabel`). 표에 없으면 xkb 의 keysym 이름이다
+                    // (`XF86MonBrightnessUp`). config 에 적는 이름이 아니라서 고를 수 없게
+                    // 표시해 둔다.
                     var name_buf: [64]u8 = undefined;
-                    const shown = self.keyboard.keysymName(sym, &name_buf) orelse "";
+                    const shown = config_mod.linuxUnnamedKeyLabel(sym) orelse self.keyboard.keysymName(sym, &name_buf) orelse "";
                     const len = @min(shown.len, self.dialog.input_buf.len);
                     @memcpy(self.dialog.input_buf[0..len], shown[0..len]);
                     self.dialog.input_len = len;
@@ -10312,15 +10312,11 @@ const Client = struct {
 
     fn validatePromptInput(self: *Client) bool {
         if (!self.dialog.hasPromptInput()) {
-            self.dialog.status_len = 0;
-            self.dialog.prompt_available = false;
-            self.repaintDialog();
+            self.clearPromptStatus();
             return false;
         }
         const validator = self.prompt_validator orelse {
-            self.dialog.status_len = 0;
-            self.dialog.prompt_available = false;
-            self.repaintDialog();
+            self.clearPromptStatus();
             return false;
         };
         self.setPromptStatus(validator.validate(self.dialog.input()));
@@ -10337,6 +10333,26 @@ const Client = struct {
         @memcpy(self.dialog.status_buf[0..len], status[0..len]);
         self.dialog.status_len = len;
         self.repaintDialog();
+        self.logPromptState();
+    }
+
+    /// 상태 줄을 비우고 primary 버튼을 막는다 — 고를 것이 없는 상태다.
+    fn clearPromptStatus(self: *Client) void {
+        self.dialog.status_len = 0;
+        self.dialog.prompt_available = false;
+        self.repaintDialog();
+        self.logPromptState();
+    }
+
+    /// 캡처 창에 지금 보이는 것을 자세한 로그에 남긴다 (`log.logPromptState` — 검사 도구가 읽는다).
+    fn logPromptState(self: *Client) void {
+        log.logPromptState(
+            self.dialog.input(),
+            @tagName(self.dialog.input_kind),
+            self.dialog.status(),
+            @tagName(self.renderer.dialog_prompt_status_tone),
+            self.dialog.prompt_available,
+        );
     }
 
     /// #869 — 수식키 상태가 바뀌었다 (`wl_keyboard.modifiers`). 키 이름 도구는 누른 순간 칸에
@@ -10363,9 +10379,7 @@ const Client = struct {
             .clear => {
                 self.dialog.input_len = 0;
                 self.dialog.input_kind = .empty;
-                self.dialog.status_len = 0;
-                self.dialog.prompt_available = false;
-                self.repaintDialog();
+                self.clearPromptStatus();
             },
         }
     }

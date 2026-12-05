@@ -1908,6 +1908,7 @@ A5 · A7 · A8 · A2, 2026-09-03 미니PC Firebat ZY-A8). 핵심은 **사용자 
 | [`tool/headless-check_linux.sh`](tool/headless-check_linux.sh) | 위를 엮은 회차 — `tabs` (Alt+1~9) · `confirm` · `prompt` (SIGTERM 펌프) · `scale` (배율) · `seat-replug` (#347 착탈) · `compositor-exit` (#613) · `launcher-fatal gnome\|cinnamon` · `actions` (#692 — 공통 처리부로 옮긴 액션을 단축키로 눌러 로그 줄 · `stty size` 로 판정) · `key-bytes` (#684 — 공용 표 [`tool/key-bytes-cases.tsv`](tool/key-bytes-cases.tsv)) |
 | [`tool/selection-check/selection-check_linux.sh`](tool/selection-check/selection-check_linux.sh) | 마우스 선택 · 오른쪽 · 가운데 클릭이 CLIPBOARD · PRIMARY · 앱에 남기는 것 ([#656](https://github.com/ensky0/tildaz/issues/656) · [#657](https://github.com/ensky0/tildaz/issues/657)). 판정은 같은 sway 에 붙은 `wl-paste` · `wl-paste --primary` 와 수신자 바이트. headless sway 를 격리 경로에 띄우므로 **이 Mac 의 lima VM 에서도** 같은 명령으로 돈다 (`--bin` 으로 크로스빌드 바이너리를 준다) |
 | [`tool/key-redraw-check_linux.sh`](tool/key-redraw-check_linux.sh) | 키가 화면을 바꾸는 장면을 **두 앱 판에 똑같이 보내 캡처를 견줘요** ([#763](https://github.com/ensky0/tildaz/issues/763) — Windows `key-redraw-check_windows.ps1` 의 짝). 스크롤백을 올린 채 글자 · 에코 없는 글자 · `Ctrl+C` · 붙여넣기 · dead key · 탭 · 명령 메뉴 · 한글 조합. 판정은 장면마다 기준판과 0 px 인지와, **앞 장면과 달라졌는지** (거짓 통과 검사) 예요 |
+| [`tool/key-tool-check_linux.sh`](tool/key-tool-check_linux.sh) | Key Identifier Tool ([#869](https://github.com/ensky0/tildaz/issues/869)) 과 다이얼로그의 입력기 ([#870](https://github.com/ensky0/tildaz/issues/870)) 를 모드별로 판정 — `key` (`tildaz --key` · stdout) · `menu` (`⋯` 메뉴 → 도구 · 마우스 Copy · Close · 클립보드 · 도구가 뜬 동안 전역 hotkey) · `newinst` (새 인스턴스 창) · `ime` (한글 모드 — 격리 fcitx5). Windows 판 `key-tool-check_windows.ps1` 의 짝이에요. **판정은 앱의 자세한 로그 한 줄이에요** (`[dialog] prompt state field="…" kind=… status="…" tone=… accept=…` — `log.logPromptState`). Linux 는 다이얼로그를 직접 그려서 창 안의 글자를 밖에서 읽을 수 없어요 |
 | [`tool/real-session-check_linux.sh`](tool/real-session-check_linux.sh) | **실제 세션**에서만 갈리는 것 — `hypr-scale 1.25 …` (다른 TTY 에 뜬 실제 Hyprland 에 붙어 배율별 띠 + foot 대조) · `hypr-height 1.25 60 50 40` (**한 배율 안에서** 논리 높이만 바꿔 원인이 우리 산술인지 가려요 — #619 를 이걸로 확정했어요) · `gnome` (GNOME 세션 안에서 fractional-scale 지원 통보 · 앱의 scale 소스 · #577 다이얼로그 캡처) |
 
 ```sh
@@ -2155,6 +2156,18 @@ grim shot.png                                                          # sway �
 - **`-e` 회차도 `config_N.toml` 이 있으면 읽어요** (만들지 않을 뿐이에요). 사용자 config 를 복사해 쓰면
   `width_percent = 50` 같은 창 설정이 따라와 창이 화면 절반이 돼요. 좌표를 계산하기 전에 로그의
   `terminal resized cols= rows=` 로 실제 격자를 확인해요.
+- **`key-tool-check_linux.sh` 를 돌리며 알게 된 것** (2026-12-05 · 노트북 Ryzen AI 7 350 · headless sway 1.12 · [#869](https://github.com/ensky0/tildaz/issues/869)).
+  - **sway 에서는 다이얼로그도 toplevel 이에요.** layer-shell 을 일부러 안 써서 (#454) `get_tree` 에 창이 하나 보여요.
+    "터미널 창이 안 떴다" 를 트리로 가르면 틀려요. 터미널을 만든 로그 (`terminal session created`) 가 없는지로 봐요.
+  - **자세한 로그는 `host.run` 이 켜요.** 그것을 거치지 않는 길 (`tildaz --key`) 은 `main.zig` 가 따로 켜요. 그 줄이 없던
+    동안은 도구가 상태 줄을 하나도 못 읽어 14 칸이 실패했어요 — 앱은 멀쩡했어요 (stdout 칸은 통과).
+  - **launcher 를 돌린 뒤의 worker 는 "TildaZ Autostart" 안내를 한 번 띄워요.** launcher 가 sway config 에 자동 실행
+    줄을 넣기 때문이에요. 안내가 키보드를 독점해서 뒤의 키가 다 거기로 가요. 도구는 시작할 때 안내가 떠 있으면 닫아요.
+  - **격리는 `HOME` · `XDG_DATA_HOME` 까지 해요.** `XDG_CONFIG_HOME` · `XDG_STATE_HOME` 만 돌리고 launcher 를 띄웠더니
+    실제 `~/.local/share/applications/tildaz-dev.instance0.desktop` 이 다시 써졌어요 (2026-12-03 회차).
+  - **입력기 결함 (#870) 은 compositor 마다 증상이 달라요.** 수정을 뺀 대조군이 KWin 에서는 다이얼로그에서 친 한글을
+    터미널에 넣었고, sway 에서는 다이얼로그를 한 번 띄운 뒤로 한글 입력이 아예 안 됐어요 (`ime` 모드 13/15 — 닫은 뒤의
+    한글 · 검색바 조합 두 칸). 그래서 headless sway 로는 KWin 의 증상 자체를 못 봐요. 수정판은 15/15 예요.
 - **`WAYLAND_DEBUG=1` 은 tildaz 에 안 먹어요** — 우리 Linux host 는 libwayland 가 아니라 소켓에 직접 쓰는 자체 client
   (`wayland_minimal.zig`) 라 그 환경변수를 보는 코드가 없어요. 보낸 요청을 봐야 하면 그 자리에 임시 로그를 심어요.
 - 끝나면 `echo quit > $R/vkbd.fifo` · 앱 `kill -TERM` · `swaymsg exit` · `rm -rf $R` 순서로 치우고 `pgrep -a tildaz` 로

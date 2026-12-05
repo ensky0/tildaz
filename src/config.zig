@@ -658,54 +658,200 @@ pub const CapturedKey = union(enum) {
     unsupported,
 };
 
-/// #869 — config 에 적을 이름이 없는 Windows 키의 표시 이름. 키 이름 도구가 "쓸 수 없는 키" 를
-/// 보여 줄 때 쓴다. 가상 키 코드는 Windows 가 정한 표라 기기가 달라도 같다
+/// #869 — config 에 적을 이름이 없는 키 가운데 **유명한 키**. 키 이름 도구가 "쓸 수 없는 키"
+/// 를 보여 줄 때 쓴다.
+///
+/// 이름 글자는 여기 한 곳에만 있다 (`unnamedKeyLabel`). OS 마다 갖는 것은 "자기 키 코드 → 이
+/// 뜻" 뿐이다 (`windowsUnnamedKey` · `linuxUnnamedKey`). 처음에는 Windows 만 이름 표를 갖고
+/// Linux 는 xkb 이름을 그대로 보였는데 (`XF86AudioMute`), 같은 키가 OS 마다 다른 글자로 보였다
+/// (2026-12-05 사용자 지시: *"리눅스도 윈도우랑 같은 이름으로 맞추자"*).
+pub const UnnamedKey = enum {
+    pause,
+    caps_lock,
+    hangul,
+    hanja,
+    kana,
+    kanji,
+    ime_on,
+    ime_off,
+    junja,
+    final,
+    convert,
+    non_convert,
+    accept,
+    mode_change,
+    print_screen,
+    left_windows,
+    right_windows,
+    menu,
+    sleep,
+    num_lock,
+    scroll_lock,
+    browser_back,
+    browser_forward,
+    browser_refresh,
+    browser_stop,
+    browser_search,
+    browser_favorites,
+    browser_home,
+    volume_mute,
+    volume_down,
+    volume_up,
+    next_track,
+    previous_track,
+    media_stop,
+    play_pause,
+    mail,
+    media_select,
+    app1,
+    app2,
+};
+
+pub fn unnamedKeyLabel(key: UnnamedKey) []const u8 {
+    return switch (key) {
+        .pause => "Pause",
+        .caps_lock => "Caps Lock",
+        .hangul => "Hangul",
+        .hanja => "Hanja",
+        .kana => "Kana",
+        .kanji => "Kanji",
+        .ime_on => "IME On",
+        .ime_off => "IME Off",
+        .junja => "Junja",
+        .final => "Final",
+        .convert => "Convert",
+        .non_convert => "Non-convert",
+        .accept => "Accept",
+        .mode_change => "Mode Change",
+        .print_screen => "Print Screen",
+        .left_windows => "Left Windows",
+        .right_windows => "Right Windows",
+        .menu => "Menu",
+        .sleep => "Sleep",
+        .num_lock => "Num Lock",
+        .scroll_lock => "Scroll Lock",
+        .browser_back => "Browser Back",
+        .browser_forward => "Browser Forward",
+        .browser_refresh => "Browser Refresh",
+        .browser_stop => "Browser Stop",
+        .browser_search => "Browser Search",
+        .browser_favorites => "Browser Favorites",
+        .browser_home => "Browser Home",
+        .volume_mute => "Volume Mute",
+        .volume_down => "Volume Down",
+        .volume_up => "Volume Up",
+        .next_track => "Next Track",
+        .previous_track => "Previous Track",
+        .media_stop => "Media Stop",
+        .play_pause => "Play/Pause",
+        .mail => "Mail",
+        .media_select => "Media Select",
+        .app1 => "App 1",
+        .app2 => "App 2",
+    };
+}
+
+/// Windows 가상 키 코드 → 뜻. 가상 키 코드는 Windows 가 정한 표라 기기가 달라도 같다
 /// (https://learn.microsoft.com/en-us/windows/win32/inputdev/virtual-key-codes). 표에 없으면
 /// null — 부르는 쪽이 OS 가 주는 이름이나 키 코드로 물러선다.
 ///
 /// `0x15` · `0x19` 는 한국어와 일본어가 같은 값을 쓴다 (`VK_HANGUL` = `VK_KANA`,
 /// `VK_HANJA` = `VK_KANJI`). `japanese` 는 지금 자판이 일본어인가다.
-pub fn windowsUnnamedKeyLabel(vkey: u32, japanese: bool) ?[]const u8 {
+pub fn windowsUnnamedKey(vkey: u32, japanese: bool) ?UnnamedKey {
     return switch (vkey) {
-        0x13 => "Pause",
-        0x14 => "Caps Lock",
-        0x15 => if (japanese) "Kana" else "Hangul",
-        0x16 => "IME On",
-        0x17 => "Junja",
-        0x18 => "Final",
-        0x19 => if (japanese) "Kanji" else "Hanja",
-        0x1A => "IME Off",
-        0x1C => "Convert",
-        0x1D => "Non-convert",
-        0x1E => "Accept",
-        0x1F => "Mode Change",
-        0x2C => "Print Screen",
-        0x5B => "Left Windows",
-        0x5C => "Right Windows",
-        0x5D => "Menu",
-        0x5F => "Sleep",
-        0x90 => "Num Lock",
-        0x91 => "Scroll Lock",
-        0xA6 => "Browser Back",
-        0xA7 => "Browser Forward",
-        0xA8 => "Browser Refresh",
-        0xA9 => "Browser Stop",
-        0xAA => "Browser Search",
-        0xAB => "Browser Favorites",
-        0xAC => "Browser Home",
-        0xAD => "Volume Mute",
-        0xAE => "Volume Down",
-        0xAF => "Volume Up",
-        0xB0 => "Next Track",
-        0xB1 => "Previous Track",
-        0xB2 => "Media Stop",
-        0xB3 => "Play/Pause",
-        0xB4 => "Mail",
-        0xB5 => "Media Select",
-        0xB6 => "App 1",
-        0xB7 => "App 2",
+        0x13 => .pause,
+        0x14 => .caps_lock,
+        0x15 => if (japanese) .kana else .hangul,
+        0x16 => .ime_on,
+        0x17 => .junja,
+        0x18 => .final,
+        0x19 => if (japanese) .kanji else .hanja,
+        0x1A => .ime_off,
+        0x1C => .convert,
+        0x1D => .non_convert,
+        0x1E => .accept,
+        0x1F => .mode_change,
+        0x2C => .print_screen,
+        0x5B => .left_windows,
+        0x5C => .right_windows,
+        0x5D => .menu,
+        0x5F => .sleep,
+        0x90 => .num_lock,
+        0x91 => .scroll_lock,
+        0xA6 => .browser_back,
+        0xA7 => .browser_forward,
+        0xA8 => .browser_refresh,
+        0xA9 => .browser_stop,
+        0xAA => .browser_search,
+        0xAB => .browser_favorites,
+        0xAC => .browser_home,
+        0xAD => .volume_mute,
+        0xAE => .volume_down,
+        0xAF => .volume_up,
+        0xB0 => .next_track,
+        0xB1 => .previous_track,
+        0xB2 => .media_stop,
+        0xB3 => .play_pause,
+        0xB4 => .mail,
+        0xB5 => .media_select,
+        0xB6 => .app1,
+        0xB7 => .app2,
         else => null,
     };
+}
+
+pub fn windowsUnnamedKeyLabel(vkey: u32, japanese: bool) ?[]const u8 {
+    return if (windowsUnnamedKey(vkey, japanese)) |key| unnamedKeyLabel(key) else null;
+}
+
+/// Linux keysym → 뜻. 값은 `xkbcommon-keysyms.h` 의 것이다 (libxkbcommon 1.x 헤더로 확인 —
+/// 2026-12-05). 표에 없으면 null — 부르는 쪽이 xkb 가 주는 이름 (`XF86MonBrightnessUp`) 으로
+/// 물러선다.
+///
+/// Windows 표의 키 가운데 Linux 에 같은 뜻의 keysym 이 있는 것만 넣었다. `App 1` · `App 2`
+/// (Windows 의 앱 실행 키) 는 뺐다 — xkb 는 그 자리를 `XF86MyComputer` · `XF86Calculator` 처럼
+/// 구체적인 앱 이름으로 두어서 같은 뜻이라고 할 수 없다. `Refresh` 와 `Reload` 는 둘 다 브라우저
+/// 새로 고침이다 (커널의 `KEY_REFRESH` 는 `XF86Refresh` 로 온다).
+pub fn linuxUnnamedKey(keysym: u32) ?UnnamedKey {
+    return switch (keysym) {
+        0xff13 => .pause, // Pause
+        0xffe5 => .caps_lock, // Caps_Lock
+        0xff31 => .hangul, // Hangul
+        0xff34 => .hanja, // Hangul_Hanja
+        0xff27 => .kana, // Hiragana_Katakana
+        0xff21 => .kanji, // Kanji
+        0xff23 => .convert, // Henkan
+        0xff22 => .non_convert, // Muhenkan
+        0xff7e => .mode_change, // Mode_switch
+        0xff61 => .print_screen, // Print
+        0xffeb => .left_windows, // Super_L
+        0xffec => .right_windows, // Super_R
+        0xff67 => .menu, // Menu
+        0x1008ff2f => .sleep, // XF86Sleep
+        0xff7f => .num_lock, // Num_Lock
+        0xff14 => .scroll_lock, // Scroll_Lock
+        0x1008ff26 => .browser_back, // XF86Back
+        0x1008ff27 => .browser_forward, // XF86Forward
+        0x1008ff29, 0x1008ff73 => .browser_refresh, // XF86Refresh · XF86Reload
+        0x1008ff28 => .browser_stop, // XF86Stop
+        0x1008ff1b => .browser_search, // XF86Search
+        0x1008ff30 => .browser_favorites, // XF86Favorites
+        0x1008ff18 => .browser_home, // XF86HomePage
+        0x1008ff12 => .volume_mute, // XF86AudioMute
+        0x1008ff11 => .volume_down, // XF86AudioLowerVolume
+        0x1008ff13 => .volume_up, // XF86AudioRaiseVolume
+        0x1008ff17 => .next_track, // XF86AudioNext
+        0x1008ff16 => .previous_track, // XF86AudioPrev
+        0x1008ff15 => .media_stop, // XF86AudioStop
+        0x1008ff14 => .play_pause, // XF86AudioPlay
+        0x1008ff19 => .mail, // XF86Mail
+        0x1008ff32 => .media_select, // XF86AudioMedia
+        else => null,
+    };
+}
+
+pub fn linuxUnnamedKeyLabel(keysym: u32) ?[]const u8 {
+    return if (linuxUnnamedKey(keysym)) |key| unnamedKeyLabel(key) else null;
 }
 
 test "windowsUnnamedKeyLabel — 유명한 키는 이름, 나머지는 null (#869)" {
@@ -717,6 +863,36 @@ test "windowsUnnamedKeyLabel — 유명한 키는 이름, 나머지는 null (#86
     try std.testing.expectEqualStrings("Browser Refresh", windowsUnnamedKeyLabel(0xA8, false).?);
     try std.testing.expect(windowsUnnamedKeyLabel(0xFF, false) == null);
     try std.testing.expect(windowsUnnamedKeyLabel(0x41, false) == null);
+}
+
+test "#869 같은 키는 Linux 와 Windows 에서 같은 이름으로 보인다" {
+    // (Windows 가상 키, Linux keysym) — 같은 뜻의 키다.
+    const pairs = [_][2]u32{
+        .{ 0x15, 0xff31 }, // 한/영
+        .{ 0x19, 0xff34 }, // 한자
+        .{ 0x14, 0xffe5 }, // Caps Lock
+        .{ 0x2C, 0xff61 }, // Print Screen
+        .{ 0x5D, 0xff67 }, // Menu
+        .{ 0xA8, 0x1008ff29 }, // 브라우저 새로 고침
+        .{ 0xAD, 0x1008ff12 }, // 음소거
+        .{ 0xAE, 0x1008ff11 }, // 소리 작게
+        .{ 0xAF, 0x1008ff13 }, // 소리 크게
+        .{ 0xB3, 0x1008ff14 }, // 재생 · 일시 정지
+    };
+    for (pairs) |pair| {
+        try std.testing.expectEqualStrings(windowsUnnamedKeyLabel(pair[0], false).?, linuxUnnamedKeyLabel(pair[1]).?);
+    }
+    try std.testing.expectEqualStrings("Hangul", linuxUnnamedKeyLabel(0xff31).?);
+    try std.testing.expectEqualStrings("Volume Mute", linuxUnnamedKeyLabel(0x1008ff12).?);
+    try std.testing.expectEqualStrings("Kana", linuxUnnamedKeyLabel(0xff27).?);
+    // 표에 없는 키 (밝기) 는 null — 부르는 쪽이 xkb 이름을 보인다.
+    try std.testing.expect(linuxUnnamedKeyLabel(0x1008ff02) == null);
+    try std.testing.expect(linuxUnnamedKeyLabel('a') == null);
+    // 이름이 서로 겹치지 않는다 — 두 키가 같은 글자로 보이면 구별할 수 없다.
+    const keys = std.enums.values(UnnamedKey);
+    for (keys, 0..) |a, i| {
+        for (keys[i + 1 ..]) |b| try std.testing.expect(!std.mem.eql(u8, unnamedKeyLabel(a), unnamedKeyLabel(b)));
+    }
 }
 
 /// #869 — 캡처 창의 쓰임새에 맞게 키를 읽는다. 세 OS 의 캡처 창이 이것 하나를 부른다.
