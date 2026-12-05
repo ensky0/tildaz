@@ -764,6 +764,10 @@ pub const DialogOverlay = struct {
     message_owned: ?[]u8 = null,
     input_buf: [128]u8 = undefined,
     input_len: usize = 0,
+    /// #869 — 칸에 지금 보이는 것. config 이름 (`name`) 만 고를 수 있다.
+    input_kind: hotkey_status.FieldKind = .empty,
+    /// #869 — 마지막으로 본 수식키 상태 (`CAPTURE_MOD_*`). 눌렀는지 뗐는지를 가른다.
+    prompt_modifiers: u32 = 0,
     status_buf: [256]u8 = undefined,
     status_len: usize = 0,
     prompt_available: bool = false,
@@ -831,6 +835,9 @@ pub const DialogOverlay = struct {
     }
 
     pub fn hasPromptInput(self: *const DialogOverlay) bool {
+        // #869 — 쓸 수 없는 키의 이름과 수식키만의 표시는 보여 주기만 한다. 고를 수 있는
+        // 입력이 아니다.
+        if (self.input_kind != .name) return false;
         return std.mem.trim(u8, self.input(), " \t\r\n").len > 0;
     }
 
@@ -6884,9 +6891,31 @@ const Client = struct {
     fn handleTextInputEvent(self: *Client, opcode: u16, payload: []const u8) !void {
         switch (opcode) {
             text_input_event_enter => {
-                // payload: object<wl_surface>. 우리 surface 하나뿐이라 검증 생략.
-                // spec 정확한 시점에 enable() 호출 — fcitx5 의 IME session init
-                // 이 우리 wayland frontend 에 align.
+                // payload: object<wl_surface>. spec 정확한 시점에 enable() 호출 — fcitx5 의
+                // IME session init 이 우리 wayland frontend 에 align.
+                //
+                // #870 — **터미널 surface 에서만 켠다.** 다이얼로그는 자기 surface 를 따로 갖고
+                // 키보드를 독점하는데, 거기에는 글자를 넣는 칸이 없다 (캡처 창의 칸은 키 이름을
+                // 보여 주는 자리다). 프로토콜은 글자를 넣는 곳에 포커스가 있을 때만 켜라고 한다
+                // (text-input-v3: *"as the keyboard focus moves across editable and non-editable
+                // elements of the UI"*). 예전에는 surface 를 보지 않고 켜서, 다이얼로그가 떠
+                // 있는 동안 입력기가 키를 먼저 받아 조합했고 그 글자가 뒤의 터미널로 들어갔다 —
+                // 다이얼로그는 그 키를 보지도 못했다.
+                const entered = if (payload.len >= 4) readU32(payload[0..4]) else 0;
+                if (entered != self.surface_id) {
+                    // 켜지 않는 것만으로는 모자란다 — **끄라고 알려야 한다.** 터미널이 포커스를
+                    // 잃을 때 우리는 `disable` 을 보내지 않는다 (`wl_keyboard.leave` 가 상태만
+                    // 맞춘다 — 그 자리의 주석). 그래서 compositor 쪽에는 켜진 상태가 남고, 포커스가
+                    // 우리 다이얼로그로 옮겨 와도 입력기가 계속 조합한다 (2026-12-05 KDE 실기:
+                    // 켜지 않았는데도 preedit · commit 이 왔다).
+                    log.appendLineVerbose("wayland", "text_input enter on a non-terminal surface id={d} — disabling (#870)", .{entered});
+                    if (self.text_input_id != 0) {
+                        try self.sendNoArgs(self.text_input_id, text_input_request_disable);
+                        try self.sendNoArgs(self.text_input_id, text_input_request_commit);
+                    }
+                    self.text_input_enabled = false;
+                    return;
+                }
                 try self.enableTextInput();
             },
             text_input_event_leave => {
@@ -7669,6 +7698,7 @@ const Client = struct {
             self.refreshKdeKeymapHotkey();
             self.writeCosmicPositionHotkey();
         }
+        self.promptModifiersChanged();
 
         // #647 — `Ctrl` 을 누르거나 뗀 그 순간 링크 판정을 다시 한다. 마우스가 가만히
         // 있으면 motion 이 오지 않아서, 이것이 없으면 포인터를 흔들어야 밑줄 · 손 커서가
@@ -9755,6 +9785,8 @@ const Client = struct {
 
     fn openPromptDialog(self: *Client, title: []const u8, message: []const u8) !void {
         self.dialog.input_len = 0;
+        self.dialog.input_kind = .empty;
+        self.dialog.prompt_modifiers = 0;
         self.dialog.status_len = 0;
         self.dialog.prompt_available = false;
         self.pending_prompt_result = null;
@@ -10156,6 +10188,7 @@ const Client = struct {
             }
             if (sym == xkb_key_backspace) {
                 self.dialog.input_len = 0;
+                self.dialog.input_kind = .empty;
                 self.dialog.status_len = 0;
                 self.dialog.prompt_available = false;
                 self.repaintDialog();
@@ -10176,11 +10209,22 @@ const Client = struct {
                 .name => |captured| {
                     @memcpy(self.dialog.input_buf[0..captured.len], captured);
                     self.dialog.input_len = captured.len;
+                    self.dialog.input_kind = .name;
                     _ = self.validatePromptInput();
                 },
-                .ignore => {},
+                // 수식키는 `wl_keyboard.modifiers` 가 따로 알린다 (`promptModifiersChanged`) —
+                // 누를 때와 뗄 때 둘 다 온다.
+                .ignore, .modifier => {},
                 .unsupported => {
-                    self.dialog.input_len = 0;
+                    // 무슨 키였는지는 보여 준다 — 칸이 비면 눌린 것인지조차 알 수 없다. 이름은
+                    // xkb 의 keysym 이름이다 (`Hangul` · `XF86AudioMute`). config 에 적는 이름이
+                    // 아니라서 고를 수 없게 표시해 둔다.
+                    var name_buf: [64]u8 = undefined;
+                    const shown = self.keyboard.keysymName(sym, &name_buf) orelse "";
+                    const len = @min(shown.len, self.dialog.input_buf.len);
+                    @memcpy(self.dialog.input_buf[0..len], shown[0..len]);
+                    self.dialog.input_len = len;
+                    self.dialog.input_kind = if (len > 0) .unusable else .empty;
                     self.setPromptStatus(.unsupported_key);
                 },
             }
@@ -10286,12 +10330,44 @@ const Client = struct {
     /// 캡처 창의 상태 칸과 primary 버튼을 한 결과로 맞춘다.
     fn setPromptStatus(self: *Client, result: dialog_mod.HotkeyValidation) void {
         self.dialog.prompt_available = hotkey_status.accepts(result);
+        self.renderer.dialog_prompt_status_tone = hotkey_status.tone(result);
         var status_buf: [256]u8 = undefined;
         const status = dialog_mod.hotkeyValidationMessage(&status_buf, result);
         const len = @min(status.len, self.dialog.status_buf.len);
         @memcpy(self.dialog.status_buf[0..len], status[0..len]);
         self.dialog.status_len = len;
         self.repaintDialog();
+    }
+
+    /// #869 — 수식키 상태가 바뀌었다 (`wl_keyboard.modifiers`). 키 이름 도구는 누른 순간 칸에
+    /// 수식키를 보인다. 규칙은 `hotkey_status.onModifiers` 가 정한다.
+    fn promptModifiersChanged(self: *Client) void {
+        if (self.dialog.kind != .prompt or self.renderer.dialog_prompt_purpose != .identify) return;
+        var modifiers: u32 = 0;
+        if (self.keyboard.altActive()) modifiers |= config_mod.CAPTURE_MOD_ALT;
+        if (self.keyboard.ctrlActive()) modifiers |= config_mod.CAPTURE_MOD_CTRL;
+        if (self.keyboard.shiftActive()) modifiers |= config_mod.CAPTURE_MOD_SHIFT;
+        if (self.keyboard.superActive()) modifiers |= config_mod.CAPTURE_MOD_PRIMARY;
+        const old = self.dialog.prompt_modifiers;
+        self.dialog.prompt_modifiers = modifiers;
+        switch (hotkey_status.onModifiers(self.dialog.input_kind, old, modifiers)) {
+            .keep => {},
+            .show => {
+                var buf: [32]u8 = undefined;
+                const text = config_mod.modifiersText(&buf, modifiers);
+                @memcpy(self.dialog.input_buf[0..text.len], text);
+                self.dialog.input_len = text.len;
+                self.dialog.input_kind = .modifiers;
+                self.setPromptStatus(.modifiers_held);
+            },
+            .clear => {
+                self.dialog.input_len = 0;
+                self.dialog.input_kind = .empty;
+                self.dialog.status_len = 0;
+                self.dialog.prompt_available = false;
+                self.repaintDialog();
+            },
+        }
     }
 
     /// 캡처 창의 primary 버튼 · Return. 새 인스턴스는 창을 닫고 글자를 돌려준다. 키 이름

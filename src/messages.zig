@@ -937,11 +937,13 @@ pub const new_instance_hotkey_check_failed_msg =
 pub const key_tool_title = command_key_tool;
 pub const key_tool_prompt_msg =
     "Press a key or a key combination.\n\nIts name for the config file appears below.";
-pub const key_tool_use_both_msg = "Works as the global hotkey and in [keys].";
-pub const key_tool_use_keys_only_msg = "Works in [keys] only.";
-pub const key_tool_use_hotkey_only_msg = "Works as the global hotkey only.";
-pub const key_tool_use_neither_msg = "Needs a modifier key to work as a shortcut.";
 pub const key_tool_unsupported_msg = "This key cannot be used as a shortcut.";
+/// 쓸 수 없는 키를 칸에 보여 줄 때, OS 가 키 이름을 주지 않으면 키 코드를 적는다.
+pub const key_tool_unnamed_key_format = "key code {d}";
+/// 수식키만 누르고 있을 때. 뒤 문장은 남이 가져가는 조합 (`Ctrl+Space` 등) 의 이유다 — 그런
+/// 키는 창까지 오지 않아서 따로 알릴 시점이 없다.
+pub const key_tool_modifiers_held_msg =
+    "Now press another key. If nothing appears, your desktop or input method is using that combination.";
 pub const key_tool_copied_msg = "Copied.";
 
 pub const new_instance_create_failed_format = "The new TildaZ instance could not be created.\n\n{s}";

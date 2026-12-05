@@ -511,22 +511,50 @@ pub fn hotkeyConfigText(buf: []u8, parsed: ParsedHotkey) ?[]const u8 {
     // 가 그 자리이고, 쓴 만큼은 `getWritten()` 대신 `buffered()` 로 얻는다.
     var fbs: std.Io.Writer = .fixed(buf);
     const w = &fbs;
-    const Part = struct { on: bool, text: []const u8 };
-    const parts = [_]Part{
-        .{ .on = parsed.ctrl, .text = "ctrl+" },
-        .{ .on = parsed.shift, .text = "shift+" },
-        .{ .on = parsed.alt, .text = if (is_macos) "opt+" else "alt+" },
-        .{ .on = parsed.super, .text = if (is_macos) "cmd+" else "super+" },
-    };
-    for (parts) |part| {
-        if (part.on) w.writeAll(part.text) catch return null;
-    }
+    writeModifierPrefix(w, parsed.ctrl, parsed.shift, parsed.alt, parsed.super) catch return null;
     switch (parsed.key) {
         .char => |c| w.writeByte(c) catch return null,
         .named => |n| w.writeAll(configKeyName(n)) catch return null,
         .code => |code| w.print("[{s}]", .{physical_key.name(code)}) catch return null,
     }
     return fbs.buffered();
+}
+
+/// 수식키를 config 글자로 적는다 (`ctrl+shift+`). 순서와 이름은 `hotkeyConfigText` 의 것이다.
+fn writeModifierPrefix(w: *std.Io.Writer, ctrl: bool, shift: bool, alt: bool, super: bool) !void {
+    const Part = struct { on: bool, text: []const u8 };
+    const parts = [_]Part{
+        .{ .on = ctrl, .text = "ctrl+" },
+        .{ .on = shift, .text = "shift+" },
+        .{ .on = alt, .text = if (is_macos) "opt+" else "alt+" },
+        .{ .on = super, .text = if (is_macos) "cmd+" else "super+" },
+    };
+    for (parts) |part| {
+        if (part.on) try w.writeAll(part.text);
+    }
+}
+
+/// #869 — 누르고 있는 수식키만 적는다 (`ctrl+alt`). 키 이름 도구가 수식키를 누른 순간 칸에
+/// 보여 준다. 이름과 순서는 config 글자와 같아서, 키를 하나 더 누르면 그 뒤에 이어진다.
+pub fn modifiersText(buf: []u8, modifiers: u32) []const u8 {
+    var fbs: std.Io.Writer = .fixed(buf);
+    writeModifierPrefix(
+        &fbs,
+        (modifiers & CAPTURE_MOD_CTRL) != 0,
+        (modifiers & CAPTURE_MOD_SHIFT) != 0,
+        (modifiers & CAPTURE_MOD_ALT) != 0,
+        (modifiers & CAPTURE_MOD_PRIMARY) != 0,
+    ) catch return "";
+    const text = fbs.buffered();
+    // 마지막 `+` 는 뗀다 — 뒤에 올 키가 아직 없다.
+    return if (text.len > 0) text[0 .. text.len - 1] else text;
+}
+
+test "#869 modifiersText writes the held modifiers the way the config does" {
+    var buf: [32]u8 = undefined;
+    try std.testing.expectEqualStrings("", modifiersText(&buf, 0));
+    try std.testing.expectEqualStrings("ctrl", modifiersText(&buf, CAPTURE_MOD_CTRL));
+    try std.testing.expectEqualStrings(if (is_macos) "ctrl+shift+opt+cmd" else "ctrl+shift+alt+super", modifiersText(&buf, CAPTURE_MOD_CTRL | CAPTURE_MOD_SHIFT | CAPTURE_MOD_ALT | CAPTURE_MOD_PRIMARY));
 }
 
 /// `hotkeyConfigText` 의 키 이름. 이름마다 파서가 받는 대표 이름이다 (`hotkeyKeyFromName`).
@@ -621,8 +649,11 @@ pub fn capturedHotkeyText(buf: []u8, key_code: u32, modifiers: u32) ?[]const u8 
 pub const CapturedKey = union(enum) {
     /// config 에 적을 이름.
     name: []const u8,
-    /// 모르는 척한다 — 수식키만 눌렀거나, 이 창이 받지 않는 키다.
+    /// 모르는 척한다 — 이 창이 받지 않는 키다.
     ignore,
+    /// 수식키만 눌렀다. 키 이름 도구만 낸다. 칸에 보이는 것은 수식키 **상태**가 바뀔 때 따로
+    /// 정한다 (`hotkey_status.onModifiers`) — 뗄 때도 알아야 해서 키 누름만으로는 모자란다.
+    modifier,
     /// 적을 이름이 없는 키다. 키 이름 도구만 낸다.
     unsupported,
 };
@@ -638,7 +669,7 @@ pub fn captureKey(buf: []u8, key_code: u32, modifiers: u32, position: ?physical_
 }
 
 /// #869 — 키 이름 도구의 캡처. `capturedHotkeyText` 와 달리 전역 hotkey 로 못 쓰는 키도 이름을
-/// 낸다. 어디에 쓸 수 있는지는 `keyUseOfText` 가 따로 답한다.
+/// 낸다. 그 이름을 어디에 쓸 수 있는지는 판정하지 않는다 — 도구는 이름만 알려 준다.
 ///
 /// 이름은 **라벨이 먼저, 없으면 위치**다. 라벨 (`ctrl+shift+t`) 이 읽기 쉽고 기본 config 도 그
 /// 모양이다. 라벨 표에 없는 키 (`Home` · `Delete` · 숫자 패드 · 비라틴 자판의 글자) 는 위치
@@ -647,8 +678,13 @@ pub fn captureKey(buf: []u8, key_code: u32, modifiers: u32, position: ?physical_
 pub fn identifyKey(buf: []u8, key_code: u32, modifiers: u32, position: ?physical_key.PhysicalCode) CapturedKey {
     const token: HotkeyKeyToken = tokenFromNativeKey(key_code) orelse blk: {
         const code = position orelse return .unsupported;
-        // 수식키는 자리 표에 있지만 바인딩할 수 없다 (`fromName` 이 거른다) — 조합의 일부다.
-        if (physical_key.fromName(physical_key.name(code)) == null) return .ignore;
+        // 수식키 자리는 표에 있지만 바인딩할 수 없다 (`fromName` 이 거른다).
+        if (physical_key.fromName(physical_key.name(code)) == null) {
+            // 그 자리가 **지금 수식키로 눌렸을 때만** 조합의 일부다. 자판 설정이 그 자리를 다른
+            // 키로 바꿔 쓰면 (한국어 자판의 오른쪽 Alt = 한/영, 오른쪽 Ctrl = 한자) 수식키가
+            // 아니고, 적을 이름도 없다.
+            return if (nativeKeyIsModifier(key_code)) .modifier else .unsupported;
+        }
         if (!physical_key.availableOnThisPlatform(code)) return .unsupported;
         break :blk .{ .code = code };
     };
@@ -662,39 +698,50 @@ pub fn identifyKey(buf: []u8, key_code: u32, modifiers: u32, position: ?physical
     return if (hotkeyConfigText(buf, parsed)) |text| .{ .name = text } else .unsupported;
 }
 
-/// #869 — config 에 적을 글자를 두 파서 기준으로 읽어 본다. 판정은 파서 한 곳이 정한다 —
-/// 규칙을 여기에 다시 적지 않는다.
-pub fn keyUseOfText(text: []const u8) hotkey_status.KeyUse {
-    const as_hotkey = parseHotkeyString(text, .global_hotkey) == .ok;
-    const as_binding = parseHotkeyString(text, .app_binding) == .ok;
-    if (as_hotkey and as_binding) return .hotkey_and_keys;
-    if (as_binding) return .keys_only;
-    if (as_hotkey) return .hotkey_only;
-    return .neither;
+/// 이 OS 의 키 코드가 수식키 (Shift · Ctrl · Alt · Super) 인가. 자리가 아니라 **지금 그 키가
+/// 내는 값**으로 본다 — 자판 설정이 수식키 자리를 다른 키로 바꿔 쓸 수 있다.
+fn nativeKeyIsModifier(native_key: u32) bool {
+    return switch (builtin.target.os.tag) {
+        // keysym: Shift_L/R · Control_L/R · Meta_L/R · Alt_L/R · Super_L/R · Hyper_L/R, 그리고
+        // AltGr (ISO_Level3_Shift). Caps_Lock · Shift_Lock (0xffe5 · 0xffe6) 은 뺀다.
+        .linux => switch (native_key) {
+            0xffe1...0xffe4, 0xffe7...0xffee, 0xfe03 => true,
+            else => false,
+        },
+        // VK_SHIFT · VK_CONTROL · VK_MENU · VK_LWIN · VK_RWIN 과 좌우를 가른 값 (VK_LSHIFT … VK_RMENU).
+        .windows => switch (native_key) {
+            0x10, 0x11, 0x12, 0x5B, 0x5C, 0xA0...0xA5 => true,
+            else => false,
+        },
+        // kVK_RightCommand · Command · Shift · Option · Control · RightShift · RightOption ·
+        // RightControl · Function. (`kVK_CapsLock` 0x39 는 뺀다.)
+        .macos => switch (native_key) {
+            0x36, 0x37, 0x38, 0x3A...0x3F => true,
+            else => false,
+        },
+        else => false,
+    };
 }
 
-test "#869 identified key text names every labelled key and says where it works" {
+test "#869 the key tool names keys the hotkey capture refuses" {
     var buf: [64]u8 = undefined;
-    const Case = struct { text: []const u8, use: hotkey_status.KeyUse };
+    const Case = struct { text: []const u8, hotkey: bool };
     const cases = [_]Case{
-        .{ .text = "f1", .use = .hotkey_and_keys },
-        .{ .text = "ctrl+shift+t", .use = .hotkey_and_keys },
+        .{ .text = "f1", .hotkey = true },
+        .{ .text = "ctrl+shift+t", .hotkey = true },
         // `[keys]` 전용 키 — 전역 hotkey 캡처는 거부하지만 도구는 이름을 낸다.
-        .{ .text = "ctrl+shift+=", .use = .keys_only },
-        .{ .text = "ctrl+/", .use = .keys_only },
-        .{ .text = "shift+pageup", .use = .keys_only },
-        // 수식키 없는 글자 · Shift 만 — 어디에도 못 쓴다.
-        .{ .text = "t", .use = .neither },
-        .{ .text = "shift+t", .use = .neither },
+        .{ .text = "ctrl+shift+=", .hotkey = false },
+        .{ .text = "ctrl+/", .hotkey = false },
+        .{ .text = "shift+pageup", .hotkey = false },
+        // 수식키 없는 글자 · Shift 만 — 단축키로는 못 쓰지만 이름은 있다. 도구는 판정하지 않는다.
+        .{ .text = "t", .hotkey = false },
+        .{ .text = "shift+t", .hotkey = false },
     };
     for (cases) |case| {
         const parsed = switch (parseHotkeyString(case.text, .app_binding)) {
             .ok => |p| p,
-            else => switch (parseHotkeyString(case.text, .global_hotkey)) {
-                .ok => |p| p,
-                // 어디에도 못 쓰는 글자는 파서가 값을 안 준다 — 손으로 만든다.
-                else => ParsedHotkey{ .ctrl = false, .shift = std.mem.startsWith(u8, case.text, "shift+"), .alt = false, .super = false, .key = .{ .char = 't' } },
-            },
+            // 파서가 거부하는 글자는 값을 안 준다 — 손으로 만든다.
+            else => ParsedHotkey{ .ctrl = false, .shift = std.mem.startsWith(u8, case.text, "shift+"), .alt = false, .super = false, .key = .{ .char = 't' } },
         };
         var mods: u32 = 0;
         if (parsed.ctrl) mods |= CAPTURE_MOD_CTRL;
@@ -703,10 +750,9 @@ test "#869 identified key text names every labelled key and says where it works"
         if (parsed.super) mods |= CAPTURE_MOD_PRIMARY;
         const got = captureKey(&buf, nativeKeyOf(parsed.key), mods, null, .identify);
         try std.testing.expectEqualStrings(case.text, got.name);
-        try std.testing.expectEqual(case.use, keyUseOfText(got.name));
         // 전역 hotkey 캡처는 hotkey 로 쓸 수 있는 키만 낸다 — 두 캡처가 그 점에서만 다르다.
         const for_new_instance = captureKey(&buf, nativeKeyOf(parsed.key), mods, null, .new_instance);
-        try std.testing.expectEqual(case.use == .hotkey_and_keys or case.use == .hotkey_only, for_new_instance == .name);
+        try std.testing.expectEqual(case.hotkey, for_new_instance == .name);
     }
 }
 
@@ -716,9 +762,18 @@ test "#869 a key without a label falls back to its position, and a key with neit
     // 라벨 표에 없는 키 — 자리가 있으면 위치 표기로 낸다. `[keys]` 가 받는 이름이다.
     const home = captureKey(&buf, no_label, CAPTURE_MOD_CTRL, .home, .identify);
     try std.testing.expectEqualStrings("ctrl+[Home]", home.name);
-    try std.testing.expect(keyUseOfText(home.name) != .neither);
-    // 수식키만 누른 것은 조합의 일부다 — 아무 말도 하지 않는다.
-    try std.testing.expect(captureKey(&buf, no_label, 0, .shift_left, .identify) == .ignore);
+    // 수식키만 누른 것은 조합의 일부다 — 키를 하나 더 누르라고 알린다.
+    const shift_native: u32 = switch (builtin.target.os.tag) {
+        .linux => 0xffe1, // Shift_L
+        .windows => 0x10, // VK_SHIFT
+        .macos => 0x38, // kVK_Shift
+        else => return,
+    };
+    try std.testing.expect(captureKey(&buf, shift_native, 0, .shift_left, .identify) == .modifier);
+    try std.testing.expect(captureKey(&buf, shift_native, 0, .shift_left, .new_instance) == .ignore);
+    // 수식키 **자리**여도 지금 수식키가 아니면 조합의 일부가 아니다 — 한국어 자판의 오른쪽 Alt 는
+    // 한/영 키다 (`korean:ralt_hangul`). 적을 이름이 없다.
+    try std.testing.expect(captureKey(&buf, no_label, 0, .alt_right, .identify) == .unsupported);
     // 라벨도 자리도 없으면 적을 이름이 없다.
     try std.testing.expect(captureKey(&buf, no_label, 0, null, .identify) == .unsupported);
     // 새 인스턴스 창은 그런 키에 예전대로 반응하지 않는다.

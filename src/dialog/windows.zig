@@ -53,6 +53,8 @@ extern "user32" fn CreateWindowExW(DWORD, [*:0]const WCHAR, [*:0]const WCHAR, DW
 extern "user32" fn DefWindowProcW(HWND, UINT, WPARAM, LPARAM) callconv(.c) LRESULT;
 extern "user32" fn DestroyWindow(HWND) callconv(.c) c_int;
 extern "user32" fn ShowWindow(HWND, c_int) callconv(.c) c_int;
+extern "imm32" fn ImmAssociateContext(HWND, ?*anyopaque) callconv(.c) ?*anyopaque;
+extern "user32" fn GetKeyNameTextW(c_long, [*]WCHAR, c_int) callconv(.c) c_int;
 extern "user32" fn SetFocus(HWND) callconv(.c) HWND;
 extern "user32" fn GetMessageW(*MSG, HWND, UINT, UINT) callconv(.c) c_int;
 extern "user32" fn TranslateMessage(*const MSG) callconv(.c) c_int;
@@ -150,6 +152,8 @@ const WM_CLOSE: UINT = 0x0010;
 const WM_DPICHANGED: UINT = 0x02E0;
 const WM_KEYDOWN: UINT = 0x0100;
 const WM_SYSKEYDOWN: UINT = 0x0104;
+const WM_KEYUP: UINT = 0x0101;
+const WM_SYSKEYUP: UINT = 0x0105;
 const WM_SETFONT: UINT = 0x0030;
 const WM_CTLCOLORSTATIC: UINT = 0x0138;
 const VK_BACK: usize = 0x08;
@@ -1526,7 +1530,8 @@ fn promptWndProc(hwnd: HWND, msg: UINT, wparam: WPARAM, lparam: LPARAM) callconv
                 return @bitCast(@intFromPtr(ctx.separator_brush.?));
             }
         }
-        if (child == controls.status) _ = SetTextColor(dc, rgb(196, 43, 28));
+        // #869 — 문제는 빨강, 안내는 본문 색 (그대로 둔다) 이다.
+        if (child == controls.status and prompt_status_tone == .problem) _ = SetTextColor(dc, rgb(196, 43, 28));
         const brush = dialogControlBrush(dc, child, controls.message) orelse return 0;
         return @bitCast(@intFromPtr(brush));
     }
@@ -1555,11 +1560,21 @@ fn updatePromptValidation() bool {
     return setPromptStatus(result);
 }
 
+/// #869 — 캡처 칸에 지금 보이는 것과 마지막으로 본 수식키 상태. config 이름 (`name`) 만 고를
+/// 수 있다. 수식키를 눌렀는지 뗐는지는 `hotkey_status.onModifiers` 가 가른다.
+var prompt_capture_kind: hotkey_status.FieldKind = .empty;
+var prompt_modifiers: u32 = 0;
+
+/// #869 — 떠 있는 캡처 창 상태 문구의 어조. `WM_CTLCOLORSTATIC` 이 색을 고를 때 읽는다.
+var prompt_status_tone: hotkey_status.Tone = .problem;
+
 /// 캡처 창의 상태 칸과 primary 버튼을 한 결과로 맞춘다. 반환 = primary 를 누를 수 있는가.
 fn setPromptStatus(result: dialog.HotkeyValidation) bool {
     const controls = promptControls();
     const available = hotkey_status.accepts(result);
     if (controls.create != null) _ = EnableWindow(controls.create, if (available) 1 else 0);
+    // 글자를 바꾸기 전에 정한다 — 글자가 바뀌면 `WM_CTLCOLORSTATIC` 이 이 값을 읽는다.
+    prompt_status_tone = hotkey_status.tone(result);
     var status_buf: [256]u8 = undefined;
     const status = dialog.hotkeyValidationMessage(&status_buf, result);
     var wide_buf: [512]WCHAR = undefined;
@@ -1573,8 +1588,9 @@ fn setPromptStatus(result: dialog.HotkeyValidation) bool {
 /// 도구 (#869) 는 그 자리에서 복사하고 창을 연 채로 둔다 — false 다.
 fn promptAccept() bool {
     // 잡힌 키가 없으면 아무 일도 하지 않는다 — 상태 칸의 안내 ("쓸 수 없는 키") 를 지우지 않는다.
+    // 칸에 쓸 수 없는 키의 이름이 떠 있을 때도 같다 — 그 글자는 config 이름이 아니다.
     var probe_buf: [256]u8 = undefined;
-    if (promptText(&probe_buf) == null) return false;
+    if (prompt_capture_kind != .name or promptText(&probe_buf) == null) return false;
     if (!updatePromptValidation()) return false;
     const validator = prompt_validator orelse return true;
     var text_buf: [256]u8 = undefined;
@@ -1588,6 +1604,50 @@ fn promptAccept() bool {
 /// 버튼 글자가 이것을 따른다.
 fn promptPurpose() hotkey_status.Purpose {
     return if (prompt_validator) |validator| validator.purpose else .new_instance;
+}
+
+fn isModifierVkey(vkey: usize) bool {
+    return vkey == VK_SHIFT or vkey == VK_CONTROL or vkey == VK_MENU or vkey == VK_LWIN or vkey == VK_RWIN;
+}
+
+/// 지금 누르고 있는 수식키 (`config.CAPTURE_MOD_*`).
+fn heldModifiers() u32 {
+    var modifiers: u32 = 0;
+    if (GetKeyState(VK_MENU) < 0) modifiers |= config.CAPTURE_MOD_ALT;
+    if (GetKeyState(VK_CONTROL) < 0) modifiers |= config.CAPTURE_MOD_CTRL;
+    if (GetKeyState(VK_SHIFT) < 0) modifiers |= config.CAPTURE_MOD_SHIFT;
+    if (GetKeyState(VK_LWIN) < 0 or GetKeyState(VK_RWIN) < 0) modifiers |= config.CAPTURE_MOD_PRIMARY;
+    return modifiers;
+}
+
+/// #869 — 수식키를 누르거나 뗐다. 키 이름 도구는 누른 순간 칸에 수식키를 보인다. 규칙은
+/// `hotkey_status.onModifiers` 가 정한다. 새 인스턴스 창은 예전대로 반응하지 않는다.
+fn promptModifiersChanged() void {
+    if (promptPurpose() != .identify) return;
+    const capture = promptControls().capture;
+    const now = heldModifiers();
+    const old = prompt_modifiers;
+    prompt_modifiers = now;
+    switch (hotkey_status.onModifiers(prompt_capture_kind, old, now)) {
+        .keep => {},
+        .show => {
+            var buf: [32]u8 = undefined;
+            const text = config.modifiersText(&buf, now);
+            var wide: [64]WCHAR = undefined;
+            const len = std.unicode.utf8ToUtf16Le(&wide, text) catch return;
+            wide[len] = 0;
+            prompt_capture_kind = .modifiers;
+            _ = SetWindowTextW(capture, @ptrCast(wide[0..len :0]));
+            _ = setPromptStatus(.modifiers_held);
+        },
+        .clear => {
+            const controls = promptControls();
+            prompt_capture_kind = .empty;
+            _ = SetWindowTextW(capture, std.unicode.utf8ToUtf16LeStringLiteral(""));
+            if (controls.create != null) _ = EnableWindow(controls.create, 0);
+            if (controls.status != null) _ = SetWindowTextW(controls.status, std.unicode.utf8ToUtf16LeStringLiteral(""));
+        },
+    }
 }
 
 /// `lparam` 은 키 메시지의 것이다 — bit 16~23 이 scan code, bit 24 가 `0xE0` prefix 다.
@@ -1606,26 +1666,44 @@ fn handlePromptKey(vkey: usize, lparam: LPARAM) bool {
         return true;
     }
     if (vkey == VK_BACK) {
+        prompt_capture_kind = .empty;
         _ = SetWindowTextW(capture, std.unicode.utf8ToUtf16LeStringLiteral(""));
         _ = updatePromptValidation();
         return true;
     }
-    if (vkey == VK_SHIFT or vkey == VK_CONTROL or vkey == VK_MENU or vkey == VK_LWIN or vkey == VK_RWIN) return true;
+    if (isModifierVkey(vkey)) {
+        // #869 — 키 이름 도구는 누른 순간 칸에 수식키를 보인다.
+        promptModifiersChanged();
+        return true;
+    }
 
-    var modifiers: u32 = 0;
-    if (GetKeyState(VK_MENU) < 0) modifiers |= config.CAPTURE_MOD_ALT;
-    if (GetKeyState(VK_CONTROL) < 0) modifiers |= config.CAPTURE_MOD_CTRL;
-    if (GetKeyState(VK_SHIFT) < 0) modifiers |= config.CAPTURE_MOD_SHIFT;
-    if (GetKeyState(VK_LWIN) < 0 or GetKeyState(VK_RWIN) < 0) modifiers |= config.CAPTURE_MOD_PRIMARY;
+    const modifiers = heldModifiers();
     var text_buf: [64]u8 = undefined;
     // #869 — 라벨 이름이 없는 키는 그 자리 (scan code) 로 이름을 낸다.
     const bits: usize = @bitCast(lparam);
     const position = physical_key.fromScanCode(@intCast((bits >> 16) & 0xff), ((bits >> 24) & 1) != 0);
     const captured = switch (config.captureKey(&text_buf, @intCast(vkey), modifiers, position, promptPurpose())) {
         .name => |text| text,
-        .ignore => return true,
+        // 수식키는 위에서 걸렀다 — 여기로 오지 않는다.
+        .ignore, .modifier => return true,
         .unsupported => {
-            _ = SetWindowTextW(capture, std.unicode.utf8ToUtf16LeStringLiteral(""));
+            // 무슨 키였는지는 보여 준다 — 칸이 비면 눌린 것인지조차 알 수 없다. 이름은 Windows 가
+            // 준다 (`GetKeyNameTextW` — 자판 배열의 키 이름). config 에 적는 이름이 아니라서
+            // 고를 수 없게 표시해 둔다 (`promptAccept`).
+            var name_w: [64:0]WCHAR = undefined;
+            const n = GetKeyNameTextW(@intCast(bits & 0xffffffff), &name_w, name_w.len);
+            if (n > 0) {
+                name_w[@intCast(n)] = 0;
+                _ = SetWindowTextW(capture, &name_w);
+            } else {
+                var shown_buf: [32]u8 = undefined;
+                const shown = std.mem.print(&shown_buf, messages.key_tool_unnamed_key_format, .{vkey}) catch "";
+                var wide: [64]WCHAR = undefined;
+                const len = std.unicode.utf8ToUtf16Le(&wide, shown) catch 0;
+                wide[len] = 0;
+                _ = SetWindowTextW(capture, @ptrCast(wide[0..len :0]));
+            }
+            prompt_capture_kind = .unusable;
             _ = setPromptStatus(.unsupported_key);
             return true;
         },
@@ -1633,6 +1711,7 @@ fn handlePromptKey(vkey: usize, lparam: LPARAM) bool {
     var wide_buf: [128]WCHAR = undefined;
     const len = std.unicode.utf8ToUtf16Le(&wide_buf, captured) catch return true;
     wide_buf[len] = 0;
+    prompt_capture_kind = .name;
     _ = SetWindowTextW(capture, @ptrCast(wide_buf[0..len :0]));
     _ = updatePromptValidation();
     return true;
@@ -1931,6 +2010,8 @@ pub fn promptHotkey(rt: Runtime, allocator: std.mem.Allocator, title: []const u8
     const ctx = &prompt_ctx.?;
     // #869 — 크기 계산과 버튼 글자가 쓰임새 (`promptPurpose`) 를 보므로 창을 만들기 전에 정한다.
     prompt_validator = validator;
+    prompt_capture_kind = .empty;
+    prompt_modifiers = 0;
 
     const work = dialogWorkArea(owner);
     const layout = measurePromptLayout(hinstance, dpi, work, title_w, message_w, ctx.fonts) orelse return null;
@@ -1954,6 +2035,13 @@ pub fn promptHotkey(rt: Runtime, allocator: std.mem.Allocator, title: []const u8
     ) orelse return null;
     defer _ = DestroyWindow(hwnd);
     ctx.hwnd = hwnd;
+    // #870 — 캡처 창에서 입력기를 뗀다. 이 창에는 글자를 넣는 칸이 없고, 읽어야 하는 것은
+    // 눌린 키 자체다. 한국어 · 일본어 IME 가 켜진 채면 Windows 가 키 메시지의 가상 키를
+    // `VK_PROCESSKEY` 로 바꿔 넘겨서 어느 키인지 알 수 없다. `ImmAssociateContext(hwnd, NULL)`
+    // 은 그 창에서 IME 를 쓰지 못하게 한다 (MS 문서: *"If hIMC is NULL, the function removes
+    // any association the window has with an input context. Thus IME cannot be used in the
+    // window."*). 창이 닫히면 함께 사라지므로 되돌릴 것이 없다. 터미널 창의 입력기는 그대로다.
+    _ = ImmAssociateContext(hwnd, null);
     // owner 를 다이얼로그가 닫힐 때까지 비활성으로 둔다 — 이것이 modal 이다 (#567).
     //
     // **`defer` 를 `if` 안에 두면 안 된다.** Zig 의 `defer` 는 함수가 아니라 그
@@ -2023,6 +2111,8 @@ pub fn promptHotkey(rt: Runtime, allocator: std.mem.Allocator, title: []const u8
     var msg: MSG = undefined;
     while (!prompt_done and GetMessageW(&msg, null, 0, 0) > 0) {
         if ((msg.message == WM_KEYDOWN or msg.message == WM_SYSKEYDOWN) and handlePromptKey(msg.wParam, msg.lParam)) continue;
+        // #869 — 수식키를 뗀 것도 본다. 수식키만 보이던 칸을 뗀 만큼 줄인다.
+        if ((msg.message == WM_KEYUP or msg.message == WM_SYSKEYUP) and isModifierVkey(msg.wParam)) promptModifiersChanged();
         if (IsDialogMessageW(hwnd, &msg) == 0) {
             _ = TranslateMessage(&msg);
             _ = DispatchMessageW(&msg);

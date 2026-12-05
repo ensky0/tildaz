@@ -91,6 +91,8 @@ const dialog_viewport_margin_pt: u32 = 16;
 /// dark 자동 감지는 별 작업 (portal `org.freedesktop.appearance.color-scheme`).
 const dialog_bg_color: ghostty.color.RGB = .{ .r = 0xF2, .g = 0xF2, .b = 0xF2 };
 const dialog_text_color: ghostty.color.RGB = .{ .r = 0x1A, .g = 0x1A, .b = 0x1A };
+/// 캡처 창 상태 문구가 문제를 알릴 때의 색 (중복 · 쓸 수 없는 키).
+const dialog_status_problem_color: ghostty.color.RGB = .{ .r = 190, .g = 45, .b = 45 };
 /// `docs/style.css --brand-orange` / `docs/favicon.svg`의 Zig Z와 같은 색.
 /// dialog 종류나 severity와 무관하게 제목 separator 하나에만 사용한다.
 const dialog_separator_color: ghostty.color.RGB = .{
@@ -376,6 +378,8 @@ pub const Renderer = struct {
     /// #869 — 떠 있는 캡처 창의 쓰임새. 상태 칸 크기와 버튼 글자가 이것을 따른다. 창을 여는 쪽
     /// (`openPromptDialog`) 이 정한다.
     dialog_prompt_purpose: hotkey_status.Purpose = .new_instance,
+    /// #869 — 캡처 창 상태 문구의 어조. 문제는 빨강, 안내는 본문 색으로 그린다.
+    dialog_prompt_status_tone: hotkey_status.Tone = .problem,
     scale_num: u32 = 120,
     scale_den: u32 = 120,
     /// L10-β — IME 조합 중 (preedit) 텍스트. host (wayland_minimal) 가 매
@@ -2071,7 +2075,10 @@ pub const Renderer = struct {
             };
             while (status_lines.next()) |line| {
                 const line_x = text_x + @divTrunc(inner_w - status_measure.width(line), 2);
-                self.drawDialogTextLine(self.dialogFont(), memory, buffer_w, buffer_h, stride, line_x, text_y + ascent, line, .{ .r = 190, .g = 45, .b = 45 });
+                self.drawDialogTextLine(self.dialogFont(), memory, buffer_w, buffer_h, stride, line_x, text_y + ascent, line, switch (self.dialog_prompt_status_tone) {
+                    .problem => dialog_status_problem_color,
+                    .notice => dialog_text_color,
+                });
                 text_y += ch;
             }
         }

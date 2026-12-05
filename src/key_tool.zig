@@ -9,7 +9,6 @@
 
 const std = @import("std");
 const Runtime = @import("runtime.zig").Runtime;
-const config = @import("config.zig");
 const console = @import("console.zig");
 const dialog = @import("dialog.zig");
 const instances = @import("instances.zig");
@@ -36,8 +35,12 @@ const Context = struct {
     options: Options,
 };
 
-fn validate(_: *anyopaque, text: []const u8) dialog.HotkeyValidation {
-    return .{ .usable = config.keyUseOfText(text) };
+/// 도구는 **이름만** 알려 준다. 그 이름을 `hotkey` 에 쓸지 `[keys]` 에 쓸지, 데스크톱이 그
+/// 조합을 받아 주는지는 판정하지 않는다 (2026-12-05 사용자 결정: *"키조합을 우리 설정에 어떻게
+/// 적어야 하는지 알려주는게 그 프로그램 목적이야"*). 처음에는 두 파서로 읽어 "어디에 쓸 수 있다"
+/// 를 보여 줬는데, KDE 가 거부하는 키 (Copilot 키) 에도 "쓸 수 있다" 고 해서 실제보다 셌다.
+fn validate(_: *anyopaque, _: []const u8) dialog.HotkeyValidation {
+    return .available;
 }
 
 fn accept(ctx_ptr: *anyopaque, text: []const u8) void {
