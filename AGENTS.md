@@ -1256,6 +1256,7 @@ macOS 의 `deadkey-check_macos.sh` 에 대응하는 도구 둘이에요 ([#583](
 | [`tool/actions-check_windows.ps1`](tool/actions-check_windows.ps1) | 공통 처리부 (`app_actions.zig`, [#692](https://github.com/ensky0/tildaz/issues/692)) 의 액션을 모드별로 판정 — `actions` (단축키 · Linux `headless-check_linux.sh actions` 의 짝) · `mouse` (`⋯` 메뉴 · `+` · Alt+`+`) · `cursor` (배치가 바뀐 직후 커서 · 남의 창 위 `Ctrl`) · `ime` (MS-IME 조합 중 메뉴 · 단축키) · `worker` (`-e` 없이 — 전역 hotkey · `Alt+F4` · config · log 열기). 판정은 로그 줄 · **자식 PowerShell 이 PID 파일에 적는 `WindowSize`** (어느 pane · 탭이 받았는지와 격자) · 창 사각형 · 커서 |
 | [`tool/selection-check/selection-check_windows.ps1`](tool/selection-check/selection-check_windows.ps1) | macOS 판의 여섯 칸 — 마우스 선택 · 오른쪽 클릭 · 더블 클릭이 클립보드와 앱에 남기는 것 (`[input] copy_on_select` 의 두 값 · [#656](https://github.com/ensky0/tildaz/issues/656)). **같은 칸을 Windows Terminal 에서도 돌려 견줘요** (`-Target wt`, `-WtCopyOnSelect` 면 WT 의 `copyOnSelect` 를 잠깐 `true` 로). tildaz 는 Windows 전용 칸 ⑦~⑪ 도 봐요 — 메뉴가 열린 채 오른쪽 클릭 · `Ctrl+Shift+C` · 메뉴 *Copy* · 비활성 pane 오른쪽 클릭 (pane 판정은 로그의 `focus by click` 과 pane 마다의 수신 파일). 좌표는 tildaz 는 로그의 `window initialized: dpi= cell=` 와 여백 `round(6 × dpi/96)`, WT 는 캡처에서 찾은 0 행 글자 범위예요. 수신자는 python 이 아닌 PowerShell 자식이에요 (`ENABLE_VIRTUAL_TERMINAL_INPUT` + `ReadFile`). 클립보드에 순수 글자 말고 다른 형식 (`HTML Format` 등) 이 있으면 멈춰요 |
 | [`tool/key-redraw-check_windows.ps1`](tool/key-redraw-check_windows.ps1) | 키가 화면을 바꾸는 장면이 **키 뒤 150 ms 에 이미 그려졌는지** 판정 ([#763](https://github.com/ensky0/tildaz/issues/763)) — 스크롤백을 올린 채 글자 · 에코 없는 글자 · `Ctrl+C` · 붙여넣기, MS-IME 조합 → 방향키 · Enter, 탭 전환, 메뉴 `↓` · `Esc`. 키 메시지는 그리기 게이트를 열지 않아서, 그리기 요청이 빠진 자리는 화면이 아예 안 바뀌어요. 150 ms 와 800 ms 사진을 견줘요. `-STA` 로 불러요 (클립보드) |
+| [`tool/key-tool-check_windows.ps1`](tool/key-tool-check_windows.ps1) | Key Identifier Tool ([#869](https://github.com/ensky0/tildaz/issues/869)) 과 캡처 창의 입력기 ([#870](https://github.com/ensky0/tildaz/issues/870)) 를 모드별로 판정 — `key` (`tildaz --key` · stdout) · `menu` (`⋯` 메뉴 → 도구 · 도구가 뜬 동안 전역 hotkey 가 멈추는지) · `newinst` (새 인스턴스 창) · `ime` (한글 모드). 캡처 창이 표준 컨트롤이라 칸 · 상태 줄 · 버튼의 글자와 활성 여부를 밖에서 읽고, 상태 줄의 색은 그 자리 화면의 빨간 픽셀로 봐요. 수식키는 누름과 뗌을 따로 보내요. 격리 `APPDATA` 에서 돌고 TildaZ 가 떠 있으면 시작하지 않아요. `-Mode leak` 은 메뉴의 Enter 가 셸에 새는 기존 결함 ([#871](https://github.com/ensky0/tildaz/issues/871)) 을 재요. `-STA` 로 불러요 (클립보드) |
 
 ```powershell
 tool\deadkey-check\deadkey-check_windows.ps1 -Bin zig-out\bin\tildaz.exe          # 창 1 회 · 합성 키 · layout 잠깐
@@ -1396,6 +1397,9 @@ powershell.exe -NoProfile -STA -File tool\key-redraw-check_windows.ps1   # 창 1
   커서 판정을 새로 만들면 수정 전 판을 대조군으로 함께 돌려요.
 - **초기화 (`Ctrl+Shift+R`) 는 셸에 `Ctrl+L` (`0x0c`) 을 보내요** (`SessionCore.resetActive` — 프롬프트를 다시 그리게).
   자식이 `Read-Host` 면 그 글자가 다음 줄 앞에 담겨 `line \x0c fz` 가 돼요. 줄을 `^line <글자>` 로 맞추면 놓쳐요.
+- **⚠️ `[IO.File]` 같은 .NET 호출은 `Set-Location` 을 따르지 않아요.** 상대 경로가 PowerShell 의 현재 폴더가 아니라 프로세스의 현재 폴더에서 풀려요.
+  2026-12-05 [#869](https://github.com/ensky0/tildaz/issues/869) 회차에서 대조군 worktree 로 `Set-Location` 한 뒤 `[IO.File]::WriteAllText('src\…')` 로 한 줄을 뺐는데,
+  작업 checkout 의 파일이 고쳐졌어요. 그 worktree 는 안 바뀐 채 빌드돼서 대조군이 수정판과 같았고, 한 회차의 결론이 틀렸어요. 절대 경로로 써요.
 - **PowerShell 이 .NET 문자열 인자로 넘기는 `$null` 은 빈 문자열이에요.** `FindWindowW($null, '제목')` 은
   `FindWindowW("", '제목')` 이 되어 아무것도 못 찾아요. `[NullString]::Value` 로 넘겨요.
 - **콘솔 창의 `GetWindowThreadProcessId` 는 그 콘솔에 붙은 프로세스 pid 를 돌려줘요.** 보조 창 (폼 등) 을 띄운
