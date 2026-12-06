@@ -1455,7 +1455,8 @@ powershell.exe -NoProfile -STA -File tool\key-redraw-check_windows.ps1   # 창 1
   그랬어요 ([#877](https://github.com/ensky0/tildaz/issues/877)). 잡은 프로그램은 AMD Software (Radeon Software 10.25) 였어요 —
   그 프로세스를 내리면 풀리고 다시 띄우면 4 초 뒤에 다시 잡혔어요. AMD 설정 화면과 레지스트리에는 그 키가 안 보여요.
   데스크탑 Ryzen 7 5700G 에서는 같은 키가 먹었어요 (#692 의 `actions-check`). AMD 기기라고 다 그런 것은 아니에요.
-  `last-tab-check_windows.ps1` 은 이 경우 pane 닫기만 `ctrl+shift+f8` 로 바꿔 재요.
+  `last-tab-check_windows.ps1` 은 이 경우 pane 닫기만 `ctrl+shift+f8` 로 바꿔 재요. 기본 키를 어떻게 할지는
+  [#881](https://github.com/ensky0/tildaz/issues/881) 에서 봐요.
 - **Windows 는 전역 단축키의 주인을 알려 주지 않아요.** 찾으려면 후보 프로그램을 하나씩 내리고 등록 시험을 다시 해요. 사용자의
   앱을 끄는 일이라 먼저 물어봐요. 끝나면 다시 띄워요 (스토어 앱은 `Get-StartApps` 의 AppID 를 `shell:AppsFolder\<AppID>` 로).
 - **dot-source 로 빌려 온 스크립트의 `param` 변수는 그 검증도 함께 와요.** `key-tool-check_windows.ps1 -Lib` 의 `$Mode` 는

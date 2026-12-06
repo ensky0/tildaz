@@ -518,6 +518,17 @@ operating system rather than handled inside TildaZ, so it lives at the top level
 and takes a single value. It accepts both forms, but a function key is still the
 safest choice there, being identical on every layout.
 
+#### When a shortcut does nothing
+
+Another program may have taken that combination for the whole system. TildaZ
+never sees the key then. One known case: AMD Software on Windows can take
+`Ctrl+Shift+X`, the default for `close_pane`. Give the action another key:
+
+```toml
+[keys]
+close_pane = ["ctrl+shift+f8"]
+```
+
 ## Hotkey syntax
 
 Not sure what a key is called? Open **Key Identifier Tool** from the `⋯` menu, or run
