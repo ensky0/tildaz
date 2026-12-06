@@ -42,25 +42,32 @@ const log = @import("../../log.zig");
 /// physical px — `rebuildFonts` 후 cell_h 변하지만 radius 는 시각 일정 (≈ 시스템
 /// 표준 dialog radius). **PT (논리 점) 단위** — `scaledPt(pt, scale)` 로 physical
 /// 변환. fractional scaling (KDE Plasma 6 125% / 170% 등) 환경에서도 일관 시각.
-const dialog_corner_radius_pt: u32 = 16;
+/// #872 — 16 → 24. macOS 캡처와 나란히 보면 16 은 각져 보였다.
+const dialog_corner_radius_pt: u32 = 24;
 
 /// #203 Phase C step 3.2 — drop shadow 너비 (PT, 논리 점). 박스 outer edge 에서
 /// 그림자가 fade out 되는 거리. buffer 가 box 보다 4 방향 각 `dialog_shadow_margin`
 /// 만큼 큼 — set_size 와 computeDialogLayout 모두 합산 포함.
-const dialog_shadow_margin_pt: u32 = 12;
+/// #872 — 12 → 24. 좁고 진한 그림자는 상자 가장자리의 어두운 띠로 보였다. 넓히고 옅게 한다.
+const dialog_shadow_margin_pt: u32 = 24;
 
 /// drop shadow 의 최대 alpha — 박스 edge 바로 바깥 픽셀 의 검정 alpha. 거기서
 /// 거리 비례 (quadratic) 로 0 까지 감소. macOS NSAlert 의 그림자 짙기 정도.
 /// 색 / 투명도라 scale 무관 (PT 아님).
-const dialog_shadow_max_alpha: u8 = 96;
+const dialog_shadow_max_alpha: u8 = 40;
 
 /// #203 Phase C step 3.4 — dialog 의 OK / Cancel button 시각 (PT, 논리 점).
 /// macOS 시스템 파란 + 흰 글자 의 표준 primary action 버튼. 사용자 시연 발견
 /// — 이전 80×36 physical 고정 + 1.7x 환경에서 *논리 47×21* 로 너무 작아 누르기
 /// 어려움. PT × scale 패턴으로 모든 DPI 환경에서 일관 크기.
+/// #872 — **가장 좁은** 버튼 폭이다. 글자가 길면 그만큼 넓어진다 (`dialogButtonWidth`). 예전에는
+/// 100pt 고정이라 `Open Config` 의 글자가 버튼 양끝에 닿았다.
 const dialog_button_w_pt: u32 = 100;
 const dialog_button_h_pt: u32 = 44;
-const dialog_button_radius_pt: u32 = 16;
+/// 높이의 절반 — 양끝이 반원인 알약 모양이다.
+const dialog_button_radius_pt: u32 = 22;
+/// 버튼 글자 양옆의 여백. 본문 크기에 비례한다.
+const dialog_button_pad_pt: u32 = ui_metrics.DIALOG_BODY_FONT_PT * 8 / 5;
 const dialog_button_color: ghostty.color.RGB = .{ .r = 45, .g = 125, .b = 210 }; // macOS 시스템 blue
 const dialog_button_text_color: ghostty.color.RGB = .{ .r = 255, .g = 255, .b = 255 };
 const dialog_disabled_button_color: ghostty.color.RGB = .{ .r = 0xC8, .g = 0xC8, .b = 0xC8 };
@@ -80,8 +87,9 @@ const dialog_button_gap_pt: u32 = ui_metrics.DIALOG_BODY_FONT_PT * 8 / 5;
 const dialog_icon_size_pt: u32 = ui_metrics.DIALOG_ICON_SIZE_PT;
 /// dialog 안쪽 여백 — **본문 폰트 크기에 비례**한다 (#407). 예전 8 pt 는 폰트의
 /// 0.53 배라 내용이 창 가장자리에 붙어 답답했다 (Windows 는 같은 자리가 1.6 배였다).
-/// 1.2 배로 둔다 — 더 키우면 640x480 최소 화면에서 본문 행을 잡아먹는다.
-const dialog_padding_pt: u32 = ui_metrics.DIALOG_BODY_FONT_PT * 6 / 5;
+/// #872 — 1.2 배 → 1.8 배 (Windows 의 `dialog_margin_px` 와 같은 비율). 글자를 Windows 처럼 키우면서
+/// 여백도 함께 맞췄다. 640x480 최소 화면에서는 본문이 scroll 되는 창이 늘어난다 (SPEC §6).
+const dialog_padding_pt: u32 = ui_metrics.DIALOG_BODY_FONT_PT * 9 / 5;
 const dialog_icon_gap_pt: u32 = ui_metrics.DIALOG_ICON_GAP_PT;
 const dialog_viewport_margin_pt: u32 = 16;
 
@@ -89,7 +97,8 @@ const dialog_viewport_margin_pt: u32 = 16;
 /// .colors`) 와 분리 — Tilda 같은 어두운 테마라도 dialog 는 *시스템 표준 밝은
 /// 색* (macOS NSAlert / Win 10+ MessageBox 의 light mode 동등). OS 의 light/
 /// dark 자동 감지는 별 작업 (portal `org.freedesktop.appearance.color-scheme`).
-const dialog_bg_color: ghostty.color.RGB = .{ .r = 0xF2, .g = 0xF2, .b = 0xF2 };
+/// #872 — `#F2F2F2` → `#FAFAFA`. macOS 다이얼로그의 밝기에 맞췄다.
+const dialog_bg_color: ghostty.color.RGB = .{ .r = 0xFA, .g = 0xFA, .b = 0xFA };
 const dialog_text_color: ghostty.color.RGB = .{ .r = 0x1A, .g = 0x1A, .b = 0x1A };
 /// 캡처 창 상태 문구가 문제를 알릴 때의 색 (중복 · 쓸 수 없는 키).
 const dialog_status_problem_color: ghostty.color.RGB = .{ .r = 190, .g = 45, .b = 45 };
@@ -368,6 +377,8 @@ pub const Renderer = struct {
     /// fractional scale 이면 재초기화까지 43 ms).
     dialog_font_ctx: ?font.Context = null,
     dialog_title_font_ctx: ?font.Context = null,
+    /// #872 — 키 이름 칸 (`DIALOG_CAPTURE_FONT_PT`). 굵게 그린다.
+    dialog_capture_font_ctx: ?font.Context = null,
     /// 지연 생성에 필요한 것 — `Renderer.init` 이 받은 그대로 보관한다.
     font_chain: []const []const u8 = &.{},
     /// #406 — dialog 를 **시스템 기본 고정폭**으로 그린다. 폰트 설정이 잘못됐다고 알리는
@@ -535,7 +546,7 @@ pub const Renderer = struct {
     /// 로드돼 있으므로 크기만 다르고 읽을 수 있다. `Renderer.init` 에서 실패하면 앱이
     /// 아예 못 뜨지만, 이 시점의 실패는 dialog 하나의 문제여야 한다.
     pub fn ensureDialogFonts(self: *Renderer, allocator: std.mem.Allocator) void {
-        if (self.dialog_font_ctx != null and self.dialog_title_font_ctx != null) return;
+        if (self.dialog_font_ctx != null and self.dialog_title_font_ctx != null and self.dialog_capture_font_ctx != null) return;
         // **dialog 는 언제나 시스템 UI 폰트 (비례폭) 로 그린다** (#407). `sans-serif` 는
         // `monospace` 와 같은 generic family 라 fontconfig 가 시스템 기본으로 해석하는 것이
         // **의도된 동작**이고 (`isGenericFamily`), 사용자 chain 을 못 믿는 상황에서도 쓸 수
@@ -570,13 +581,28 @@ pub const Renderer = struct {
                 break :blk null;
             };
         }
+        if (self.dialog_capture_font_ctx == null) {
+            const spec = ui_metrics.dialogCaptureFontSpec();
+            self.dialog_capture_font_ctx = font.Context.init(
+                allocator,
+                chain,
+                scaledFontPixelHeight(spec, self.scale_num, self.scale_den),
+                spec.cell_width_ratio,
+                spec.line_height_ratio,
+            ) catch |err| blk: {
+                log.appendLine("font", "dialog key-name font creation failed ({s}) — drawing with the body font", .{@errorName(err)});
+                break :blk null;
+            };
+        }
     }
 
     fn releaseDialogFonts(self: *Renderer) void {
         if (self.dialog_font_ctx) |*c| c.deinit();
         if (self.dialog_title_font_ctx) |*c| c.deinit();
+        if (self.dialog_capture_font_ctx) |*c| c.deinit();
         self.dialog_font_ctx = null;
         self.dialog_title_font_ctx = null;
+        self.dialog_capture_font_ctx = null;
     }
 
     /// dialog 본문 폰트 — 생성 실패 시 탭 폰트로 떨어진다 (`ensureDialogFonts` 참고).
@@ -588,6 +614,12 @@ pub const Renderer = struct {
     fn dialogTitleFont(self: *Renderer) *font.Context {
         if (self.dialog_title_font_ctx) |*c| return c;
         return &self.tab_font_ctx;
+    }
+
+    /// 키 이름 칸 폰트 — 생성 실패 시 본문 폰트로 떨어진다.
+    fn dialogCaptureFont(self: *Renderer) *font.Context {
+        if (self.dialog_capture_font_ctx) |*c| return c;
+        return self.dialogFont();
     }
 
     /// `dialogLayoutMetrics` 는 `*const Renderer` 라 const 판이 따로 필요하다.
@@ -1949,7 +1981,6 @@ pub const Renderer = struct {
         /// #655 — Cancel 자리의 글자. `null` 이면 표준 `Cancel`.
         secondary_label: ?[]const u8,
     ) void {
-        const cw: i32 = @intCast(self.dialogFont().cell_width_px);
         const ch: i32 = @intCast(self.dialogFont().cell_height_px);
         const ascent: i32 = @intCast(self.dialogFont().ascent_px);
         const title_ch: i32 = @intCast(self.dialogTitleFont().cell_height_px);
@@ -1959,7 +1990,11 @@ pub const Renderer = struct {
         const sm: i32 = scaledPt(dialog_shadow_margin_pt, self.scale);
         const corner_r: i32 = scaledPt(dialog_corner_radius_pt, self.scale);
         const icon_size: i32 = scaledPt(dialog_icon_size_pt, self.scale);
-        const button_w: i32 = scaledPt(dialog_button_w_pt, self.scale);
+        // #872 — 버튼 폭은 글자를 따른다. 배치 (`computeDialogLayout`) 와 같은 함수라 창 폭과 맞는다.
+        const button_w: i32 = self.dialogButtonWidth(
+            if (prompt_input != null) .prompt else if (confirm_focus_ok != null) .confirm else .info,
+            secondary_label,
+        );
         const button_h: i32 = scaledPt(dialog_button_h_pt, self.scale);
         const button_r: i32 = scaledPt(dialog_button_radius_pt, self.scale);
 
@@ -1994,7 +2029,7 @@ pub const Renderer = struct {
         }
 
         // (3) Title.
-        self.drawDialogTextLine(self.dialogTitleFont(), memory, buffer_w, buffer_h, stride, text_x, text_y + title_ascent, title, fg);
+        self.drawDialogTextLine(self.dialogTitleFont(), .regular, memory, buffer_w, buffer_h, stride, text_x, text_y + title_ascent, title, fg);
         text_y += title_ch;
 
         // (3) separator line — title 과 message 구분.
@@ -2016,7 +2051,7 @@ pub const Renderer = struct {
         };
         while (wl.next()) |line| {
             if (row >= message_scroll_row and drawn_rows < visible_message_rows) {
-                self.drawDialogTextLine(self.dialogFont(), memory, buffer_w, buffer_h, stride, text_x, text_y + ascent, line, fg);
+                self.drawDialogTextLine(self.dialogFont(), .regular, memory, buffer_w, buffer_h, stride, text_x, text_y + ascent, line, fg);
                 text_y += ch;
                 drawn_rows += 1;
             }
@@ -2058,9 +2093,14 @@ pub const Renderer = struct {
             const field_h = ch + @max(@as(i32, 8), @divTrunc(ch, 2));
             const field_y = text_y;
             if (input.len > 0) {
-                const input_w: i32 = @intCast(display_width.stringWidth(input) * @as(usize, @intCast(cw)));
+                // #872 — 키 이름은 조금 크고 굵게 (Windows · macOS 와 같다). 폭도 그 글꼴의 실제
+                // advance 로 잰다 — 예전의 `칸 폭 × 글자 수` 는 비례폭에서 실제보다 넓어 왼쪽으로 밀렸다.
+                const cap_font = self.dialogCaptureFont();
+                const cap_ch: i32 = @intCast(cap_font.cell_height_px);
+                const cap_ascent: i32 = @intCast(cap_font.ascent_px);
+                const input_w: i32 = self.dialogCaptureMeasure().width(input);
                 const input_x = text_x + @divTrunc(inner_w - input_w, 2);
-                self.drawDialogTextLine(self.dialogFont(), memory, buffer_w, buffer_h, stride, input_x, field_y + @divTrunc(field_h - ch, 2) + ascent, input, fg);
+                self.drawDialogTextLine(cap_font, .bold, memory, buffer_w, buffer_h, stride, input_x, field_y + @divTrunc(field_h - cap_ch, 2) + cap_ascent, input, fg);
             }
             text_y += field_h + @divTrunc(ch, 2);
         }
@@ -2075,7 +2115,7 @@ pub const Renderer = struct {
             };
             while (status_lines.next()) |line| {
                 const line_x = text_x + @divTrunc(inner_w - status_measure.width(line), 2);
-                self.drawDialogTextLine(self.dialogFont(), memory, buffer_w, buffer_h, stride, line_x, text_y + ascent, line, switch (self.dialog_prompt_status_tone) {
+                self.drawDialogTextLine(self.dialogFont(), .regular, memory, buffer_w, buffer_h, stride, line_x, text_y + ascent, line, switch (self.dialog_prompt_status_tone) {
                     .problem => dialog_status_problem_color,
                     .notice => dialog_text_color,
                 });
@@ -2101,11 +2141,12 @@ pub const Renderer = struct {
         // **라벨 폭도 실제 advance 로 잰다** (#407). 예전에는 `cell_width × 글자수`
         // 였는데 비례폭에서는 그 값이 실제보다 넓어서 **라벨이 버튼 안에서 왼쪽으로
         // 밀렸다** (긴 라벨일수록 심해서 `Cancel` 이 `OK` 보다 눈에 띄었다).
-        const button_measure = self.dialogBodyMeasure();
+        // #872 — 버튼 글자는 굵게. 폭도 굵은 글리프로 잰다.
+        const button_measure = self.dialogButtonMeasure();
         const ok_text_w: i32 = button_measure.width(ok_text);
         const ok_text_x: i32 = ok_x + @divTrunc(button_w - ok_text_w, 2);
         const button_text_y: i32 = button_y + @divTrunc(button_h - ch, 2) + ascent;
-        self.drawDialogTextLine(self.dialogFont(), memory, buffer_w, buffer_h, stride, ok_text_x, button_text_y, ok_text, ok_fg);
+        self.drawDialogTextLine(self.dialogFont(), .bold, memory, buffer_w, buffer_h, stride, ok_text_x, button_text_y, ok_text, ok_fg);
 
         // Cancel 버튼 — confirm 모드 에서만. secondary action (회색 배경 + 검정).
         if (is_confirm) {
@@ -2115,7 +2156,7 @@ pub const Renderer = struct {
             const cancel_text = secondary_label orelse if (prompt_input != null) hotkey_status.secondaryLabel(self.dialog_prompt_purpose) else messages.button_cancel;
             const cancel_text_w: i32 = button_measure.width(cancel_text);
             const cancel_text_x: i32 = cancel_x + @divTrunc(button_w - cancel_text_w, 2);
-            self.drawDialogTextLine(self.dialogFont(), memory, buffer_w, buffer_h, stride, cancel_text_x, button_text_y, cancel_text, dialog_cancel_text_color);
+            self.drawDialogTextLine(self.dialogFont(), .bold, memory, buffer_w, buffer_h, stride, cancel_text_x, button_text_y, cancel_text, dialog_cancel_text_color);
         } else {
             self.last_dialog_cancel_rect = .{}; // info 모드: Cancel 그리지 않음.
         }
@@ -2145,6 +2186,8 @@ pub const Renderer = struct {
         title: []const u8,
         message: []const u8,
         kind: dialog_layout.Kind,
+        /// #872 — 두 번째 버튼의 글자 (`null` 이면 표준). 버튼 폭이 글자를 따라서 배치가 알아야 한다.
+        secondary_label: ?[]const u8,
         viewport_w: i32,
         viewport_h: i32,
     ) dialog_layout.Layout {
@@ -2152,7 +2195,7 @@ pub const Renderer = struct {
             title,
             message,
             kind,
-            self.dialogLayoutMetrics(),
+            self.dialogLayoutMetrics(kind, secondary_label),
             self.dialogBodyMeasure(),
             self.dialogTitleMeasure(),
             .{ .w = viewport_w, .h = viewport_h },
@@ -2164,6 +2207,7 @@ pub const Renderer = struct {
         title: []const u8,
         message: []const u8,
         kind: dialog_layout.Kind,
+        secondary_label: ?[]const u8,
         surface_w: i32,
         surface_h: i32,
     ) dialog_layout.Layout {
@@ -2171,7 +2215,7 @@ pub const Renderer = struct {
             title,
             message,
             kind,
-            self.dialogLayoutMetrics(),
+            self.dialogLayoutMetrics(kind, secondary_label),
             self.dialogBodyMeasure(),
             self.dialogTitleMeasure(),
             .{ .w = surface_w, .h = surface_h },
@@ -2187,15 +2231,47 @@ pub const Renderer = struct {
         return @intCast(font_ctx.glyph(cp, .regular).advance);
     }
 
+    fn dialogFontAdvanceBold(ctx: *const anyopaque, cp: u21) i32 {
+        const font_ctx: *font.Context = @ptrCast(@alignCast(@constCast(ctx)));
+        return @intCast(font_ctx.glyph(cp, .bold).advance);
+    }
+
     fn dialogBodyMeasure(self: *const Renderer) dialog_layout.Measure {
         return .{ .ctx = self.dialogFontConst(), .advanceFn = dialogFontAdvance };
+    }
+
+    /// #872 — 버튼 글자 (본문 글꼴 · 굵게).
+    fn dialogButtonMeasure(self: *const Renderer) dialog_layout.Measure {
+        return .{ .ctx = self.dialogFontConst(), .advanceFn = dialogFontAdvanceBold };
+    }
+
+    /// #872 — 키 이름 칸 (키 이름 글꼴 · 굵게).
+    fn dialogCaptureMeasure(self: *const Renderer) dialog_layout.Measure {
+        const ctx: *const font.Context = if (self.dialog_capture_font_ctx) |*c| c else self.dialogFontConst();
+        return .{ .ctx = ctx, .advanceFn = dialogFontAdvanceBold };
+    }
+
+    /// #872 — 이 다이얼로그의 버튼 폭. 버튼이 둘이면 긴 쪽에 맞춰 **같은 폭**으로 둔다. 가장 좁아도
+    /// `dialog_button_w_pt` 다. 그리기와 배치가 이 함수 하나를 쓴다.
+    fn dialogButtonWidth(self: *const Renderer, kind: dialog_layout.Kind, secondary_label: ?[]const u8) i32 {
+        const m = self.dialogButtonMeasure();
+        const primary = if (kind == .prompt) hotkey_status.primaryLabel(self.dialog_prompt_purpose) else messages.button_ok;
+        var label_w = m.width(primary);
+        switch (kind) {
+            .info, .about => {},
+            .confirm, .prompt => {
+                const secondary = secondary_label orelse if (kind == .prompt) hotkey_status.secondaryLabel(self.dialog_prompt_purpose) else messages.button_cancel;
+                label_w = @max(label_w, m.width(secondary));
+            },
+        }
+        return @max(scaledPt(dialog_button_w_pt, self.scale), label_w + scaledPt(dialog_button_pad_pt, self.scale) * 2);
     }
 
     fn dialogTitleMeasure(self: *const Renderer) dialog_layout.Measure {
         return .{ .ctx = self.dialogTitleFontConst(), .advanceFn = dialogFontAdvance };
     }
 
-    fn dialogLayoutMetrics(self: *const Renderer) dialog_layout.Metrics {
+    fn dialogLayoutMetrics(self: *const Renderer, kind: dialog_layout.Kind, secondary_label: ?[]const u8) dialog_layout.Metrics {
         return .{
             .body_cell_h = @intCast(self.dialogFontConst().cell_height_px),
             .title_cell_h = @intCast(self.dialogTitleFontConst().cell_height_px),
@@ -2204,7 +2280,7 @@ pub const Renderer = struct {
             .viewport_margin = scaledPt(dialog_viewport_margin_pt, self.scale),
             .icon_size = scaledPt(dialog_icon_size_pt, self.scale),
             .icon_gap = scaledPt(dialog_icon_gap_pt, self.scale),
-            .button_w = scaledPt(dialog_button_w_pt, self.scale),
+            .button_w = self.dialogButtonWidth(kind, secondary_label),
             .button_h = scaledPt(dialog_button_h_pt, self.scale),
             .button_gap = scaledPt(dialog_button_gap_pt, self.scale),
             .preferred_w = scaledPt(ui_metrics.DIALOG_PREFERRED_WIDTH_PT, self.scale),
@@ -2223,6 +2299,8 @@ pub const Renderer = struct {
     fn drawDialogTextLine(
         self: *Renderer,
         font_ctx: *font.Context,
+        /// #872 — 버튼 글자와 키 이름은 굵게 그린다.
+        style: font_constants.FaceStyle,
         memory: []u8,
         fb_w: i32,
         fb_h: i32,
@@ -2239,7 +2317,7 @@ pub const Renderer = struct {
         var iter = std.unicode.Utf8Iterator{ .bytes = text, .i = 0 };
         while (iter.nextCodepoint()) |cp| {
             if (x >= fb_w) break;
-            const gl = font_ctx.glyph(cp, .regular);
+            const gl = font_ctx.glyph(cp, style);
             // **글리프의 실제 advance 로 pen 을 민다** (#407). 예전에는
             // `cell_width × display_width` 였는데, 그러면 비례폭 폰트를 줘도 글자가
             // 균등 간격으로 놓여 문장이 성기게 보였다. 레이아웃도 같은 advance 로
@@ -3212,7 +3290,7 @@ test "#213 about dialog paint — scale 1.7 + 긴 multi-line + URL" {
         \\https://github.com/ensky0/tildaz
     ;
 
-    const layout = r.computeDialogLayout(title, msg, .info, 1920, 1080);
+    const layout = r.computeDialogLayout(title, msg, .info, null, 1920, 1080);
     const size = layout.size;
     // handleDialogConfigure 의 logical 왕복 재현 (preferred_scale 204/120 = 1.7x):
     // physical → logical(set_size) → KWin echo → logicalToPhysical(buffer).
@@ -3259,7 +3337,7 @@ test "#314 overflow About renderer draws 2pt brand separator and movable gray sc
 
     const title = "About TildaZ";
     const msg = test_text.repeat("/home/" ++ test_text.repeat("x", 500) ++ "\n", 4);
-    const layout = r.computeDialogLayout(title, msg, .about, 1088, 816);
+    const layout = r.computeDialogLayout(title, msg, .about, null, 1088, 816);
     try std.testing.expect(layout.message_scroll_max > 0);
     try std.testing.expect(layout.visible_message_rows < layout.message_rows);
 

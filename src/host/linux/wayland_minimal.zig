@@ -9720,12 +9720,18 @@ const Client = struct {
         };
     }
 
+    /// #655 — 두 번째 버튼 자리의 글자. 없으면 `null` (표준 `Cancel`). 그리기와 배치가 같은 값을 쓴다 (#872).
+    fn dialogSecondaryLabel(self: *const Client) ?[]const u8 {
+        return if (self.dialog.secondary_len > 0) self.dialog.secondary_buf[0..self.dialog.secondary_len] else null;
+    }
+
     fn computeCurrentDialogLayout(self: *const Client) dialog_layout.Layout {
         const viewport = self.dialogViewportPhysicalSize();
         return self.renderer.computeDialogLayout(
             self.dialog.title(),
             self.dialog.message(),
             dialogLayoutKind(self.dialog.kind),
+            self.dialogSecondaryLabel(),
             viewport.w,
             viewport.h,
         );
@@ -9755,6 +9761,7 @@ const Client = struct {
             self.dialog.title(),
             self.dialog.message(),
             dialogLayoutKind(self.dialog.kind),
+            self.dialogSecondaryLabel(),
             surface.w,
             surface.h,
         );
@@ -10693,7 +10700,7 @@ const Client = struct {
             self.dialog.visible_message_rows,
             self.dialog.message_scroll_row,
             self.dialog.show_icon,
-            if (self.dialog.secondary_len > 0) self.dialog.secondary_buf[0..self.dialog.secondary_len] else null,
+            self.dialogSecondaryLabel(),
         );
     }
 
