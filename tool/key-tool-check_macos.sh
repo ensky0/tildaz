@@ -3,11 +3,12 @@
 # Linux 판 (`tool/key-tool-check_linux.sh`) · Windows 판 (`tool/key-tool-check_windows.ps1`) 의 짝이다.
 # 쓰는 법과 함정은 AGENTS.md 의 `# macOS — 합성 입력으로 …` 절에 있다.
 #
-#   tool/key-tool-check_macos.sh                 # 네 모드 전부 (2 분쯤)
+#   tool/key-tool-check_macos.sh                 # 다섯 모드 전부 (3 분쯤)
 #   tool/key-tool-check_macos.sh key             # `tildaz --key` — 창 하나 · stdout · 클립보드 · 수식키 · 쓸 수 없는 키
 #   tool/key-tool-check_macos.sh menu            # `⋯` 메뉴 → 도구 · Copy · Close 클릭 · 전역 hotkey 가 멈추는지
 #   tool/key-tool-check_macos.sh newinst         # 새 인스턴스 창이 예전과 같은지
 #   tool/key-tool-check_macos.sh ime             # 한글 입력 소스 — 도구 · 종료 확인 창 (#870)
+#   tool/key-tool-check_macos.sh keys            # `[keys]` 에 새 이름을 적으면 도는지 · macOS 에 없는 키는 거부되는지 (#873)
 #   tool/key-tool-check_macos.sh --app zig-out/TildaZ-dev.app key
 #
 # 환경변수: TZKT_WORK (작업 폴더 · 기본 $TMPDIR/tildaz-keytool).
@@ -44,8 +45,8 @@ MODE=all
 while [ $# -gt 0 ]; do
     case "$1" in
         --app) APP="$2"; shift 2 ;;
-        key|menu|newinst|ime|all) MODE=$1; shift ;;
-        *) sed -n 2,12p "$0"; exit 2 ;;
+        key|menu|newinst|ime|keys|all) MODE=$1; shift ;;
+        *) sed -n 2,13p "$0"; exit 2 ;;
     esac
 done
 # `open -a` 는 상대 경로를 앱 *이름*으로 해석한다 — 절대 경로로 바꾼다.
@@ -175,8 +176,9 @@ MOD_HINT="Now press another key."
 UNUSABLE="This key cannot be used as a shortcut."
 
 # ── 공통: worker 를 띄우고 도구를 여는 길 ───────────────────────────────────────────────────────────
-start_worker() {
-    kill_tz; rm -rf "$CFG"; mkdir -p "$CFG"
+start_worker() {   # KEEP_CFG=1 이면 있는 config 를 그대로 쓴다
+    kill_tz
+    [ "${KEEP_CFG:-}" = 1 ] || { rm -rf "$CFG"; mkdir -p "$CFG"; }
     mark
     # `open` 으로 띄운다 — 바이너리를 직접 띄우면 앱의 입력 모니터링 권한을 못 써서 전역 hotkey 가 안 먹는다.
     open -n -a "$APP" --env XDG_CONFIG_HOME="$CFG" --env TILDAZ_VERBOSE=1 --args --instance 0
@@ -264,6 +266,10 @@ cmd_key() {
     one "A10 Ctrl+\\ → 낱말 backslash (TOML 문자열이 깨지지 않게)" ctrl+backslash "ctrl+backslash"
     one "A12 F13 → 낱말 (#873)" f13 "f13"
     one "숫자 패드 1 → 위치 표기" kp1 "[Numpad1]"
+    # 메뉴 키는 Mac 자판에 없고 외장 PC 자판에서 keyCode 110 으로 온다 (`physical_key.zig`).
+    one "메뉴 키 (keyCode 110) → 낱말 menu (#873)" code:110 "menu"
+    mark; mods ctrl; snd ctrl+code:110; mods none; sleep 0.3
+    want "Ctrl + 메뉴 키 → ctrl+menu" "ctrl+menu" name true -
     # 수식키와 함께 누른 Return · ⌫ · Esc 는 이름으로 잡힌다. 수식키 없이 누를 때만 창을 조작한다.
     one "⌥↵ → opt+enter (Copy 가 아니다)" opt+return "opt+enter"
     one "⇧↵ → shift+enter" shift+return "shift+enter"
@@ -441,12 +447,57 @@ cmd_ime() {
     result ime
 }
 
+# ── keys: `[keys]` 에 새 이름을 적으면 도는가 (#873) ───────────────────────────────────────────────
+# Windows 판 `-Mode keys` 의 짝이다. 탭이 생기고 닫혔는지는 셸의 `tty` 로 본다 — 탭마다 셸이 달라서
+# 새 탭이면 다른 값이 나오고, 닫으면 처음 값으로 돌아온다.
+tty_now() {
+    rm -f "$WORK/tty"; type_text "tty > $WORK/tty"; snd return
+    local i; for i in $(seq 24); do [ -s "$WORK/tty" ] && break; sleep 0.25; done
+    cat "$WORK/tty" 2>/dev/null
+}
+set_keys() { local e; for e in "$@"; do sed -i '' -e "$e" "$CFGDIR/config_0.toml"; done; }
+cmd_keys() {
+    OUT=$WORK/keys; rm -rf "$OUT"; mkdir -p "$OUT"; PASS=0; FAIL=0
+    start_worker; kill_tz        # 앱이 기본 config 를 만들게 한 번 띄웠다 내린다
+    set_keys 's|^new_tab .*|new_tab = ["cmd+;", "ctrl+menu"]|' 's|^close_tab .*|close_tab = ["cmd+home"]|'
+    KEEP_CFG=1 start_worker
+    check "K0 새 이름을 적은 config 를 읽는다 — 시작 안내 없음" "$(since | grep -c 'notice shown')" 0
+    local t0 t1 t2 t3
+    t0=$(tty_now)
+    snd cmd+semicolon; sleep 1.5; t1=$(tty_now)
+    if [ -n "$t1" ] && [ "$t1" != "$t0" ]; then ok "K1 ⌘; — 새 탭 ($t0 → $t1)"; else no "K1 ⌘; — 새 탭 — tty [$t0] → [$t1]"; fi
+    snd cmd+home; sleep 1.2; t2=$(tty_now)
+    check "K2 ⌘Home — 탭 닫기 (처음 셸로 돌아온다)" "$t2" "$t0"
+    mods ctrl; snd ctrl+code:110; mods none; sleep 1.5; t3=$(tty_now)
+    if [ -n "$t3" ] && [ "$t3" != "$t0" ]; then ok "K3 Ctrl+메뉴 키 — 새 탭 ($t0 → $t3)"; else no "K3 Ctrl+메뉴 키 — 새 탭 — tty [$t0] → [$t3]"; fi
+    kill_tz
+
+    # macOS 에는 PrintScreen · ScrollLock · Pause 자리가 없다 (F13 · F14 · F15 로 온다). 적으면 시작
+    # 안내가 거부한 줄을 알린다. 안내 창이 키보드를 받으므로 셸 확인 없이 로그만 본다.
+    set_keys 's|^new_tab .*|new_tab = ["ctrl+printscreen"]|' 's|^close_tab .*|close_tab = ["ctrl+scrolllock"]|' \
+             's|^copy .*|copy = ["ctrl+pause"]|'
+    mark
+    open -n -a "$APP" --env XDG_CONFIG_HOME="$CFG" --env TILDAZ_VERBOSE=1 --args --instance 0
+    if wait_log 'notice shown'; then ok "K4 macOS 에 없는 키를 적으면 시작 안내가 뜬다"; else no "K4 macOS 에 없는 키를 적으면 시작 안내가 뜬다"; fi
+    local w
+    for w in printscreen scrolllock pause; do
+        if since | grep '\[config\]' | grep -qi "ctrl+$w"; then ok "K4 안내에 ctrl+$w 줄이 있다"
+        else no "K4 안내에 ctrl+$w 줄이 있다"; fi
+    done
+    since | grep '\[config\]' | cut -c1-220 > "$OUT/notice.txt"
+    WPID=$(pgrep -f "$EXE --instance 0" | head -1); TPID=$WPID
+    [ -n "$WPID" ] && wait_front "$WPID" && snd return
+    kill_tz
+    result keys
+}
+
 cmd_all() {
     local bad=0
     cmd_key || bad=1
     cmd_menu || bad=1
     cmd_newinst || bad=1
     cmd_ime || bad=1
+    cmd_keys || bad=1
     [ $bad = 0 ] && echo "RESULT all: 모두 통과" || echo "RESULT all: 실패 있음"
     return $bad
 }
@@ -457,5 +508,6 @@ case "$MODE" in
     menu) cmd_menu ;;
     newinst) cmd_newinst ;;
     ime) cmd_ime ;;
+    keys) cmd_keys ;;
     all) cmd_all ;;
 esac
