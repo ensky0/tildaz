@@ -418,7 +418,8 @@ the equivalent work.
 
 **By label**: `f1`–`f24`, `a`–`z`, `0`–`9`, `space`, `tab`, `escape`,
 `enter`, `pageup`, `pagedown`, `home`, `end`, `left` / `right` / `up` / `down`
-(the arrow keys), `backspace`, `insert`, `delete`, and the symbols
+(the arrow keys), `backspace`, `insert`, `delete`, `capslock`, `numlock`,
+`scrolllock`, `printscreen`, `pause`, `menu` (the context-menu key), and the symbols
 `` ` `` `[` `]` `/` `=` `-` `;` `'` `,` `.`. Write `+` as `plus` — `+` already
 separates the keys — and `\` as `backslash`, because a bare `\` breaks a TOML string.
 
@@ -430,7 +431,8 @@ symbols other than `` ` `` `[` `]` work in `[keys]` only, not in `hotkey`.
 
 Some keys have more than one accepted spelling (`esc` for `escape`, `return` for
 `enter`, `pgup` for `pageup`). They keep working, but the names above are the ones
-TildaZ writes and shows.
+TildaZ writes and shows. Menus show the same names with a capital letter:
+`ctrl+shift+left` appears as `Ctrl+Shift+Left`.
 
 **Symbol keys on Windows.** On Linux and macOS a symbol label matches the key
 that types that character on your layout. Windows does not report the character
@@ -457,7 +459,7 @@ Modifier keys themselves (`[ShiftLeft]`, `[ControlLeft]`, …) are not accepted:
 in this syntax a modifier is a prefix, not a key.
 
 **A few positions do not exist on macOS.** `[PrintScreen]`, `[ScrollLock]` and
-`[Pause]` arrive there as `[F13]`, `[F14]` and `[F15]` — Apple's extended
+`[Pause]` (`printscreen`, `scrolllock`, `pause`) arrive there as `[F13]`, `[F14]` and `[F15]` — Apple's extended
 keyboard puts those function keys in the same spots, so use those names instead.
 `[F21]`–`[F24]`, `[Convert]`, `[NonConvert]` and `[KanaMode]` have no macOS
 equivalent at all. TildaZ reports this at startup rather than leaving the
@@ -472,10 +474,9 @@ key, and so are `super` and `cmd`, so one config works on every system.
 
 **A key that types text needs `Ctrl`, `Alt`, or `Cmd`** — binding it with no
 modifier, or with `Shift` alone, would make that character impossible to type in
-the terminal. Keys that type nothing may be bound bare: by label `F1`–`F12`,
-`PageUp`, `PageDown` and `Escape`; by position those same keys plus `[F13]`–`[F24]`,
-`[NumLock]`, `[CapsLock]`, `[PrintScreen]`, `[ScrollLock]`, `[Pause]` and
-`[ContextMenu]`. Arrow and editing keys count as typing keys even though they
+the terminal. Keys that type nothing may be bound bare: `f1`–`f24`, `pageup`,
+`pagedown`, `escape`, `numlock`, `capslock`, `printscreen`, `scrolllock`, `pause`
+and `menu`, or the same keys by position. Arrow and editing keys count as typing keys even though they
 produce no character, because they send escape sequences that programs in the
 terminal expect to receive. `Insert` is the one exception: `Shift` alone is enough
 for it, so `shift+insert` — the paste key of most terminals — works. A bare `Insert`
@@ -496,7 +497,7 @@ Alt+Shift+1, apart from the digit rule above.
 
 #### Two things are not in `[keys]`
 
-**Scrolling.** `Shift+PgUp` / `Shift+PgDn` scroll the scrollback, and scrolling
+**Scrolling.** `Shift+PageUp` / `Shift+PageDown` scroll the scrollback, and scrolling
 is not a shortcut — it is the same action as the mouse wheel, driven from the
 keyboard. TildaZ does not let you rebind the wheel either. Those two
 combinations are fixed.

@@ -1602,6 +1602,7 @@ hotkey = "ctrl+f9"              # punctuation 대신 함수 키 — 어느 자�
 | Backspace | `backspace` | ❌ | ✅ | keysym | keycode | VK ([#693](https://github.com/ensky0/tildaz/issues/693)) |
 | Insert | `insert` | ❌ | ✅ — 수식키 없이는 ❌, Shift 하나로는 ✅ | keysym | keycode (`kVK_Help` 자리) | VK ([#831](https://github.com/ensky0/tildaz/issues/831)) |
 | Home · End · Delete | `home` `end` `delete` | ✅ | ✅ | 자리 — 위치 표기 `[Home]` 의 낱말 별칭 (#873) | 자리 | 자리 |
+| Lock · 시스템 키 | `capslock` / `caps_lock`, `numlock` / `num_lock`, `scrolllock` / `scroll_lock`, `printscreen` / `print_screen`, `pause`, `menu` / `contextmenu` | ✅ (수식키 없이도) | ✅ | 자리 — 위치 표기 `[CapsLock]` 등의 낱말 별칭 (#873) | 자리 — `printscreen` · `scrolllock` · `pause` 는 macOS 에 없어 거부 | 자리 |
 | Backtick | `` ` `` 또는 `grave` / `backquote` | ✅ | ✅ | 키가 낸 글자 | 키가 낸 글자 | `VK_OEM_3` ⚠️ |
 | Bracket | `[` `]` 또는 `bracketleft` / `bracketright` | ✅ | ✅ | 키가 낸 글자 | 키가 낸 글자 | `VK_OEM_4` / `VK_OEM_6` ⚠️ ([#493](https://github.com/ensky0/tildaz/issues/493)) |
 | Slash | `/` 또는 `slash` | ❌ | ✅ | 키가 낸 글자 | 키가 낸 글자 | `VK_OEM_2` ⚠️ ([#682](https://github.com/ensky0/tildaz/issues/682)) |
@@ -1611,7 +1612,7 @@ hotkey = "ctrl+f9"              # punctuation 대신 함수 키 — 어느 자�
 | Backslash | `backslash` 또는 `\` | ❌ | ✅ | 키가 낸 글자 | 키가 낸 글자 | `VK_OEM_5` ⚠️ (#873) |
 | 그 밖의 ASCII symbol | `~` `!` `@` `#` `$` `%` `^` `&` `*` `(` `)` `_` `{` `}` `:` `"` `<` `>` `?` `|` | ❌ | ❌ | — | — | — |
 
-- **낱말 별칭 (`home` · `end` · `delete` · `f13`~`f24`) 은 위치 표기와 같은 키다** (#873 — `config.position_words`). 자리와 글자가 같은 키라 라벨 키로 따로 등록하지 않고 `[Home]` 에 낱말만 붙였다. 세 OS 의 키 값은 `physical_key.zig` 표 하나에 있다. 규칙도 위치 표기의 것이다 — 전역 `hotkey` 에 쓸 수 있고 (등록이 되는지는 데스크톱에 달렸다 — KDE 는 `kglobalaccel.qtKey` 표에 없어 실패한다), macOS 에 없는 자리는 같은 오류로 거부된다. 예전에는 이동 키가 반만 낱말이었다 (`pageup` · 방향키 · `insert` 는 있고 `home` · `end` · `delete` 는 `[Home]` 으로만).
+- **낱말 별칭 (`home` · `end` · `delete` · `f13`~`f24` · `capslock` · `numlock` · `scrolllock` · `printscreen` · `pause` · `menu`) 은 위치 표기와 같은 키다** (#873 — `config.position_words`). 자리와 글자가 같은 키라 라벨 키로 따로 등록하지 않고 `[Home]` 에 낱말만 붙였다. 세 OS 의 키 값은 `physical_key.zig` 표 하나에 있다. 규칙도 위치 표기의 것이다 — 전역 `hotkey` 에 쓸 수 있고 (등록이 되는지는 데스크톱에 달렸다 — KDE 는 `kglobalaccel.qtKey` 표에 없어 실패한다), macOS 에 없는 자리는 같은 오류로 거부된다. 예전에는 이동 키가 반만 낱말이었다 (`pageup` · 방향키 · `insert` 는 있고 `home` · `end` · `delete` 는 `[Home]` 으로만).
 - **같은 키의 여러 이름은 읽기만 여럿 받는다** (#873 — 2026-12-06 사용자 결정). `escape`/`esc` · `enter`/`return` · `pageup`/`pgup`/`page_up` 처럼 겹친 이름을 하나로 줄이면 옛 이름으로 적은 config 가 풀린다 (`page_up` 은 #760 전의 Linux 캡처가 config 에 써 넣은 이름이다). 쓰는 쪽 — 기본 config · 캡처 · Key Identifier Tool · 문서 — 은 대표 이름 하나만 쓴다 (아래 *적는 이름* 표).
 - **기호는 글자와 이름 둘 다 받는다** (#693). `+` 만 구분자라 이름으로만 적는다. 이름은 kitty 와 같다 ([`kitty/options/definition.py`](https://github.com/kovidgoyal/kitty/blob/master/kitty/options/definition.py)). 예전 캡처가 `` ` `` 를 `grave` 로, Linux 의 `[` 를 `bracketleft` 로 config 에 썼다 — 그 config 를 읽어야 해서 이름도 계속 받는다 (#760 부터 캡처는 글자 그대로 적는다).
 - **⚠️ Windows 의 기호 키는 라벨도 위치도 아니다.** `VK_OEM_*` 는 layout DLL 이 배정하는 슬롯이라 배열마다 다른 물리 키로 옮겨 다닌다 (`VK_OEM_3` 이 US `0x29` · 프랑스어 legacy `0x28` · 독일어 `0x27` — AGENTS.md `# Windows — 키보드 layout 조회 실측 방법`). 대부분의 배열에서는 그 기호가 인쇄된 키지만 보장은 없다. 그런 배열에서는 위치 표기를 쓴다 (CONFIG.md 의 *Symbol keys on Windows*). 프랑스어 AZERTY 의 `VK_OEM_MINUS` · `VK_OEM_PLUS` 자리는 **확인 필요**.
@@ -1623,14 +1624,15 @@ hotkey = "ctrl+f9"              # punctuation 대신 함수 키 — 어느 자�
 
 | | 적는 이름 |
 |---|---|
-| 키 | 전부 소문자 — `f1`~`f24` · `a` · `0` · `space` · `tab` · `escape` · `enter` · `pageup` · `pagedown` · `home` · `end` · `left` `right` `up` `down` · `backspace` · `insert` · `delete` |
+| 키 | 전부 소문자 — `f1`~`f24` · `a` · `0` · `space` · `tab` · `escape` · `enter` · `pageup` · `pagedown` · `home` · `end` · `left` `right` `up` `down` · `backspace` · `insert` · `delete` · `capslock` · `numlock` · `scrolllock` · `printscreen` · `pause` · `menu` (kitty 이름에서 밑줄을 뺀 것 — 2026-12-06 사용자 결정) |
 | 기호 | 글자 그대로 — `` ` `` · `[` · `]` · `/` · `=` · `-` · `;` · `'` · `,` · `.`. `+` 는 `plus`, `\` 는 `backslash` 다 (`\` 를 글자로 적으면 TOML 문자열이 깨진다) |
-| 낱말이 없는 키 | 위치 표기 — `[Numpad1]` · `[CapsLock]`. 표의 이름 그대로라 낱말 첫 글자가 대문자다 (Key Identifier Tool 만 적는다 — 새 instance 캡처는 라벨 키만 받는다) |
+| 낱말이 없는 키 | 위치 표기 — `[Numpad1]` · `[Lang1]`. 표의 이름 그대로라 낱말 첫 글자가 대문자다 (Key Identifier Tool 만 적는다 — 새 instance 캡처는 라벨 키만 받는다) |
 | 수식키 · 순서 | Linux · Windows `ctrl+` `shift+` `alt+` `super+`, macOS `ctrl+` `shift+` `opt+` `cmd+` |
 
 - **표는 하나다.** OS 별 표는 키 코드 → 공통 토큰만 하고 (`tokenFromNativeKey` — 파서 쪽 변환 `Hotkey.fromParsed` 를 거꾸로 훑는다), 글자는 공통 표 `hotkeyConfigText` 가 만든다. Linux 의 `linuxKeysymName` 은 데스크톱 등록 (sway · Hyprland · COSMIC) 에만 쓴다. #760 전에는 캡처가 OS 별 표에서 글자를 바로 만들어 같은 키가 OS 마다 달랐다 (Linux `Page_Up` · `bracketleft` · 소문자 글자, Windows · macOS `pageup` · `[` · 대문자 글자, macOS 수식키 `Control+` `Option+` `Command+`).
 - **macOS 는 Mac 자판 이름이다** (`opt` · `cmd`). `cmd` 를 이미 쓰니 Option 도 같은 원칙이다 (2026-10-18 사용자 결정). 파서가 `alt` · `opt` 을, `super` · `cmd` 를 같은 키로 읽으므로 어느 OS 에서 적은 config 든 다른 OS 에서 읽힌다. macOS 기본 바인딩도 `opt+cmd+…` 다.
-- **순서는 ctrl → shift → alt → super** 다. 기본 바인딩이 모두 이 순서다. 화면 표시 (메뉴 · 시작 안내) 는 이 글자가 아니라 `bindingDisplay` 다 — macOS 는 Apple 순서 (`Control` `Option` `Shift` `Cmd`) 로 그린다.
+- **순서는 ctrl → shift → alt → super** 다. 기본 바인딩이 모두 이 순서다. 화면 표시 (메뉴 · 시작 안내) 도 같은 순서 · 같은 이름이다 ([#874](https://github.com/ensky0/tildaz/issues/874)).
+- **화면에 보이는 이름은 config 이름에서 만든다** (#874 — `config.bindingDisplay`). 낱말의 첫 글자만 대문자로 바꾼다 — `ctrl+shift+left` 는 `Ctrl+Shift+Left`, macOS 의 `opt+cmd+left` 는 `Opt+Cmd+Left`, `ctrl+backslash` 는 `Ctrl+Backslash` 다. 낱말 둘이 붙은 이름은 낱말마다 대문자다 (`PageUp` · `CapsLock`). 메뉴에서 본 글자를 소문자로 옮기면 그대로 config 에 적힌다. 예전에는 화면 글자를 따로 적어서 달랐다 (`Esc` · `PgUp` · `←` · `\` · macOS `Control+` `Option+` — 2026-12-06 사용자 결정으로 없앴다).
 - **Shift 와 함께 누른 기호는 Shift 를 뺀 키로 적는다** — Linux 는 `Ctrl+Shift+]` 가 `braceright` 로 오므로 그 키의 level-0 keysym (`keysymAtEvdev`) 으로 이름을 정해 `ctrl+shift+]` 로 적는다. Windows · macOS 는 키 코드가 Shift 와 무관해 원래 그렇게 적는다. `[keys]` 는 Shift 를 적은 binding 을 무시프트 값으로도 맞추고 (`try_unshifted`), Windows · macOS · sway · Hyprland 전역 hotkey 는 키 자리로 맞춘다. 전역 hotkey 의 Shift+기호는 데스크톱 · OS 마다 실제 키로 쟀고 (2026-10-18, #760 — `tool/shift-hotkey-check_linux.sh`), **KDE 만 그대로 맞지 않았다** — KDE 는 Shift 를 글자에 접어 보므로 `Ctrl+Shift+]` 로 등록하면 안 맞고 `Ctrl+}` 여야 맞았다. 그래서 KDE 등록만 보정한다: 지금 배열에서 그 글자를 기본 단계로 내는 키를 찾아 Shift 단계 글자로 등록하고 Shift 를 뺀다 (`kdeKeymapRegistration` · `xkb.shiftedKeysymFor`). 배열이 바뀌면 위치 표기처럼 다시 등록한다. 글자 키 (`ctrl+shift+t`) 는 보정하지 않는다. sway · Hyprland · GNOME · Cinnamon · COSMIC · Windows · macOS 는 그대로 맞았다.
 - 캡처는 적을 글자를 파서로 다시 읽혀 확인한다. 전역 hotkey 로 받을 수 없는 키 (수식키 없는 글자 · Shift 만 · `[keys]` 전용 키) 는 거기서 걸러진다.
 - **예전 별칭은 계속 읽는다** (`Page_Up` · `pgup` · `bracketleft` · `grave` · `Command` · `Control` · `Option` …, 위 표). 사용자가 보는 문서 (CONFIG.md · KEYBINDINGS.md) 에는 대표 이름만 적는다 (2026-10-13 사용자 결정).

@@ -64,6 +64,9 @@ KEY = {
     "pagedown": 109, "insert": 110, "delete": 111, "super": 125, "logo": 125,
     # 미디어 키 — config 에 적을 이름이 없는 키다 (#869 의 "쓸 수 없는 키" 회차).
     "mute": 113,
+    # 낱말 이름이 붙은 lock · 시스템 키 (#873). CapsLock · NumLock 은 넣지 않는다 — 누르면 lock 상태가
+    # 바뀌어 뒤따르는 키가 달라진다.
+    "scrolllock": 70, "printscreen": 99, "pause": 119, "menu": 127,
 }
 MOD_NAMES = {"ctrl", "shift", "alt", "super", "logo"}
 # xkb real modifier 비트 — `modifiers(mods_depressed, …)` 에 넣는 값. keycode → mask.

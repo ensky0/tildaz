@@ -402,24 +402,65 @@ fn parseHotkeyString(s: []const u8, scope: HotkeyScope) HotkeyParse {
 /// 처음에는 `pageup` · 방향키 · `insert` 만 낱말이 있고 `home` · `end` · `delete` 와 `f13` 부터는
 /// 위치 표기 (`[Home]` · `[F13]`) 로만 적을 수 있었다 (2026-12-06 사용자 지적: *"pageup pagedown 은
 /// 그냥 단어인데 [Home] [End] 같은 건 왜 위치 기반이야?"*). 이름은 kitty · Ghostty 와 같다.
-/// `display` 는 메뉴 · 안내에 보일 글자다.
-const position_words = [_]struct { name: []const u8, display: []const u8, code: PhysicalCode }{
-    .{ .name = "home", .display = "Home", .code = .home },
-    .{ .name = "end", .display = "End", .code = .end },
-    .{ .name = "delete", .display = "Delete", .code = .delete },
-    .{ .name = "f13", .display = "F13", .code = .f13 },
-    .{ .name = "f14", .display = "F14", .code = .f14 },
-    .{ .name = "f15", .display = "F15", .code = .f15 },
-    .{ .name = "f16", .display = "F16", .code = .f16 },
-    .{ .name = "f17", .display = "F17", .code = .f17 },
-    .{ .name = "f18", .display = "F18", .code = .f18 },
-    .{ .name = "f19", .display = "F19", .code = .f19 },
-    .{ .name = "f20", .display = "F20", .code = .f20 },
-    .{ .name = "f21", .display = "F21", .code = .f21 },
-    .{ .name = "f22", .display = "F22", .code = .f22 },
-    .{ .name = "f23", .display = "F23", .code = .f23 },
-    .{ .name = "f24", .display = "F24", .code = .f24 },
+///
+/// lock 키 · `printscreen` · `pause` · `menu` 는 나중에 더했다 (2026-12-06 사용자 결정). 이름은 kitty 의
+/// 것에서 밑줄을 뺀 것이다 (`CAPS_LOCK` → `capslock` — `page_up` → `pageup` 과 같은 규칙, #760).
+/// 화면에 보일 글자는 따로 적지 않는다 — `writeDisplayKeyName` 이 이 이름에서 만든다 (#874).
+const position_words = [_]struct { name: []const u8, code: PhysicalCode }{
+    .{ .name = "home", .code = .home },
+    .{ .name = "end", .code = .end },
+    .{ .name = "delete", .code = .delete },
+    .{ .name = "f13", .code = .f13 },
+    .{ .name = "f14", .code = .f14 },
+    .{ .name = "f15", .code = .f15 },
+    .{ .name = "f16", .code = .f16 },
+    .{ .name = "f17", .code = .f17 },
+    .{ .name = "f18", .code = .f18 },
+    .{ .name = "f19", .code = .f19 },
+    .{ .name = "f20", .code = .f20 },
+    .{ .name = "f21", .code = .f21 },
+    .{ .name = "f22", .code = .f22 },
+    .{ .name = "f23", .code = .f23 },
+    .{ .name = "f24", .code = .f24 },
+    .{ .name = "capslock", .code = .caps_lock },
+    .{ .name = "numlock", .code = .num_lock },
+    .{ .name = "scrolllock", .code = .scroll_lock },
+    .{ .name = "printscreen", .code = .print_screen },
+    .{ .name = "pause", .code = .pause },
+    .{ .name = "menu", .code = .context_menu },
 };
+
+/// 읽기만 받는 다른 철자. kitty 식 밑줄 이름과 위치 표기의 이름이다. 쓰는 쪽은 `position_words` 의
+/// 대표 이름 하나만 쓴다 (#873 A 안).
+const position_word_aliases = [_]struct { name: []const u8, code: PhysicalCode }{
+    .{ .name = "caps_lock", .code = .caps_lock },
+    .{ .name = "num_lock", .code = .num_lock },
+    .{ .name = "scroll_lock", .code = .scroll_lock },
+    .{ .name = "print_screen", .code = .print_screen },
+    .{ .name = "contextmenu", .code = .context_menu },
+};
+
+/// #874 — 화면에 보일 키 이름을 **config 이름에서** 만든다. 첫 글자만 대문자로 바꾼다
+/// (`home` → `Home` · `f13` → `F13` · `backslash` → `Backslash`). 기호는 그대로다.
+///
+/// 예전에는 화면 글자를 따로 적었다 (`Esc` · `PgUp` · `←`). 같은 키를 두 표가 따로 적으니
+/// 메뉴에서 본 글자를 config 에 그대로 옮겨 적을 수 없었다 (2026-12-06 사용자 지적).
+///
+/// 낱말 둘이 붙은 이름만 여기에 한 번 더 적는다 — 첫 글자만 올리면 `Capslock` · `Scrolllock` 이
+/// 되어 읽기 나쁘다.
+fn writeDisplayKeyName(w: *std.Io.Writer, name: []const u8) !void {
+    const two_words = [_][2][]const u8{
+        .{ "pageup", "PageUp" },         .{ "pagedown", "PageDown" },
+        .{ "capslock", "CapsLock" },     .{ "numlock", "NumLock" },
+        .{ "scrolllock", "ScrollLock" }, .{ "printscreen", "PrintScreen" },
+    };
+    for (two_words) |pair| {
+        if (std.mem.eql(u8, name, pair[0])) return w.writeAll(pair[1]);
+    }
+    if (name.len == 0) return;
+    try w.writeByte(std.ascii.toUpper(name[0]));
+    try w.writeAll(name[1..]);
+}
 
 /// 그 자리에 낱말 별칭이 있으면 그 항목. config 에 적을 때 · 화면에 보일 때 낱말을 쓴다.
 fn positionWord(code: PhysicalCode) ?@TypeOf(position_words[0]) {
@@ -473,6 +514,9 @@ fn hotkeyKeyFromName(name: []const u8) ?HotkeyKeyToken {
     }
     // #873 — 위치 표기의 낱말 별칭 (`home` = `[Home]`).
     for (position_words) |entry| {
+        if (eqIc(name, entry.name)) return .{ .code = entry.code };
+    }
+    for (position_word_aliases) |entry| {
         if (eqIc(name, entry.name)) return .{ .code = entry.code };
     }
     // #496 — 위치 표기 `[KeyW]`. VS Code 와 같은 대괄호이고 안의 이름은 W3C
@@ -1041,9 +1085,11 @@ test "#873 낱말 별칭은 위치 표기와 같은 키로 읽히고, 낱말로 
         );
         // config 에 적을 때 · 화면에 보일 때는 낱말이다.
         try std.testing.expectEqualStrings(word, hotkeyConfigText(&buf, from_word.ok).?);
-        var want_buf: [32]u8 = undefined;
-        const want = try std.mem.print(&want_buf, "{s}{s}", .{ if (is_macos) "Control+" else "Ctrl+", entry.display });
-        try std.testing.expectEqualStrings(want, bindingDisplay(&buf, from_word.ok, is_macos));
+        // 화면 글자는 config 글자와 대소문자만 다르다 (#874).
+        var shown_buf: [48]u8 = undefined;
+        const shown = bindingDisplay(&shown_buf, from_word.ok, is_macos);
+        try std.testing.expect(std.ascii.eqlIgnoreCase(word, shown));
+        try std.testing.expect(std.ascii.isUpper(shown[0]));
     }
     // 대문자로 적어도 읽힌다.
     try std.testing.expect(parseHotkeyString("ctrl+Home", .app_binding) == .ok);
@@ -1135,12 +1181,12 @@ pub fn hotkeyDisplay(buf: []u8, hotkey: Hotkey) []const u8 {
 test "configured hotkey display is derived from the parsed native value" {
     var buf: [64]u8 = undefined;
     const parsed = Hotkey.fromString("ctrl+shift+t").?;
-    const expected = if (builtin.target.os.tag == .macos) "Control+Shift+T" else "Ctrl+Shift+T";
+    const expected = "Ctrl+Shift+T";
     try std.testing.expectEqualStrings(expected, hotkeyDisplay(&buf, parsed));
     // #760 — 화면 글자는 `[keys]` 메뉴와 같은 모양이다. 예전에는 캡처 글자를 그대로 써서
     // Linux 가 `Ctrl+Page_Up`, macOS 가 `Command+` 로 보였다.
     try std.testing.expectEqualStrings(
-        if (is_macos) "Control+PgUp" else "Ctrl+PgUp",
+        "Ctrl+PageUp",
         hotkeyDisplay(&buf, Hotkey.fromString("ctrl+Page_Up").?),
     );
     try std.testing.expectEqualStrings(
@@ -1150,7 +1196,7 @@ test "configured hotkey display is derived from the parsed native value" {
     try std.testing.expectEqualStrings("F1", hotkeyDisplay(&buf, Hotkey.fromString("f1").?));
     // 위치 표기는 적은 이름 그대로다. 예전에는 `?` 였다 (라벨 쪽 값이 sentinel 이라).
     try std.testing.expectEqualStrings(
-        if (is_macos) "Control+[Backquote]" else "Ctrl+[Backquote]",
+        "Ctrl+[Backquote]",
         hotkeyDisplay(&buf, Hotkey.fromString("ctrl+[Backquote]").?),
     );
 }
@@ -3497,66 +3543,25 @@ pub const KeyBinding = struct {
 pub fn bindingDisplay(buf: []u8, parsed: ParsedHotkey, macos: bool) []const u8 {
     var fbs: std.Io.Writer = .fixed(buf);
     const w = &fbs;
+    // #874 — 이름과 순서가 config 글자와 같다 (`writeModifierPrefix`). 첫 글자만 대문자다.
     const Part = struct { on: bool, text: []const u8 };
-    const parts = if (macos)
-        [_]Part{
-            .{ .on = parsed.ctrl, .text = "Control+" }, .{ .on = parsed.alt, .text = "Option+" },
-            .{ .on = parsed.shift, .text = "Shift+" },  .{ .on = parsed.super, .text = "Cmd+" },
-        }
-    else
-        [_]Part{
-            .{ .on = parsed.ctrl, .text = "Ctrl+" }, .{ .on = parsed.shift, .text = "Shift+" },
-            .{ .on = parsed.alt, .text = "Alt+" },   .{ .on = parsed.super, .text = "Super+" },
-        };
+    const parts = [_]Part{
+        .{ .on = parsed.ctrl, .text = "Ctrl+" },
+        .{ .on = parsed.shift, .text = "Shift+" },
+        .{ .on = parsed.alt, .text = if (macos) "Opt+" else "Alt+" },
+        .{ .on = parsed.super, .text = if (macos) "Cmd+" else "Super+" },
+    };
     for (parts) |part| {
         if (part.on) w.writeAll(part.text) catch return "";
     }
     switch (parsed.key) {
         .char => |c| w.writeByte(std.ascii.toUpper(c)) catch return "",
-        .named => |n| w.writeAll(switch (n) {
-            .f1 => "F1",
-            .f2 => "F2",
-            .f3 => "F3",
-            .f4 => "F4",
-            .f5 => "F5",
-            .f6 => "F6",
-            .f7 => "F7",
-            .f8 => "F8",
-            .f9 => "F9",
-            .f10 => "F10",
-            .f11 => "F11",
-            .f12 => "F12",
-            .space => "Space",
-            .grave => "`",
-            .tab => "Tab",
-            .escape => "Esc",
-            .@"return" => "Enter",
-            .page_up => "PgUp",
-            .page_down => "PgDn",
-            .arrow_left => "←",
-            .arrow_right => "→",
-            .arrow_up => "↑",
-            .arrow_down => "↓",
-            .bracket_left => "[",
-            .bracket_right => "]",
-            .slash => "/",
-            .semicolon => ";",
-            .apostrophe => "'",
-            .comma => ",",
-            .period => ".",
-            .backslash => "\\",
-            .equal => "=",
-            .minus => "-",
-            .plus => "+",
-            .backspace => "Backspace",
-            .insert => "Insert",
-        }) catch return "",
+        .named => |n| writeDisplayKeyName(w, configKeyName(n)) catch return "",
         // 위치 표기는 사용자가 적은 이름 그대로 (`[KeyW]`) — 무엇을 눌러야 하는지가
         // layout 에 달려 있어 글자 하나로 줄이면 틀린 안내가 될 수 있다.
-        // 낱말 별칭이 있는 자리는 낱말로 보인다 (`Home` · `F13` — #873). 나머지는 사용자가 적은
-        // 이름 그대로다.
+        // 낱말 별칭이 있는 자리는 낱말로 보인다 (`Home` · `F13` — #873).
         .code => |code| if (positionWord(code)) |word| {
-            w.writeAll(word.display) catch return "";
+            writeDisplayKeyName(w, word.name) catch return "";
         } else {
             w.print("[{s}]", .{physical_key.name(code)}) catch return "";
         },
@@ -3634,8 +3639,8 @@ test "#682 — 메뉴 글자는 실제 바인딩에서 나온다 · 기본값은
     const expected = [_]E{
         .{ .command = .toggle_visibility, .mac = "F1", .pc = "F1" },
         .{ .command = .new_tab, .mac = "Cmd+T", .pc = "Ctrl+Shift+T" },
-        .{ .command = .split_right, .mac = "Option+Cmd+←/→", .pc = "Ctrl+Shift+←/→" },
-        .{ .command = .split_down, .mac = "Option+Cmd+↑/↓", .pc = "Ctrl+Shift+↑/↓" },
+        .{ .command = .split_right, .mac = "Opt+Cmd+Left/Right", .pc = "Ctrl+Shift+Left/Right" },
+        .{ .command = .split_down, .mac = "Opt+Cmd+Up/Down", .pc = "Ctrl+Shift+Up/Down" },
         .{ .command = .close_active_tab, .mac = "Cmd+W", .pc = "Ctrl+Shift+W" },
         .{ .command = .copy, .mac = "Cmd+C", .pc = "Ctrl+Shift+C" },
         .{ .command = .paste, .mac = "Cmd+V", .pc = "Ctrl+Shift+V" },
@@ -3663,9 +3668,61 @@ test "#682 — 메뉴 글자는 실제 바인딩에서 나온다 · 기본값은
         buf[i] = .{ .hotkey = Hotkey.fromParsed(parsed), .action = .show_about, .parsed = parsed };
     }
     const custom = commandMenuHints(buf[0..2], "F1");
-    try std.testing.expectEqualStrings(if (is_macos) "Control+Option+A" else "Ctrl+Alt+A", custom.get(.about, false));
+    try std.testing.expectEqualStrings(if (is_macos) "Ctrl+Opt+A" else "Ctrl+Alt+A", custom.get(.about, false));
     // binding 이 없는 항목은 비운다 — 없는 단축키를 안내하지 않는다.
     try std.testing.expectEqualStrings("", custom.get(.new_tab, false));
+}
+
+test "#873 · #874 — lock · 시스템 키는 낱말로 적히고, 화면 글자는 config 글자에서 나온다" {
+    const E = struct { word: []const u8, shown: []const u8, others: []const []const u8 };
+    const cases = [_]E{
+        .{ .word = "capslock", .shown = "CapsLock", .others = &.{ "caps_lock", "[CapsLock]", "CapsLock" } },
+        .{ .word = "numlock", .shown = "NumLock", .others = &.{ "num_lock", "[NumLock]" } },
+        .{ .word = "scrolllock", .shown = "ScrollLock", .others = &.{ "scroll_lock", "[ScrollLock]" } },
+        .{ .word = "printscreen", .shown = "PrintScreen", .others = &.{ "print_screen", "[PrintScreen]" } },
+        .{ .word = "pause", .shown = "Pause", .others = &.{"[Pause]"} },
+        .{ .word = "menu", .shown = "Menu", .others = &.{ "contextmenu", "[ContextMenu]" } },
+    };
+    var buf: [48]u8 = undefined;
+    for (cases) |c| {
+        var text_buf: [48]u8 = undefined;
+        const text = try std.mem.print(&text_buf, "ctrl+{s}", .{c.word});
+        const parsed = parseHotkeyString(text, .app_binding);
+        // macOS 에는 PrintScreen · ScrollLock · Pause 자리가 없다 — 위치 표기와 같은 오류다.
+        if (parsed != .ok) {
+            try std.testing.expect(is_macos);
+            continue;
+        }
+        try std.testing.expectEqualStrings(text, hotkeyConfigText(&buf, parsed.ok).?);
+        var want_buf: [48]u8 = undefined;
+        const want = try std.mem.print(&want_buf, "Ctrl+{s}", .{c.shown});
+        try std.testing.expectEqualStrings(want, bindingDisplay(&buf, parsed.ok, is_macos));
+        // 다른 철자는 같은 키로 읽히고, 다시 적으면 대표 이름이 된다.
+        for (c.others) |other| {
+            var other_buf: [48]u8 = undefined;
+            const other_text = try std.mem.print(&other_buf, "ctrl+{s}", .{other});
+            const again = parseHotkeyString(other_text, .app_binding);
+            try std.testing.expect(again == .ok);
+            try std.testing.expect(std.meta.eql(parsed.ok, again.ok));
+        }
+        // 글자를 내지 않는 키라 수식키 없이도 받는다 (위치 표기와 같은 규칙).
+        try std.testing.expect(parseHotkeyString(c.word, .app_binding) == .ok);
+    }
+
+    // 화면 글자 = config 글자의 첫 글자 대문자. 수식키 이름 · 순서도 같다.
+    const pairs = [_][2][]const u8{
+        .{ "ctrl+escape", "Ctrl+Escape" },       .{ "ctrl+pageup", "Ctrl+PageUp" },
+        .{ "ctrl+pagedown", "Ctrl+PageDown" },   .{ "ctrl+left", "Ctrl+Left" },
+        .{ "ctrl+backslash", "Ctrl+Backslash" }, .{ "ctrl+plus", "Ctrl+Plus" },
+        .{ "ctrl+;", "Ctrl+;" },                 .{ "ctrl+backspace", "Ctrl+Backspace" },
+    };
+    for (pairs) |p| {
+        const parsed = parseHotkeyString(p[0], .app_binding).ok;
+        try std.testing.expectEqualStrings(p[1], bindingDisplay(&buf, parsed, false));
+    }
+    const all = parseHotkeyString("ctrl+shift+alt+super+t", .app_binding).ok;
+    try std.testing.expectEqualStrings("Ctrl+Shift+Alt+Super+T", bindingDisplay(&buf, all, false));
+    try std.testing.expectEqualStrings("Ctrl+Shift+Opt+Cmd+T", bindingDisplay(&buf, all, true));
 }
 
 test "#682 — 위치 표기는 적은 이름 그대로 · 수식키가 다른 짝은 둘 다 적는다" {
@@ -3678,7 +3735,7 @@ test "#682 — 위치 표기는 적은 이름 그대로 · 수식키가 다른 �
     bindings[0] = .{ .hotkey = Hotkey.fromParsed(a), .action = .split_left, .parsed = a };
     bindings[1] = .{ .hotkey = Hotkey.fromParsed(b), .action = .split_right, .parsed = b };
     const hints = commandMenuHints(&bindings, "");
-    try std.testing.expectEqualStrings(if (is_macos) "Option+← / Control+→" else "Alt+← / Ctrl+→", hints.get(.split_right, false));
+    try std.testing.expectEqualStrings(if (is_macos) "Opt+Left / Ctrl+Right" else "Alt+Left / Ctrl+Right", hints.get(.split_right, false));
 }
 
 fn firstBindingDisplay(buf: []u8, bindings: []const KeyBinding, action: KeyAction) []const u8 {
@@ -3690,7 +3747,7 @@ fn firstBindingDisplay(buf: []u8, bindings: []const KeyBinding, action: KeyActio
     return "";
 }
 
-/// 두 액션을 한 칸에 — 수식키가 같으면 `Option+Cmd+←/→`, 다르면 `A / B`. 한쪽만 있으면 그쪽.
+/// 두 액션을 한 칸에 — 수식키가 같으면 `Opt+Cmd+Left/Right`, 다르면 `A / B`. 한쪽만 있으면 그쪽.
 fn pairBindingDisplay(buf: []u8, bindings: []const KeyBinding, a: KeyAction, b: KeyAction) []const u8 {
     var a_buf: [command_menu.Hints.MAX_LEN]u8 = undefined;
     var b_buf: [command_menu.Hints.MAX_LEN]u8 = undefined;

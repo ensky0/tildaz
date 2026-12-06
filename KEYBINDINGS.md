@@ -11,9 +11,9 @@
 | Close tab (all its panes) | Ctrl+Shift+W | Cmd+W |
 | Go to tab 1–9 | Alt+1–9 | Cmd+1–9 |
 | Previous / next tab | Ctrl+Shift+[ / ] | Shift+Cmd+[ / ] |
-| Split pane (new pane on that side) | Ctrl+Shift+←/→/↑/↓ | Option+Cmd+←/→/↑/↓ |
-| Move focus to a pane | Alt+←/→/↑/↓ | Cmd+←/→/↑/↓ |
-| Resize pane by one cell | Shift+Alt+←/→/↑/↓ | Shift+Cmd+←/→/↑/↓ |
+| Split pane (new pane on that side) | Ctrl+Shift+Left/Right/Up/Down | Opt+Cmd+Left/Right/Up/Down |
+| Move focus to a pane | Alt+Left/Right/Up/Down | Cmd+Left/Right/Up/Down |
+| Resize pane by one cell | Shift+Alt+Left/Right/Up/Down | Shift+Cmd+Left/Right/Up/Down |
 | Equalize panes | Shift+Alt+0 | Shift+Cmd+0 |
 | Zoom pane (toggle) | Ctrl+Shift+Z | Shift+Cmd+Z |
 | Close pane | Ctrl+Shift+X | Shift+Cmd+X |
@@ -31,13 +31,13 @@
 | About | Ctrl+Shift+I | Shift+Cmd+I |
 | Perf snapshot to log | Ctrl+Shift+F12 | Shift+Cmd+F12 |
 | Quit | Alt+F4 | Cmd+Q |
-| Scroll up / down *(fixed)* | Shift+PgUp / PgDn | Shift+PgUp / PgDn |
+| Scroll up / down *(fixed)* | Shift+PageUp / PageDown | Shift+PageUp / PageDown |
 
-In the search panel: `Enter` next match (down), `Shift+Enter` previous (up), `Esc` close.
+In the search panel: `Enter` next match (down), `Shift+Enter` previous (up), `Escape` close.
 
 ## Quit
 
-Quit asks first and shows how many tabs (and panes) will close. `Enter` quits, `Esc`
+Quit asks first and shows how many tabs (and panes) will close. `Enter` quits, `Escape`
 cancels. Closing the last tab or pane with its own shortcut quits right away.
 
 ## Keys we do not take
@@ -48,7 +48,7 @@ Programs that turn on the kitty keyboard protocol get that encoding instead.
 On macOS, Option types characters (`Option+a` → `å`). To use it as Alt, set
 `[input] macos_option_as_alt` in the config.
 
-`Shift+PgUp` / `Shift+PgDn` and `Ctrl+C` (interrupt) cannot be rebound.
+`Shift+PageUp` / `Shift+PageDown` and `Ctrl+C` (interrupt) cannot be rebound.
 
 ## Keyboard layouts
 
@@ -89,7 +89,7 @@ layout. Letters and punctuation can break on some layouts, especially on Hyprlan
 - `+` opens a tab. Alt+click splits the active pane instead.
 - `×` closes the active tab.
 - `…` opens the command menu, with each command's shortcut next to it.
-- In the menu, arrow keys move, `Enter` runs, `Esc` closes.
+- In the menu, arrow keys move, `Enter` runs, `Escape` closes.
 - Drag a tab to reorder it. Up to 32 tabs.
 
 Tab titles follow the shell (OSC 0/2). A new tab is `Tab N` until the shell sends a title.

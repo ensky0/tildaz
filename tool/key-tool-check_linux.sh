@@ -254,6 +254,11 @@ cmd_key() {
     mark; snd "key ctrl+semicolon"; sleep 0.4;    want "A10 Ctrl+; → 글자 (#873)" "ctrl+;" name true -
     mark; snd "key ctrl+backslash"; sleep 0.4;    want "A10 Ctrl+\\ → 낱말 backslash (TOML 문자열이 깨지지 않게)" "ctrl+backslash" name true -
     mark; snd "key F13"; sleep 0.4;               want "A12 F13 → 낱말 (#873)" "f13" name true -
+    # lock · 시스템 키도 낱말이다 (예전에는 위치 표기 `[Pause]` 였다 — #873).
+    mark; snd "key ctrl+pause"; sleep 0.4;        want "A12 Ctrl+Pause → 낱말" "ctrl+pause" name true -
+    mark; snd "key ctrl+menu"; sleep 0.4;         want "A12 Ctrl+메뉴 키 → menu" "ctrl+menu" name true -
+    mark; snd "key ctrl+printscreen"; sleep 0.4;  want "A12 Ctrl+PrintScreen → 낱말" "ctrl+printscreen" name true -
+    mark; snd "key scrolllock"; sleep 0.4;        want "A12 ScrollLock → 낱말 (수식키 없이)" "scrolllock" name true -
     # 수식키와 함께 누른 Enter · Backspace · Esc 는 이름으로 잡힌다. 수식키 없이 누를 때만 창을 조작한다.
     mark; snd "key alt+Return"; sleep 0.4;        want "Alt+Enter → alt+enter (Copy 가 아니다)" "alt+enter" name true -
     mark; snd "key shift+Return"; sleep 0.4;      want "Shift+Enter → shift+enter" "shift+enter" name true -
