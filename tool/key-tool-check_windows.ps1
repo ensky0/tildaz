@@ -168,6 +168,8 @@ public static class KT {
     System.Threading.Thread.Sleep(80);
     SendInput(1, new INPUT[] { Mouse(0, 0, 0x0004) }, Marshal.SizeOf(typeof(INPUT)));
   }
+  // scan 값으로 보낸다 (KEYEVENTF_SCANCODE) — 실제 키보드와 같은 길이라 Windows 가 VK 와 확장 비트를 정한다.
+  public static uint ScanOne(ushort scan, bool ext, bool down) { return SendInput(1, new INPUT[] { Key(0, scan, 8u | (ext ? 1u : 0u) | (down ? 0u : 2u)) }, Marshal.SizeOf(typeof(INPUT))); }
   public static uint KeyOne(ushort vk, ushort scan, bool down) { return SendInput(1, new INPUT[] { Key(vk, scan, down ? 0u : 2u) }, Marshal.SizeOf(typeof(INPUT))); }
   public static void Topmost(IntPtr h, bool on) { SetWindowPos(h, new IntPtr(on ? -1 : -2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); }
   public static POINT ToScreen(IntPtr h, int x, int y) { var p = new POINT(); p.x = x; p.y = y; ClientToScreen(h, ref p); return p; }
@@ -244,6 +246,7 @@ function Down([int]$vk) { Guard; $s = if ($Scan.ContainsKey($vk)) { $Scan[$vk] }
 function Up([int]$vk) { $s = if ($Scan.ContainsKey($vk)) { $Scan[$vk] } else { 0 }; [void][KT]::KeyOne([uint16]$vk, [uint16]$s, $false); Start-Sleep -Milliseconds 180 }
 # 차례로 누르고 거꾸로 뗀다.
 function Tap([int[]]$keys) { foreach ($k in $keys) { Down $k }; for ($i = $keys.Count - 1; $i -ge 0; $i--) { Up $keys[$i] }; Start-Sleep -Milliseconds 200 }
+function ScanTap([int]$scan, [bool]$ext) { Guard; [void][KT]::ScanOne([uint16]$scan, $ext, $true); Start-Sleep -Milliseconds 150; [void][KT]::ScanOne([uint16]$scan, $ext, $false); Start-Sleep -Milliseconds 200 }
 function ReleaseAll { foreach ($k in @($VK.Shift, $VK.Ctrl, $VK.Alt)) { [void][KT]::KeyOne([uint16]$k, 0, $false) } }
 
 function Dlg([IntPtr]$d) {
@@ -337,6 +340,13 @@ function Run-ToolCases([IntPtr]$d) {
     Tap @($VK.Alt, $VK.Enter); $a = Dlg $d; Tap @($VK.Shift, $VK.Back); $b = Dlg $d; Tap @($VK.Shift, $VK.Esc); $c = if (Alive $d) { Dlg $d } else { @{ field = '(창 닫힘)' } }
     Record 'A22' 'Alt+Enter · Shift+Backspace · Shift+Esc' 'alt+enter · shift+backspace · shift+escape · 창이 남음' "$($a.field) · $($b.field) · $($c.field) · 창 $(if (Alive $d) { '남음' } else { '닫힘' })" ($a.field -eq 'alt+enter' -and $b.field -eq 'shift+backspace' -and $c.field -eq 'shift+escape' -and (Alive $d))
     if (-not (Alive $d)) { return }
+    # #873 — lock · 시스템 키의 낱말. VK 만 보내면 Windows 가 scan 값을 안 채워 자리를 못 찾으니 scan 값으로
+    # 보낸다. lock 키는 두 번 눌러 상태를 되돌린다. `pause` · `numlock` · `printscreen` 은 넣지 않았다 —
+    # 앞의 둘은 실제 키보드가 보내는 값을 합성으로 흉내 낼 수 없고, PrintScreen 은 Windows 가 화면을 찍는다.
+    Down $VK.Ctrl; ScanTap 0x5D $true; $a = Dlg $d; Up $VK.Ctrl
+    ScanTap 0x46 $false; $b = Dlg $d; ScanTap 0x46 $false
+    Down $VK.Ctrl; ScanTap 0x3A $false; $c = Dlg $d; ScanTap 0x3A $false; Up $VK.Ctrl
+    Record 'A23' 'Ctrl+메뉴 키 · ScrollLock · Ctrl+CapsLock (scan 값)' 'ctrl+menu · scrolllock · ctrl+capslock · Copy 활성' "$($a.field) · $($b.field) · $($c.field)" ($a.field -eq 'ctrl+menu' -and $b.field -eq 'scrolllock' -and $c.field -eq 'ctrl+capslock' -and $c.okOn)
 
     # 쓸 수 없는 키 — 칸에 그 키의 이름, 빨간 안내, Copy 비활성. Enter 를 눌러도 그대로다.
     # 이름 표의 키 (한/영 · 한자 · 볼륨 · 미디어 — `config.windowsUnnamedKeyLabel`) 는 이름으로 보인다. 표에 없는
@@ -423,7 +433,7 @@ function Run-Keys {
     Stop-Ours
     $cfg = Join-Path $script:AppDir 'config_0.toml'
     $t = [IO.File]::ReadAllText($cfg)
-    $t = ([regex]'(?m)^new_tab\s*=.*$').Replace($t, 'new_tab = ["ctrl+;"]', 1)
+    $t = ([regex]'(?m)^new_tab\s*=.*$').Replace($t, 'new_tab = ["ctrl+;", "ctrl+menu"]', 1)
     $t = ([regex]'(?m)^close_tab\s*=.*$').Replace($t, 'close_tab = ["ctrl+home"]', 1)
     [IO.File]::WriteAllText($cfg, $t, (New-Object Text.UTF8Encoding $false))
     Start-Worker
@@ -439,7 +449,12 @@ function Run-Keys {
     $s2 = [KT]::Size($script:h); $b2 = [KT]::CaptureWindow($script:h); [void](Shot $script:h 'after-close-tab' $false)
     $d02 = if ($s0 -eq $s2) { [KT]::Diff($b0, $b2) } else { -1 }
     Record 'K2' 'Ctrl+Home — 탭 닫기 (탭바가 사라진다)' '처음 화면으로 돌아온다 · 앱이 살아 있다' "창 $s1 → $s2 · 처음 화면과의 차이 $d02 px · 앱 $(Alive $script:h)" ((Alive $script:h) -and $s2 -eq $s0 -and $d02 -ge 0 -and $d02 -lt 2000)
-    $b0.Dispose(); $b1.Dispose(); $b2.Dispose()
+    # 낱말 `menu` (#873) — 메뉴 키를 scan 값으로 보낸다.
+    Down $VK.Ctrl; ScanTap 0x5D $true; Up $VK.Ctrl; Start-Sleep -Milliseconds 1800
+    $s3 = [KT]::Size($script:h); $b3 = [KT]::CaptureWindow($script:h)
+    $d03 = if ($s0 -eq $s3) { [KT]::Diff($b0, $b3) } else { -1 }
+    Record 'K3' 'Ctrl+메뉴 키 — 새 탭 (config 의 ctrl+menu)' '창 크기나 화면이 바뀐다' "창 $s0 → $s3 · 화면 차이 $d03 px" ($s0 -ne $s3 -or $d03 -gt 2000)
+    $b0.Dispose(); $b1.Dispose(); $b2.Dispose(); $b3.Dispose()
 }
 
 # ---------- 모드: menu ----------
