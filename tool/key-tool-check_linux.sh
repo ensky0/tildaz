@@ -264,6 +264,9 @@ cmd_key() {
 
     mark; snd "key mute"; sleep 0.4
     want "A13 음소거 키 → 이름 · 빨간 안내 · Copy 막힘" "VolumeMute" unusable false problem "$UNUSABLE"; shot 05_unusable
+    # 쓸 수 없는 키에도 누른 수식키가 붙는다 (Windows · macOS 판의 A13d).
+    mark; snd "key ctrl+mute"; sleep 0.4
+    want "A13d Ctrl+음소거 → ctrl+VolumeMute · 빨간 안내 · Copy 막힘" "ctrl+VolumeMute" unusable false problem "$UNUSABLE"
     local lines; lines=$(wc -l < $OUT/stdout.txt)
     mark; snd "key Return"; sleep 0.4
     check "A16 쓸 수 없는 키에서 Enter 는 아무 일도 없다" "$(states) $(wc -l < $OUT/stdout.txt)" "0 $lines"
