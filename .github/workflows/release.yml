@@ -206,7 +206,7 @@ jobs:
       # 아티팩트만 남기고 발행은 publish 잡이 한 번에 한다 (#668). 12 개 잡이
       # 각자 같은 Release 를 건드리던 것이 자산 누락 · 빈 draft 의 원인이었다.
       - name: Upload build artifact (${{ matrix.arch }})
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-windows-${{ matrix.arch }}
           path: |
@@ -330,7 +330,7 @@ jobs:
 
       # 발행은 publish 잡 한 곳에서 한다 (#668).
       - name: Upload build artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-macos
           path: |
@@ -543,7 +543,7 @@ jobs:
 
       # 발행은 publish 잡 한 곳에서 한다 (#668).
       - name: Upload build artifact (${{ matrix.arch }} / ${{ matrix.format }})
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-linux-${{ matrix.arch }}-${{ matrix.format }}
           path: |
@@ -595,7 +595,7 @@ jobs:
           fi
 
       - name: Download all build artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: release-*
           merge-multiple: true
