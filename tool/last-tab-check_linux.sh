@@ -8,6 +8,7 @@
 #   tool/last-tab-check_linux.sh layer           # layer-shell 경로 — 창 표면을 없앴다 다시 만든다
 #   tool/key-tool-check_linux.sh down
 #   tool/last-tab-check_linux.sh kde             # 실제 KDE 세션 — KWin 은 창을 unmap 으로 숨긴다 (아래)
+#   tool/last-tab-check_linux.sh gnome           # nested GNOME — 확장이 창을 맡아서 최소화로 숨긴다 (아래)
 #
 # 준비 (격리 runtime dir · HOME · XDG) 와 키 · 포인터 · 로그 함수는 `tool/key-tool-check_linux.sh` 것을
 # 그대로 쓴다. 환경변수도 같다 (TILDAZ · TZKT_WORK · TZKT_APP). 사용자 세션을 건드리지 않는다.
@@ -25,6 +26,12 @@
 # 그래서 단축키로 닫는 칸은 없다 (그 칸은 `sway` · `layer` 가 본다). config · state · lock 은 격리 경로이고,
 # KDE 에 등록한 단축키 (`shift+f11`) 는 끝날 때 지운다.
 #
+# `gnome` 은 `gnome-shell --headless` 를 격리 dconf · 자기 세션 버스로 띄우고 그 판의 확장을 켠다
+# (`tool/zero-monitor-check/` 와 같은 준비 — 가상 모니터 · 키는 그쪽 `vmon_linux.py`). 화면에는 안 뜬다.
+# GNOME · Cinnamon 은 확장이 창을 최소화 · 복원으로 토글해서, 앱도 창을 없애지 않고 최소화로 숨긴다.
+# hotkey 는 확장이 잡는 `F1` 을 가상 키로 누르고, 창 상태는 셸에 직접 묻는다 (`--unsafe-mode` 의 Eval).
+# `XDG_RUNTIME_DIR` 만 실제 것이라 dev instance 9 가 떠 있으면 시작하지 않는다.
+#
 # 못 보는 것 — 탭바의 `×`. 탭바는 탭이 둘 이상일 때만 보여서 `×` 로는 마지막 탭을 닫을 수 없다.
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 TZKT_LIB=1
@@ -34,7 +41,129 @@ TZKT_LIB=1
 alive() { kill -0 "$WPID" 2>/dev/null; }
 wait_gone() { local i; for i in $(seq 40); do kill -0 "$1" 2>/dev/null || return 0; sleep 0.25; done; return 1; }
 KIND=${1:-}
-case "$KIND" in sway | layer | kde) ;; *) sed -n 2,10p "$0"; exit 2 ;; esac
+case "$KIND" in sway | layer | kde | gnome | gnome-inner) ;; *) sed -n 2,11p "$0"; exit 2 ;; esac
+
+# ── gnome: nested gnome-shell --headless ────────────────────────────────────────────────────────────
+G=$WORK/gnome
+gcfg() { sed -i -e "s|^shell .*|shell            = \"$1\"|" -e "s|^on_last_tab_close .*|on_last_tab_close = \"$2\"|" $G/config/$APP/config_9.toml; }
+if [ $KIND = gnome-inner ]; then
+    # dbus-run-session 안. 환경 (HOME · XDG · 세션 버스) 은 바깥이 정했다.
+    GLOG=$G/state/$APP/tildaz_9.log; F1=0xffbe; PASS=0; FAIL=0
+    vm() {
+        local seq; seq=$(date +%s%N)
+        echo "$seq $*" > $G/ctl/cmd.tmp && mv $G/ctl/cmd.tmp $G/ctl/cmd
+        local i; for i in $(seq 300); do
+            [ -f $G/ctl/ack ] && [ "$(cut -d' ' -f1 $G/ctl/ack)" = "$seq" ] && { cut -d' ' -f2- $G/ctl/ack; return 0; }
+            sleep 0.1
+        done; echo vmon-timeout
+    }
+    # 셸이 보는 창 — `min` (최소화) · `shown` · `none` (창이 없다).
+    win() {
+        gdbus call --session --dest org.gnome.Shell --object-path /org/gnome/Shell --method org.gnome.Shell.Eval \
+            "(() => { const w = global.display.list_all_windows().find(w => (w.get_title() || '').startsWith('TildaZ')); return w ? (w.minimized ? 'min' : 'shown') : 'none'; })()" 2>/dev/null \
+            | sed -n "s/.*'\"\(.*\)\"'.*/\1/p"
+    }
+    gmark() { MARK=$(wc -l < $GLOG 2>/dev/null || echo 0); }
+    gsince() { tail -n +$((MARK + 1)) $GLOG 2>/dev/null; }
+    gwait() { local i; for i in $(seq 32); do gsince | grep -q "$1" && return 0; sleep 0.25; done; return 1; }
+    shells() { wc -l < $G/shells 2>/dev/null || echo 0; }
+    gstart() {
+        gmark
+        env WAYLAND_DISPLAY=$XDG_RUNTIME_DIR/wayland-tzlt TILDAZ_VERBOSE=1 "$TILDAZ" --instance 9 >/dev/null 2>$G/worker.err </dev/null &
+        WPID=$!
+    }
+    gstop() { kill -TERM "$WPID" 2>/dev/null; wait_gone "$WPID"; }
+    hotkey() { vm key $F1 >/dev/null; sleep 1.2; }
+
+    gsettings set org.gnome.shell enabled-extensions "['$APP@tildaz.dev']"
+    gsettings set org.gnome.shell disable-user-extensions false
+    gsettings set org.gnome.shell welcome-dialog-last-shown-version "999999"
+    gnome-shell --headless --unsafe-mode --wayland --no-x11 --wayland-display=wayland-tzlt > $G/shell.log 2>&1 &
+    SHELL_PID=$!
+    for _ in $(seq 60); do [ -S $XDG_RUNTIME_DIR/wayland-tzlt ] && break; sleep 0.25; done
+    python3 $ROOT/tool/zero-monitor-check/vmon_linux.py $G/ctl > $G/vmon.log 2>&1 &
+    VPID=$!
+    sleep 2
+    echo "monitors: $(vm start 1600x900)"; vm pointer 0 100 100 >/dev/null
+
+    gstart
+    for _ in $(seq 50); do grep -q "placed 9 on monitor" $G/shell.log && break; sleep 0.1; done
+    sleep 1.5
+    check "G0 확장이 창을 잡았다" "$(win)" shown
+    hotkey; check "G0 대조 — hotkey 로 숨긴다" "$(win)" min
+    hotkey; check "G0 대조 — hotkey 로 보인다" "$(win)" shown
+    gmark; touch $G/exit.req
+    if gwait 'last tab closed — opened a new shell, window hidden'; then ok "G1 셸이 끝나면 새 셸을 띄우고 창을 숨긴다"; else no "G1 숨김 로그가 없다"; fi
+    sleep 0.5
+    check "G1 창을 없애지 않고 최소화한다" "$(win) $(gsince | grep -c 'hide — asked the compositor to minimize')" "min 1"
+    sleep 2.5
+    if alive; then ok "G1 3 초 뒤에도 앱이 살아 있다"; else no "G1 앱이 끝났다"; fi
+    check "G1 새 셸이 떴다" "$(shells)" 2
+    hotkey; check "G2 hotkey 로 다시 뜬다" "$(win)" shown
+    hotkey; check "G2 hotkey 로 숨긴다" "$(win)" min
+    hotkey; check "G2 hotkey 로 또 뜬다 · 같은 셸" "$(win) $(shells)" "shown 2"
+    # 보이는 채로 한 번 더 — 5 초 안이어도 창이 보이는 동안 닫은 것은 세지 않는다.
+    gmark; touch $G/exit.req
+    if gwait 'opened a new shell, window hidden'; then ok "G3 보이는 창에서 곧바로 또 끝나도 이어 간다"; else no "G3 이어 가지 않았다"; fi
+    sleep 3
+    if alive; then ok "G3 3 초 뒤에도 앱이 살아 있다"; else no "G3 앱이 끝났다"; fi
+    hotkey; check "G3 hotkey 로 다시 뜬다" "$(win) $(shells)" "shown 3"
+    # 스스로 숨긴 채 (5 초가 지난 뒤) 끝나면 숨긴 채로 이어 간다.
+    gmark; touch $G/exit.req; gwait 'opened a new shell, window hidden'; sleep 5.5
+    gmark; touch $G/exit.req
+    if gwait 'opened a new shell, window was already hidden'; then ok "G4 숨은 채 끝나면 숨긴 채로 이어 간다"; else no "G4 숨은 채 이어 가지 않았다"; fi
+    check "G4 창은 그대로 최소화" "$(win)" min
+    hotkey; check "G4 hotkey 로 다시 뜬다" "$(win) $(shells)" "shown 5"
+    # 스스로 숨긴 창에는 앱의 토글 (`--toggle`) 이 아무 일도 하지 않는다 — 되살리는 것은 확장이다.
+    gmark; touch $G/exit.req; gwait 'opened a new shell, window hidden'; sleep 1
+    gmark; "$TILDAZ" --toggle 9 >/dev/null 2>&1; sleep 1
+    check "G4b 스스로 숨긴 창에 앱 토글 — 건너뛴다" "$(win) $(gsince | grep -c 'show skipped — the window is minimized')" "min 1"
+    hotkey; check "G4b 그 뒤 hotkey 로 뜬다" "$(win)" shown
+    gstop
+
+    gcfg $G/sh.sh quit
+    gstart; gwait 'Wayland terminal window mapped'; sleep 1.5; touch $G/exit.req
+    if wait_gone $WPID; then ok "G5 quit 설정 — 셸이 끝나면 앱이 끝난다"; else no "G5 quit 설정 — 앱이 남아 있다"; fi
+    check "G5 quit 설정 — 새 셸을 띄우지 않는다" "$(gsince | grep -c 'opened a new shell')" 0
+    gstop
+
+    gcfg /usr/bin/false hide
+    gstart
+    if wait_gone $WPID; then ok "G6 곧바로 끝나는 셸 — 되풀이하지 않고 앱이 끝난다"; else no "G6 곧바로 끝나는 셸 — 앱이 남아 있다"; fi
+    check "G6 곧바로 끝나는 셸 — 한 번만 이어 갔다" "$(gsince | grep -c 'opened a new shell')" 1
+    check "G6 곧바로 끝나는 셸 — 그만둔 이유를 남긴다" "$(gsince | grep -c 'quitting instead of retrying')" 1
+    gstop
+    if kill -0 $SHELL_PID 2>/dev/null; then ok "G7 셸 (gnome-shell) 이 끝까지 살아 있다"; else no "G7 gnome-shell 이 죽었다"; fi
+    vm quit >/dev/null
+    kill -TERM $SHELL_PID 2>/dev/null; sleep 2; kill -KILL $SHELL_PID 2>/dev/null; kill $VPID 2>/dev/null; wait 2>/dev/null
+    result lasttab-gnome; exit $?
+fi
+if [ $KIND = gnome ]; then
+    for t in gnome-shell gst-launch-1.0 pw-link gsettings dbus-run-session; do command -v $t >/dev/null || die "없다: $t"; done
+    RUN=${XDG_RUNTIME_DIR:?}/$APP/run
+    [ -e $RUN/instance9.lock ] && die "dev instance 9 가 떠 있다 ($RUN/instance9.lock) — 내리고 다시"
+    rm -rf $G; mkdir -p $G/config $G/data/gnome-shell/extensions/$APP@tildaz.dev $G/state $G/ctl $G/home $G/run; chmod 700 $G/run
+    gcleanup() {
+        rm -f $RUN/instance9.*
+        ss -xlp 2>/dev/null | grep -q "wayland-tzlt " || rm -f $XDG_RUNTIME_DIR/wayland-tzlt $XDG_RUNTIME_DIR/wayland-tzlt.lock
+    }
+    trap gcleanup EXIT
+    # 앱을 화면 없이 한 번 띄워 그 판의 확장 파일과 config_9 를 만든다. 셸은 시작할 때만 확장을 읽는다.
+    env -i PATH="$PATH" HOME=$G/home XDG_CONFIG_HOME=$G/config XDG_DATA_HOME=$G/data XDG_STATE_HOME=$G/state \
+        XDG_RUNTIME_DIR=$G/run XDG_CURRENT_DESKTOP=GNOME timeout 10 "$TILDAZ" --instance 9 >/dev/null 2>&1
+    [ -s $G/data/gnome-shell/extensions/$APP@tildaz.dev/extension.js ] || die "확장 파일을 못 만들었다"
+    [ -s $G/config/$APP/config_9.toml ] || die "config_9.toml 을 못 만들었다"
+    rm -f $G/state/$APP/tildaz_9.log
+    # 키 없이 끝낼 수 있는 셸 — 시작할 때 PID 를 적고, exit.req 가 생기면 끝난다.
+    printf '#!/bin/sh\necho $$ >> %s/shells\nwhile [ ! -e %s/exit.req ]; do sleep 0.2; done\nrm -f %s/exit.req\n' $G $G $G > $G/sh.sh; chmod +x $G/sh.sh
+    gcfg $G/sh.sh hide
+    echo "판: $TILDAZ · 경로: gnome (nested $(gnome-shell --version)) · 작업 폴더: $G"
+    env -u WAYLAND_DISPLAY -u DISPLAY -u SWAYSOCK -u HYPRLAND_INSTANCE_SIGNATURE -u DBUS_SESSION_BUS_ADDRESS \
+        HOME=$G/home XDG_CONFIG_HOME=$G/config XDG_DATA_HOME=$G/data XDG_STATE_HOME=$G/state \
+        XDG_CURRENT_DESKTOP=GNOME XDG_SESSION_DESKTOP=gnome GSETTINGS_BACKEND=dconf TILDAZ="$TILDAZ" TZKT_WORK="$WORK" \
+        timeout 150 dbus-run-session -- bash "$0" gnome-inner 2> $G/session.err
+    exit $?
+fi
 
 # ── kde: 실제 KDE 세션 ──────────────────────────────────────────────────────────────────────────────
 if [ $KIND = kde ]; then

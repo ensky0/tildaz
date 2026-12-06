@@ -399,6 +399,7 @@ const xdg_toplevel_request_set_maximized: u16 = 9;
 const xdg_toplevel_request_unset_maximized: u16 = 10;
 const xdg_toplevel_request_set_fullscreen: u16 = 11;
 const xdg_toplevel_request_unset_fullscreen: u16 = 12;
+const xdg_toplevel_request_set_minimized: u16 = 13;
 
 // 우리가 광고할 / 받아들일 mime. 셋 모두 paste 인입 시 동일하게 처리.
 const clipboard_mime_utf8: []const u8 = "text/plain;charset=utf-8";
@@ -1609,6 +1610,12 @@ const Client = struct {
     // = 평소 (layer-shell mapped), true = hidden (wl_surface.attach(NULL) +
     // commit 송신 끝난 상태). 다음 toggle → flip + re-attach.
     surface_hidden: bool = false,
+    /// #877 — 앱이 스스로 창을 최소화했다 (`minimizeForExtension`). GNOME · Cinnamon 에서는 확장이
+    /// 창을 최소화 · 복원으로 토글하고, xdg-shell 에는 최소화를 푸는 요청이 없어서 앱은 창이 다시
+    /// 보이는 순간을 직접 알 수 없다. 두 확장 모두 복원하며 창을 활성화하므로
+    /// (`Main.activateWindow`), 키보드 포커스를 다시 받으면 보이는 것으로 본다.
+    /// 확장이 hotkey 로 숨긴 것은 여기 담기지 않는다 — 그때 앱은 창이 보인다고 안다.
+    self_minimized: bool = false,
     seat_id: u32 = 0,
     /// #347 — bind 한 `wl_seat` 버전. `wl_keyboard.release` · `wl_pointer.release` 는 v3 부터라
     /// capability 를 잃은 객체를 놓을 수 있는지 이 값으로 가른다.
@@ -6199,6 +6206,8 @@ const Client = struct {
                     // #741 — 키보드 포커스가 언제 오고 가는지는 이 두 줄로만 보인다. 합성 키가
                     // 앱에 안 닿을 때 "포커스가 떠났나" 를 가르는 근거다. 매 포커스 변화마다라 verbose.
                     log.appendLineVerbose("wayland", "wl_keyboard enter surface={d} main={}", .{ self.last_keyboard_focus_surface_id, self.last_keyboard_focus_surface_id == self.surface_id });
+                    // #877 — 확장이 최소화한 창을 복원하며 포커스를 줬다 (`self_minimized` 주석).
+                    if (self.last_keyboard_focus_surface_id == self.surface_id) self.self_minimized = false;
                 }
             },
             wl_keyboard_event_leave => {
@@ -6555,7 +6564,7 @@ const Client = struct {
             };
         }
         pub fn windowVisible(h: *LinuxActionHost) bool {
-            return !h.client.surface_hidden;
+            return !h.client.surface_hidden and !h.client.self_minimized;
         }
         /// #213 — About 은 reentrancy 밖 `drainAboutRequest` 가 연다. 여기서는 flag 만.
         pub fn showAbout(h: *LinuxActionHost) void {
@@ -9445,6 +9454,12 @@ const Client = struct {
             log.appendLineVerbose("toggle", "ignored — the first window is still coming up (#760)", .{});
             return;
         }
+        // #877 — 스스로 최소화한 창은 앱이 되살릴 수 없다 (xdg-shell 에 그 요청이 없다). 확장의
+        // hotkey 가 되살린다. 여기서 다시 숨김으로 가면 이미 숨은 창에 같은 요청을 또 보낼 뿐이다.
+        if (self.self_minimized) {
+            log.appendLine("toggle", "show skipped — the window is minimized; the shell extension's hotkey restores it (#877)", .{});
+            return;
+        }
         if (self.surface_hidden) {
             // #859 — 출력이 하나도 없으면 보이지 않는다. layer-shell 의 보이기는 표면을 새로
             // 만들거나 다시 붙이는데, 출력 없이 만든 표면은 cosmic-comp 에서 출력이 돌아와도
@@ -9542,6 +9557,15 @@ const Client = struct {
             log.appendLineVerbose("toggle", "hide — moved to scratchpad (#454 sway)", .{});
             return;
         }
+        // #877 — GNOME · Cinnamon 은 확장이 창을 최소화 · 복원으로 토글한다. 창을 없애면 확장이
+        // 되살릴 창이 없어 hotkey 가 죽는다 (확장의 `_toggle` 은 창이 없으면 아무 일도 안 한다 —
+        // nested GNOME 51.2 실측). 같은 방식으로 숨긴다. 메뉴의 Show / Hide 도 이 길이다.
+        if (self.extensionTogglesWindow()) {
+            try self.sendNoArgs(self.toplevel_id, xdg_toplevel_request_set_minimized);
+            self.self_minimized = true;
+            log.appendLineVerbose("toggle", "hide — asked the compositor to minimize (shell extension restores it, #877)", .{});
+            return;
+        }
         if (kwinCompositor(self.rt)) {
             try self.unmapShellObjects();
             self.surface_hidden = true;
@@ -9552,6 +9576,11 @@ const Client = struct {
         try self.destroyShellObjects();
         self.surface_hidden = true;
         log.appendLineVerbose("toggle", "hide — destroyed shell objects (recreate path)", .{});
+    }
+
+    /// #877 — 이 창의 보이기 · 숨기기를 셸 확장이 맡는가 (GNOME · Cinnamon 의 xdg-shell 경로).
+    fn extensionTogglesWindow(self: *const Client) bool {
+        return self.toplevel_id != 0 and self.shell_extension_status == .active;
     }
 
     /// #205 — kitty pattern hide: `wl_surface.attach(null) + commit`. wl_surface
