@@ -259,6 +259,12 @@ cmd_key() {
     mark; snd "key ctrl+menu"; sleep 0.4;         want "A12 Ctrl+메뉴 키 → menu" "ctrl+menu" name true -
     mark; snd "key ctrl+printscreen"; sleep 0.4;  want "A12 Ctrl+PrintScreen → 낱말" "ctrl+printscreen" name true -
     mark; snd "key scrolllock"; sleep 0.4;        want "A12 ScrollLock → 낱말 (수식키 없이)" "scrolllock" name true -
+    # Pause 와 NumLock 이 서로 바뀌지 않는다. Windows 는 scan 값이 같고 확장 비트로만 갈려서 표가 뒤바뀌어
+    # 있었다 (#869 2026-12-06 실제 키보드). Linux 는 evdev 값이 달라 그 결함이 없지만 같은 칸을 둔다.
+    mark; snd "key pause"; sleep 0.4;             want "A12 Pause → pause (numlock 이 아니다)" "pause" name true -
+    mark; snd "key shift+pause"; sleep 0.4;       want "A12 Shift+Pause → shift+pause" "shift+pause" name true -
+    mark; snd "key numlock"; sleep 0.4;           want "A12 NumLock → numlock (pause 가 아니다)" "numlock" name true -
+    snd "key numlock"; sleep 0.3                  # lock 상태를 되돌린다
     # 수식키와 함께 누른 Enter · Backspace · Esc 는 이름으로 잡힌다. 수식키 없이 누를 때만 창을 조작한다.
     mark; snd "key alt+Return"; sleep 0.4;        want "Alt+Enter → alt+enter (Copy 가 아니다)" "alt+enter" name true -
     mark; snd "key shift+Return"; sleep 0.4;      want "Shift+Enter → shift+enter" "shift+enter" name true -

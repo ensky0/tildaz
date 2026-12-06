@@ -341,12 +341,20 @@ function Run-ToolCases([IntPtr]$d) {
     Record 'A22' 'Alt+Enter · Shift+Backspace · Shift+Esc' 'alt+enter · shift+backspace · shift+escape · 창이 남음' "$($a.field) · $($b.field) · $($c.field) · 창 $(if (Alive $d) { '남음' } else { '닫힘' })" ($a.field -eq 'alt+enter' -and $b.field -eq 'shift+backspace' -and $c.field -eq 'shift+escape' -and (Alive $d))
     if (-not (Alive $d)) { return }
     # #873 — lock · 시스템 키의 낱말. VK 만 보내면 Windows 가 scan 값을 안 채워 자리를 못 찾으니 scan 값으로
-    # 보낸다. lock 키는 두 번 눌러 상태를 되돌린다. `pause` · `numlock` · `printscreen` 은 넣지 않았다 —
-    # 앞의 둘은 실제 키보드가 보내는 값을 합성으로 흉내 낼 수 없고, PrintScreen 은 Windows 가 화면을 찍는다.
+    # 보낸다. lock 키는 두 번 눌러 상태를 되돌린다. PrintScreen 은 Windows 가 화면을 찍어서 넣지 않았다.
     Down $VK.Ctrl; ScanTap 0x5D $true; $a = Dlg $d; Up $VK.Ctrl
     ScanTap 0x46 $false; $b = Dlg $d; ScanTap 0x46 $false
     Down $VK.Ctrl; ScanTap 0x3A $false; $c = Dlg $d; ScanTap 0x3A $false; Up $VK.Ctrl
     Record 'A23' 'Ctrl+메뉴 키 · ScrollLock · Ctrl+CapsLock (scan 값)' 'ctrl+menu · scrolllock · ctrl+capslock · Copy 활성' "$($a.field) · $($b.field) · $($c.field)" ($a.field -eq 'ctrl+menu' -and $b.field -eq 'scrolllock' -and $c.field -eq 'ctrl+capslock' -and $c.okOn)
+    # #869 — Pause 와 NumLock 은 scan 값 0x45 를 같이 쓰고 확장 비트로만 갈린다. 실제 키보드는 Pause = 0x45 ·
+    # NumLock = 0xE045 를 보낸다 (2026-12-06 — 표가 반대로 적혀 Pause 가 numlock 으로 보였다). Ctrl+Pause 는
+    # Windows 가 Break (0xE046) 로 바꿔 보내고 앱이 pause 로 읽는다. 합성 scan 0x45 는 Windows 가 VK_NUMLOCK 으로
+    # 풀어 NumLock 상태를 바꾸므로 두 번 보내 되돌린다 (Pause · Shift+Pause 두 번).
+    ScanTap 0x45 $false; $a = Dlg $d
+    Down $VK.Shift; ScanTap 0x45 $false; $b = Dlg $d; Up $VK.Shift
+    ScanTap 0x45 $true; $c = Dlg $d
+    Down $VK.Ctrl; ScanTap 0x46 $true; $e = Dlg $d; Up $VK.Ctrl
+    Record 'A24' 'Pause · Shift+Pause · NumLock · Ctrl+Pause(Break) (scan 값)' 'pause · shift+pause · numlock · ctrl+pause · Copy 활성' "$($a.field) · $($b.field) · $($c.field) · $($e.field)" ($a.field -eq 'pause' -and $b.field -eq 'shift+pause' -and $c.field -eq 'numlock' -and $e.field -eq 'ctrl+pause' -and $e.okOn)
 
     # 쓸 수 없는 키 — 칸에 그 키의 이름, 빨간 안내, Copy 비활성. Enter 를 눌러도 그대로다.
     # 이름 표의 키 (한/영 · 한자 · 볼륨 · 미디어 — `config.windowsUnnamedKeyLabel`) 는 이름으로 보인다. 표에 없는

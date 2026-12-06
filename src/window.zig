@@ -701,8 +701,7 @@ pub const Window = struct {
     /// 둔다. 콜백은 이 값들을 **읽기만** 한다.
     var g_hook: ?*anyopaque = null;
     var g_hook_hwnd: ?HWND = null;
-    var g_hook_scan: u16 = 0;
-    var g_hook_extended: bool = false;
+    var g_hook_code: physical_key.PhysicalCode = .key_a;
     var g_hook_modifiers: UINT = 0;
 
     const CLASS_NAME = std.unicode.utf8ToUtf16LeStringLiteral(@import("instances.zig").window_class_name);
@@ -964,8 +963,7 @@ pub const Window = struct {
     fn installPositionHotkey(self: *Window, hwnd: HWND, code: physical_key.PhysicalCode) bool {
         if (g_hook != null) _ = removePositionHotkey();
         const sc = physical_key.scanCode(code);
-        g_hook_scan = sc.value;
-        g_hook_extended = sc.extended;
+        g_hook_code = code;
         g_hook_modifiers = self.hotkey_modifiers;
         g_hook_hwnd = hwnd;
         g_hook = SetWindowsHookExW(WH_KEYBOARD_LL, &lowLevelKeyboardProc, null, 0);
@@ -1010,8 +1008,9 @@ pub const Window = struct {
             if (wParam != WM_KEYDOWN and wParam != WM_SYSKEYDOWN) break :match;
             const hwnd = g_hook_hwnd orelse break :match;
             const kb: *const KBDLLHOOKSTRUCT = @ptrFromInt(@as(usize, @bitCast(lParam)));
-            if (@as(u16, @truncate(kb.scanCode)) != g_hook_scan) break :match;
-            if (((kb.flags & LLKHF_EXTENDED) != 0) != g_hook_extended) break :match;
+            // 표로 자리를 찾아 견준다 — Ctrl+Pause 처럼 scan 값이 바뀌어 오는 키도 같은 자리로 읽힌다 (#869).
+            const pressed = physical_key.fromScanCode(kb.scanCode & 0xFF, (kb.flags & LLKHF_EXTENDED) != 0) orelse break :match;
+            if (pressed != g_hook_code) break :match;
             if (!modifiersExactlyHeld(g_hook_modifiers)) break :match;
             _ = PostMessageW(hwnd, WM_HOTKEY, @intCast(HOTKEY_ID), 0);
             return 1;
