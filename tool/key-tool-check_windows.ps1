@@ -1,11 +1,12 @@
 ﻿# Key Identifier Tool (#869) 과 캡처 창의 입력기 (#870) 를 Windows 에서 합성 키로 판정한다.
 #
-# powershell.exe -NoProfile -File tool\key-tool-check_windows.ps1                 # 다섯 모드 전부 (창 여섯 번 남짓 · 2 분)
+# powershell.exe -NoProfile -File tool\key-tool-check_windows.ps1                 # 여섯 모드 전부 (창 여덟 번 남짓 · 6 분)
 # powershell.exe -NoProfile -File tool\key-tool-check_windows.ps1 -Mode key       # `tildaz --key` (B)
 # powershell.exe -NoProfile -File tool\key-tool-check_windows.ps1 -Mode menu      # 메뉴 경로 (A)
 # powershell.exe -NoProfile -File tool\key-tool-check_windows.ps1 -Mode newinst   # 새 인스턴스 창 (C)
 # powershell.exe -NoProfile -File tool\key-tool-check_windows.ps1 -Mode ime       # 한글 모드 (D)
 # powershell.exe -NoProfile -File tool\key-tool-check_windows.ps1 -Mode leak      # 메뉴의 Enter 가 셸에 새지 않는가 (#871)
+# powershell.exe -NoProfile -File tool\key-tool-check_windows.ps1 -Mode keys      # 새 키 이름을 `[keys]` 에 적으면 도는가 (#873)
 # powershell.exe -NoProfile -File tool\key-tool-check_windows.ps1 -Mode newinst -Bin <main 판>\tildaz.exe   # 대조군
 #
 # ## 판정
@@ -28,7 +29,7 @@
 # - 한/영 · 한자 키는 scan code 를 직접 준다 (`MapVirtualKeyW` 가 0 을 준다).
 
 param(
-    [ValidateSet('all', 'key', 'menu', 'newinst', 'ime', 'leak')][string]$Mode = 'all',
+    [ValidateSet('all', 'key', 'menu', 'newinst', 'ime', 'leak', 'keys')][string]$Mode = 'all',
     [string]$Bin = '',
     # newinst 모드를 한글 모드에서 돌린다 — #870 수정 전 판 (main) 과 견줄 때 쓴다.
     [switch]$Hangul
@@ -184,7 +185,8 @@ $VK = @{
     T = 0x54; G = 0x47; K = 0x4B; A = 0x41
     Shift = 0x10; Ctrl = 0x11; Alt = 0x12; Enter = 0x0D; Esc = 0x1B; Back = 0x08
     F1 = 0x70; F2 = 0x71; F3 = 0x72; F4 = 0x73; F10 = 0x79; F13 = 0x7C
-    Home = 0x24; End = 0x23; Up = 0x26; Down = 0x28
+    Home = 0x24; End = 0x23; Delete = 0x2E; Up = 0x26; Down = 0x28
+    Semicolon = 0xBA; Apostrophe = 0xDE; Comma = 0xBC; Period = 0xBE; Backslash = 0xDC
     Plus = 0xBB; Slash = 0xBF; RBracket = 0xDD
     Hangul = 0x15; Hanja = 0x19; BrowserRefresh = 0xA8
 }
@@ -323,6 +325,19 @@ function Run-ToolCases([IntPtr]$d) {
     Tap @($VK.F13); $s = Dlg $d
     Record 'A12' 'F13' 'f13' $s.field ($s.field -eq 'f13' -and $s.okOn)
 
+    # #873 — 새 낱말 (`end` · `delete`) 과 기호 다섯. `\` 는 낱말 `backslash` 로 보인다.
+    Tap @($VK.Ctrl, $VK.End); $a = Dlg $d; Tap @($VK.Ctrl, $VK.Delete); $b = Dlg $d
+    Record 'A20' 'Ctrl+End · Ctrl+Delete' 'ctrl+end · ctrl+delete' "$($a.field) · $($b.field)" ($a.field -eq 'ctrl+end' -and $b.field -eq 'ctrl+delete' -and $b.okOn)
+    $got = @(); foreach ($k in @($VK.Semicolon, $VK.Apostrophe, $VK.Comma, $VK.Period, $VK.Backslash)) { Tap @($VK.Ctrl, $k); $got += (Dlg $d).field }
+    Record 'A21' "Ctrl + ; ' , . \" "ctrl+; ctrl+' ctrl+, ctrl+. ctrl+backslash" ($got -join ' ') (($got -join ' ') -eq "ctrl+; ctrl+' ctrl+, ctrl+. ctrl+backslash")
+    Tap @($VK.Semicolon); $s = Dlg $d
+    Record 'A21b' '; (수식키 없이)' '칸 ; · Copy 활성' (Say $s) ($s.field -eq ';' -and $s.okOn)
+    # 수식키와 함께 누른 Enter · Backspace · Esc 는 창 조작이 아니라 이름으로 잡힌다 (2026-12-06).
+    # `Ctrl+Esc` 는 Windows 가 시작 메뉴로 가져가서 `Shift+Esc` 로 본다.
+    Tap @($VK.Alt, $VK.Enter); $a = Dlg $d; Tap @($VK.Shift, $VK.Back); $b = Dlg $d; Tap @($VK.Shift, $VK.Esc); $c = if (Alive $d) { Dlg $d } else { @{ field = '(창 닫힘)' } }
+    Record 'A22' 'Alt+Enter · Shift+Backspace · Shift+Esc' 'alt+return · shift+backspace · shift+escape · 창이 남음' "$($a.field) · $($b.field) · $($c.field) · 창 $(if (Alive $d) { '남음' } else { '닫힘' })" ($a.field -eq 'alt+return' -and $b.field -eq 'shift+backspace' -and $c.field -eq 'shift+escape' -and (Alive $d))
+    if (-not (Alive $d)) { return }
+
     # 쓸 수 없는 키 — 칸에 그 키의 이름, 빨간 안내, Copy 비활성. Enter 를 눌러도 그대로다.
     # 이름 표의 키 (한/영 · 한자 · 볼륨 · 미디어 — `config.windowsUnnamedKeyLabel`) 는 이름으로 보인다. 표에 없는
     # 키는 Windows 가 주는 이름, 합성 키처럼 그것도 없으면 키 코드다 (브라우저 새로 고침 `key code 168` —
@@ -394,6 +409,32 @@ function Run-Key {
     }
     Get-CimInstance Win32_Process -Filter "Name = 'cmd.exe'" | Where-Object { $_.CommandLine -match [regex]::Escape($Bin) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     if (-not $con.HasExited) { Stop-Process -Id $con.Id -Force -ErrorAction SilentlyContinue }
+}
+
+# ---------- 모드: keys (#873 — 새 이름을 `[keys]` 에 적으면 실제로 도는가) ----------
+
+function Run-Keys {
+    Start-Worker
+    Stop-Ours
+    $cfg = Join-Path $script:AppDir 'config_0.toml'
+    $t = [IO.File]::ReadAllText($cfg)
+    $t = ([regex]'(?m)^new_tab\s*=.*$').Replace($t, 'new_tab = ["ctrl+;"]', 1)
+    $t = ([regex]'(?m)^close_tab\s*=.*$').Replace($t, 'close_tab = ["ctrl+home"]', 1)
+    [IO.File]::WriteAllText($cfg, $t, (New-Object Text.UTF8Encoding $false))
+    Start-Worker
+    $notice = @(Logs | Where-Object { $_ -match 'notice shown|replaced|invalid' })
+    Record 'K0' '새 이름을 적은 config 를 읽는다' '시작 안내 없음' "안내 줄 $($notice.Count)$(if ($notice.Count) { ' — ' + (Short $notice[0]) })" ($notice.Count -eq 0)
+    $s0 = [KT]::Size($script:h); $b0 = [KT]::CaptureWindow($script:h)
+    $script:target = $script:h
+    Tap @($VK.Ctrl, $VK.Semicolon); Start-Sleep -Milliseconds 1800
+    $s1 = [KT]::Size($script:h); $b1 = [KT]::CaptureWindow($script:h); [void](Shot $script:h 'after-new-tab' $false)
+    $d01 = if ($s0 -eq $s1) { [KT]::Diff($b0, $b1) } else { -1 }
+    Record 'K1' 'Ctrl+; — 새 탭 (탭바가 생긴다)' '창 크기나 화면이 바뀐다' "창 $s0 → $s1 · 화면 차이 $d01 px" ($s0 -ne $s1 -or $d01 -gt 2000)
+    Tap @($VK.Ctrl, $VK.Home); Start-Sleep -Milliseconds 1800
+    $s2 = [KT]::Size($script:h); $b2 = [KT]::CaptureWindow($script:h); [void](Shot $script:h 'after-close-tab' $false)
+    $d02 = if ($s0 -eq $s2) { [KT]::Diff($b0, $b2) } else { -1 }
+    Record 'K2' 'Ctrl+Home — 탭 닫기 (탭바가 사라진다)' '처음 화면으로 돌아온다 · 앱이 살아 있다' "창 $s1 → $s2 · 처음 화면과의 차이 $d02 px · 앱 $(Alive $script:h)" ((Alive $script:h) -and $s2 -eq $s0 -and $d02 -ge 0 -and $d02 -lt 2000)
+    $b0.Dispose(); $b1.Dispose(); $b2.Dispose()
 }
 
 # ---------- 모드: menu ----------
@@ -578,7 +619,7 @@ $clipBefore = Clip
 $runBefore = (Get-ItemProperty $RunKey -ErrorAction SilentlyContinue).'tildaz-dev'
 $appDataBefore = $env:APPDATA
 
-$modes = if ($Mode -eq 'all') { @('key', 'menu', 'newinst', 'ime', 'leak') } else { @($Mode) }
+$modes = if ($Mode -eq 'all') { @('key', 'menu', 'newinst', 'ime', 'leak', 'keys') } else { @($Mode) }
 try {
     foreach ($m in $modes) {
         $script:mode = $m
@@ -597,6 +638,7 @@ try {
                 'newinst' { Run-NewInst }
                 'ime'     { Run-Ime }
                 'leak'    { Run-Leak }
+                'keys'    { Run-Keys }
             }
         } catch {
             Record 'ERR' '회차 중단' '끝까지' ($_.Exception.Message) $false
