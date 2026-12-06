@@ -333,13 +333,15 @@ fn promptMonitorInvoke(_: *DismissMonitorBlock, event: objc.id) callconv(.c) obj
         // 수식키는 keyDown 으로 오지 않는다 — `flagsChanged` 가 따로 알린다 (위).
         .ignore, .modifier => {},
         .unsupported => {
-            // 무슨 키였는지는 보여 준다 — 칸이 비면 눌린 것인지조차 알 수 없다. macOS 는 키
-            // 이름을 주는 API 가 없어 키 코드를 적는다. `prompt_capture_len` 은 0 으로 둔다 —
-            // 칸의 글자는 config 이름이 아니라서 고를 수 없다.
+            // 무슨 키였는지는 보여 준다 — 칸이 비면 눌린 것인지조차 알 수 없다. 음량 키는
+            // Linux · Windows 와 같은 이름으로 보인다 (`config.macUnnamedKeyLabel`). macOS 는 키
+            // 이름을 주는 API 가 없어 나머지는 키 코드를 적는다. `prompt_capture_len` 은 0 으로
+            // 둔다 — 칸의 글자는 config 이름이 아니라서 고를 수 없다.
             prompt_capture_len = 0;
             prompt_field_kind = .unusable;
             var name_buf: [32]u8 = undefined;
-            const key_name = std.mem.print(&name_buf, messages.key_tool_unnamed_key_format, .{keycode}) catch "";
+            const key_name = config.macUnnamedKeyLabel(keycode) orelse
+                (std.mem.print(&name_buf, messages.key_tool_unnamed_key_format, .{keycode}) catch "");
             // 누르고 있는 수식키를 앞에 붙인다 (`ctrl+key code 10`) — `config.unusableKeyText`.
             var shown_buf: [96]u8 = undefined;
             setPromptFieldText(config.unusableKeyText(&shown_buf, modifiers, key_name));

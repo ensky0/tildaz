@@ -813,7 +813,7 @@ pub const CapturedKey = union(enum) {
 /// "쓸 수 없는 키" 를 보여 줄 때 쓴다.
 ///
 /// 이름 글자는 여기 한 곳에만 있다 (`unnamedKeyLabel`). OS 마다 갖는 것은 "자기 키 코드 → 이
-/// 뜻" 뿐이다 (`windowsUnnamedKey` · `linuxUnnamedKey`). 처음에는 Windows 만 이름 표를 갖고
+/// 뜻" 뿐이다 (`windowsUnnamedKey` · `linuxUnnamedKey` · `macUnnamedKey`). 처음에는 Windows 만 이름 표를 갖고
 /// Linux 는 xkb 이름을 그대로 보였는데 (`XF86AudioMute`), 같은 키가 OS 마다 다른 글자로 보였다
 /// (2026-12-05 사용자 지시: *"리눅스도 윈도우랑 같은 이름으로 맞추자"*).
 ///
@@ -918,6 +918,43 @@ pub fn linuxUnnamedKey(keysym: u32) ?UnnamedKey {
 
 pub fn linuxUnnamedKeyLabel(keysym: u32) ?[]const u8 {
     return if (linuxUnnamedKey(keysym)) |key| unnamedKeyLabel(key) else null;
+}
+
+/// macOS 키 코드 → 뜻. 값은 SDK 의 `HIToolbox/Events.h` 것이다 (`kVK_VolumeUp` `0x48` ·
+/// `kVK_VolumeDown` `0x49` · `kVK_Mute` `0x4A` — 2026-12-06 확인). 표에 없으면 null — 부르는 쪽이
+/// 키 코드 (`key code N`) 로 물러선다.
+///
+/// 셋뿐이다. macOS 에서 위치 이름이 없는 키 코드 가운데 실제 키는 음량 셋과 일본어 숫자 패드의
+/// `,` 다 (#869 의 2026-12-06 질문과 답). 한/영 자리는 `[Lang1]` · `[Lang2]` 로 잡히고, 재생 ·
+/// 밝기 키는 키 이벤트로 오지 않는다.
+pub fn macUnnamedKey(keycode: u16) ?UnnamedKey {
+    return switch (keycode) {
+        0x48 => .volume_up, // kVK_VolumeUp
+        0x49 => .volume_down, // kVK_VolumeDown
+        0x4A => .volume_mute, // kVK_Mute
+        else => null,
+    };
+}
+
+pub fn macUnnamedKeyLabel(keycode: u16) ?[]const u8 {
+    return if (macUnnamedKey(keycode)) |key| unnamedKeyLabel(key) else null;
+}
+
+test "#869 macOS 의 음량 키는 Linux · Windows 와 같은 이름으로 보인다" {
+    // (macOS 키 코드, Windows 가상 키, Linux keysym)
+    const rows = [_][3]u32{
+        .{ 0x48, 0xAF, 0x1008ff13 }, // 소리 크게
+        .{ 0x49, 0xAE, 0x1008ff11 }, // 소리 작게
+        .{ 0x4A, 0xAD, 0x1008ff12 }, // 음소거
+    };
+    for (rows) |row| {
+        const mac = macUnnamedKeyLabel(@intCast(row[0])).?;
+        try std.testing.expectEqualStrings(windowsUnnamedKeyLabel(row[1], false).?, mac);
+        try std.testing.expectEqualStrings(linuxUnnamedKeyLabel(row[2]).?, mac);
+    }
+    // 표에 없는 키 (일본어 숫자 패드의 `,` · 글자 키) 는 null — 키 코드로 보인다.
+    try std.testing.expect(macUnnamedKeyLabel(0x5F) == null);
+    try std.testing.expect(macUnnamedKeyLabel(0x00) == null);
 }
 
 test "windowsUnnamedKeyLabel — 표의 키는 이름, 나머지는 null (#869)" {

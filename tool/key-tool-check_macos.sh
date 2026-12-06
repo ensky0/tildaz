@@ -280,12 +280,19 @@ cmd_key() {
     # 도구는 같은 판의 hotkey 만 멈춘다. dev 판의 hotkey 는 `menu` 모드의 A18 이 본다.
 
     # 쓸 수 없는 키. 실제 음량 키는 키 이벤트가 아니라 시스템 이벤트로 와서 합성할 수 없다 — 그 키의
-    # keyCode (`kVK_Mute` 74) 를 keyDown 으로 보내 "이름 없는 키" 길을 본다.
-    mark; snd code:74; sleep 0.3
-    want "A13 이름 없는 키 (keyCode 74) → key code 74 · 빨간 안내 · Copy 막힘" "key code 74" unusable false problem "$UNUSABLE"
+    # keyCode (`kVK_Mute` 74 등) 를 keyDown 으로 보낸다. keyDown 만으로는 소리가 바뀌지 않는다.
+    local kc nm
+    for kc in 74:VolumeMute 73:VolumeDown 72:VolumeUp; do
+        nm=${kc#*:}; kc=${kc%:*}
+        mark; snd "code:$kc"; sleep 0.3
+        want "A13 음량 키 (keyCode $kc) → $nm · 빨간 안내 · Copy 막힘" "$nm" unusable false problem "$UNUSABLE"
+    done
     # 누르고 있는 수식키는 칸에 남는다 (Windows 판의 A13d).
     mark; mods ctrl; snd ctrl+code:74; mods none; sleep 0.3
-    want "A13d Ctrl + 이름 없는 키 → ctrl+key code 74 · Copy 막힘" "ctrl+key code 74" unusable false problem "$UNUSABLE"
+    want "A13d Ctrl + 음소거 → ctrl+VolumeMute · Copy 막힘" "ctrl+VolumeMute" unusable false problem "$UNUSABLE"
+    # 표에 없는 키는 키 코드로 보인다 (일본어 숫자 패드의 `,` — keyCode 95).
+    mark; snd code:95; sleep 0.3
+    want "A13 이름표에 없는 키 (keyCode 95) → key code 95" "key code 95" unusable false problem "$UNUSABLE"
     local n; n=$(lines "$OUT/stdout.txt")
     mark; snd return; sleep 0.3
     check "A16 쓸 수 없는 키에서 Return 은 아무 일도 없다" "$(states) $(lines "$OUT/stdout.txt")" "0 $n"

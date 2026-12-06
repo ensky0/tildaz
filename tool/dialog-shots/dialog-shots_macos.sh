@@ -175,7 +175,7 @@ cmd_key() {
     mods ctrl; sleep 0.3; shot 04_key-tool-modifier; mods none; sleep 0.2
     snd ctrl+shift+t; shot 05_key-tool-name
     snd return; shot 06_key-tool-copied
-    snd code:74; shot 07_key-tool-unusable       # 음량 키 — 이름 없는 키
+    snd code:74; shot 07_key-tool-unusable       # 음량 키 — 쓸 수 없는 키 (VolumeMute)
     snd escape; kill_tz
 }
 cmd_worker() {
