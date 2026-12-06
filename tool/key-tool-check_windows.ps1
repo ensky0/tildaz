@@ -335,7 +335,7 @@ function Run-ToolCases([IntPtr]$d) {
     # 수식키와 함께 누른 Enter · Backspace · Esc 는 창 조작이 아니라 이름으로 잡힌다 (2026-12-06).
     # `Ctrl+Esc` 는 Windows 가 시작 메뉴로 가져가서 `Shift+Esc` 로 본다.
     Tap @($VK.Alt, $VK.Enter); $a = Dlg $d; Tap @($VK.Shift, $VK.Back); $b = Dlg $d; Tap @($VK.Shift, $VK.Esc); $c = if (Alive $d) { Dlg $d } else { @{ field = '(창 닫힘)' } }
-    Record 'A22' 'Alt+Enter · Shift+Backspace · Shift+Esc' 'alt+return · shift+backspace · shift+escape · 창이 남음' "$($a.field) · $($b.field) · $($c.field) · 창 $(if (Alive $d) { '남음' } else { '닫힘' })" ($a.field -eq 'alt+return' -and $b.field -eq 'shift+backspace' -and $c.field -eq 'shift+escape' -and (Alive $d))
+    Record 'A22' 'Alt+Enter · Shift+Backspace · Shift+Esc' 'alt+enter · shift+backspace · shift+escape · 창이 남음' "$($a.field) · $($b.field) · $($c.field) · 창 $(if (Alive $d) { '남음' } else { '닫힘' })" ($a.field -eq 'alt+enter' -and $b.field -eq 'shift+backspace' -and $c.field -eq 'shift+escape' -and (Alive $d))
     if (-not (Alive $d)) { return }
 
     # 쓸 수 없는 키 — 칸에 그 키의 이름, 빨간 안내, Copy 비활성. Enter 를 눌러도 그대로다.

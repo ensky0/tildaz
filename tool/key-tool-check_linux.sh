@@ -255,8 +255,8 @@ cmd_key() {
     mark; snd "key ctrl+backslash"; sleep 0.4;    want "A10 Ctrl+\\ → 낱말 backslash (TOML 문자열이 깨지지 않게)" "ctrl+backslash" name true -
     mark; snd "key F13"; sleep 0.4;               want "A12 F13 → 낱말 (#873)" "f13" name true -
     # 수식키와 함께 누른 Enter · Backspace · Esc 는 이름으로 잡힌다. 수식키 없이 누를 때만 창을 조작한다.
-    mark; snd "key alt+Return"; sleep 0.4;        want "Alt+Enter → alt+return (Copy 가 아니다)" "alt+return" name true -
-    mark; snd "key shift+Return"; sleep 0.4;      want "Shift+Enter → shift+return" "shift+return" name true -
+    mark; snd "key alt+Return"; sleep 0.4;        want "Alt+Enter → alt+enter (Copy 가 아니다)" "alt+enter" name true -
+    mark; snd "key shift+Return"; sleep 0.4;      want "Shift+Enter → shift+enter" "shift+enter" name true -
     mark; snd "key ctrl+shift+backspace"; sleep 0.4; want "Ctrl+Shift+Backspace → 이름 (지우기가 아니다)" "ctrl+shift+backspace" name true -
     mark; snd "key ctrl+esc"; sleep 0.4;          want "Ctrl+Esc → 이름 (닫기가 아니다)" "ctrl+escape" name true -
     kill -0 $pid 2>/dev/null && ok "Ctrl+Esc 뒤에도 창이 열려 있다" || no "Ctrl+Esc 뒤에도 창이 열려 있다"

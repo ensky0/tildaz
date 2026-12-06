@@ -417,7 +417,7 @@ the equivalent work.
 #### Accepted keys
 
 **By label**: `f1`–`f24`, `a`–`z`, `0`–`9`, `space`, `tab`, `escape`,
-`return`, `pageup`, `pagedown`, `home`, `end`, `left` / `right` / `up` / `down`
+`enter`, `pageup`, `pagedown`, `home`, `end`, `left` / `right` / `up` / `down`
 (the arrow keys), `backspace`, `insert`, `delete`, and the symbols
 `` ` `` `[` `]` `/` `=` `-` `;` `'` `,` `.`. Write `+` as `plus` — `+` already
 separates the keys — and `\` as `backslash`, because a bare `\` breaks a TOML string.
@@ -428,8 +428,8 @@ that one entry goes; the other keys you gave the action still work, and an actio
 left with nothing falls back to its default binding. `Backspace`, `Insert` and the
 symbols other than `` ` `` `[` `]` work in `[keys]` only, not in `hotkey`.
 
-Some keys have more than one accepted spelling (`esc` for `escape`, `enter` for
-`return`, `pgup` for `pageup`). They keep working, but the names above are the ones
+Some keys have more than one accepted spelling (`esc` for `escape`, `return` for
+`enter`, `pgup` for `pageup`). They keep working, but the names above are the ones
 TildaZ writes and shows.
 
 **Symbol keys on Windows.** On Linux and macOS a symbol label matches the key
@@ -530,7 +530,7 @@ invalid value falls back to the default hotkey and is named in the dialog):
 - **`Shift` alone is not a valid trigger modifier** — combine it with
   `Ctrl` / `Alt` / `Cmd` (e.g. `Shift+Cmd+T` is fine, `Shift+T` is not).
 - **Accepted keys**, in full: `f1`–`f24`, `a`–`z`, `0`–`9`, `space`, `tab`,
-  `escape`, `return`, `pageup`, `pagedown`, `home`, `end`, `delete`,
+  `escape`, `enter`, `pageup`, `pagedown`, `home`, `end`, `delete`,
   `left` / `right` / `up` / `down`, `` ` ``, `[`, and `]`. Letter case does not matter. This is the label set
   `[keys]` accepts, minus `backspace`, `insert` and the symbols `/` `=` `-` `plus` `;` `'` `,` `.` `backslash` — otherwise the two differ in what they allow *without*
   a modifier, not in which keys they know.

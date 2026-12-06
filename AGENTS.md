@@ -1070,6 +1070,7 @@ perf 덤프에 한 줄이 붙어요.
 | [`tool/deadkey-check/deadkey-check_macos.sh`](tool/deadkey-check/deadkey-check_macos.sh) | 입력 소스 ABC 에서 Option+e · e → `é` (c3 a9) 가 들어오는지 |
 | [`tool/selection-check/selection-check_macos.sh`](tool/selection-check/selection-check_macos.sh) | 마우스 선택 · 오른쪽 클릭 · 더블 클릭이 클립보드와 앱에 남기는 것 (`[input] copy_on_select` 의 두 값 · [#656](https://github.com/ensky0/tildaz/issues/656)). 좌표는 앱 로그의 `renderer init: … scale= cell= pad=` 에서 읽는다. **클립보드를 잠깐 바꾸므로 순수 글자 말고 다른 형식 (HTML · RTF · 이미지 · 파일) 이 함께 있으면 멈춘다** — `pbpaste` 는 글자 형식만 읽어 나머지를 되돌릴 수 없다 (2026-10-10 에 빈 글자로 한 번, HTML 서식을 한 번 잃었다) |
 | [`tool/key-bytes-check_macos.sh`](tool/key-bytes-check_macos.sh) | `Ctrl` + 기호 · 숫자 · Space 의 PTY 바이트를 세 OS 공용 표 [`tool/key-bytes-cases.tsv`](tool/key-bytes-cases.tsv) 와 견줌 (legacy · mok2). 키는 `tool/input_macos.m` 로 keyCode + flags 를 보낸다 |
+| [`tool/key-tool-check_macos.sh`](tool/key-tool-check_macos.sh) | Key Identifier Tool ([#869](https://github.com/ensky0/tildaz/issues/869)) 과 다이얼로그의 입력기 ([#870](https://github.com/ensky0/tildaz/issues/870)) 를 모드별로 판정 — `key` (`tildaz --key` · stdout · 클립보드) · `menu` (`⋯` 메뉴 → 도구 · 도구가 뜬 동안 전역 hotkey) · `newinst` (새 인스턴스 창) · `ime` (2벌식). Linux · Windows 판의 짝이에요. 판정은 앱의 자세한 로그 한 줄이에요 (`[dialog] prompt state …` — `log.logPromptState`). 격리 config 폴더에서 돌고 dev TildaZ 가 떠 있으면 시작하지 않아요 |
 
 - **`key-bytes-check_macos.sh` 는 켜진 시스템 단축키를 보내지 않고 SKIP 해요.** `⌃Space` 를 보내면 사용자의 입력 소스가
   바뀌어요. `com.apple.symbolichotkeys` 를 읽는데, **항목이 없으면 macOS 기본값이 적용돼요** — 60 번 (`⌃Space`) 은
@@ -1112,6 +1113,21 @@ perf 덤프에 한 줄이 붙어요.
 - **VS Code 같은 창이 화면을 다 덮고 있으면 새 tildaz 창이 그 뒤에 떠요.** 그러면 `mac-input focus` 의 가운데 클릭이 그 창으로
   가요. 덮는 창을 줄이고 재요. 키가 닿았는지는 창 순서가 아니라 **앱 로그**로 확인해요 — ScreenCaptureKit 창 목록의 순서는 키가
   닿은 회차에도 tildaz 를 뒤로 냈어요 (같은 회차).
+- **`key-tool-check_macos.sh` 를 만들며 알게 된 것** (2026-12-06 · MacBook Pro M5 Pro · macOS 27.2 · [#869](https://github.com/ensky0/tildaz/issues/869)).
+  - **합성 키는 그때 맨 앞에 있는 앱으로 가요.** `mac-input send … --pid <pid>` 는 키마다 맨 앞 앱이 그 pid 인지 보고, 아니면
+    보내지 않고 끝나요 (종료 코드 6). `click … --pid` · `button` 은 그 자리의 맨 위 창이 그 pid 것인지 봐요.
+  - **수식키만 누른 상태는 `mac-input mods ctrl+shift` 로 만들고 `mods none` 으로 떼요** (`flagsChanged` 이벤트). 포커스는
+    `mac-input front` 로 따로 확인해요. 보내자마자 도구가 끝나면 이벤트가 가끔 안 닿아서 (10 번 중 3 번) 도구가 50 ms 기다려요.
+  - **F 키 칸을 넣지 않아요.** 평소 쓰는 릴리즈 판의 전역 hotkey (`F1` …) 가 그 키를 먼저 가져가 창을 띄워요. 도구는 같은 판의
+    hotkey 만 멈춰요. 첫 회차에서 `F1` 칸이 릴리즈 창을 띄웠어요.
+  - **`screencapture` 를 처음 부르면 macOS 가 화면 접근 확인 창을 띄워요.** 그 창이 포커스를 가져가 뒤의 키가 엉뚱한 데로 갔어요.
+    캡처는 사용자가 허용한 뒤에 써요.
+  - **클립보드는 `mac-input clip-save` · `clip-restore` 로 형식 전부를 저장했다 되돌려요.** `pbpaste` · `pbcopy` 는 글자만 다뤄서,
+    만드는 중에 사용자의 HTML 서식을 한 번 잃었어요. 수식키 없는 숫자 패드 Enter 도 Copy 예요.
+  - **입력 소스를 도구가 직접 바꾼 직후의 첫 한글 조합은 가끔 풀려 들어가요** (`ㅎㅏㄴ`). `ime` 모드는 첫 줄을 버리는 줄로 써요.
+  - **`/bin/zsh` 를 다른 경로로 복사한 것은 뜨자마자 죽어요.** shell 경로를 바꿔야 하면 `exec /bin/zsh` 를 부르는 스크립트를 둬요.
+  - **다이얼로그를 그림으로 남길 때는 화면 영역으로 찍어요** (`screencapture -R`). 창만 찍으면 (`-l`) 유리 재질이 회색으로 나와요.
+    뒤 내용이 비치지 않게 밝은 회색 창을 `NSFloatingWindowLevel` 로 깔아요 — 다이얼로그는 그 위에 떠요 ([#872](https://github.com/ensky0/tildaz/issues/872)).
 
 # macOS — 키보드 layout 조회 실측 방법
 

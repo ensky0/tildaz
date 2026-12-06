@@ -380,7 +380,7 @@ fn parseHotkeyString(s: []const u8, scope: HotkeyScope) HotkeyParse {
 
 /// 키 이름 토큰 → 정규화된 key. 두 표기 모두 받음 (사용자 친화):
 ///   - 이름: `f1`, `grave` / `backquote`, `space`, `tab`, `escape` / `esc`,
-///     `return` / `enter`, `bracketleft` · `bracketright` · `slash` · `equal` · `minus` ·
+///     `enter` / `return`, `bracketleft` · `bracketright` · `slash` · `equal` · `minus` ·
 ///     `plus` · `backspace` · `insert`
 ///   - literal: `` ` `` `[` `]` `/` `=` `-`, ASCII letter (a-z / A-Z), digit (0-9)
 ///
@@ -440,7 +440,7 @@ fn hotkeyKeyFromName(name: []const u8) ?HotkeyKeyToken {
         .{ .name = "space", .key = .space },              .{ .name = "grave", .key = .grave },
         .{ .name = "backquote", .key = .grave },          .{ .name = "tab", .key = .tab },
         .{ .name = "escape", .key = .escape },            .{ .name = "esc", .key = .escape },
-        .{ .name = "return", .key = .@"return" },         .{ .name = "enter", .key = .@"return" },
+        .{ .name = "enter", .key = .@"return" },          .{ .name = "return", .key = .@"return" },
         // #493 — `[keys]` 의 기본 bindings 가 쓴다 (`prev_tab` · `next_tab` 의
         // `ctrl+pageup` / `ctrl+pagedown`). 어느 layout 에나 있는 단일 물리 키라
         // layout 종속 문제가 없다 (#482).
@@ -510,7 +510,7 @@ test "#693 — 전역 hotkey 가 받는 키는 Linux 등록 이름 · 확장 JS 
     // 파서가 받는데 표 하나에 없으면 그 데스크톱에서 조용히 `F1` 이 되거나 (GNOME · Cinnamon ·
     // sway) 오류로 끝나거나 (Hyprland · COSMIC) 캡처한 값이 다시 읽히지 않는다 — 방향키가 그랬다.
     const keys = [_][]const u8{
-        "f1",     "f12",      "a",    "z",     "0",  "9",    "space", "tab", "escape", "return",
+        "f1",     "f12",      "a",    "z",     "0",  "9",    "space", "tab", "escape", "enter",
         "pageup", "pagedown", "left", "right", "up", "down", "grave", "[",   "]",
     };
     const gnome_js = @embedFile("gnome_extension_js");
@@ -649,7 +649,7 @@ fn configKeyName(key: HotkeyNamedKey) []const u8 {
         .grave => "`",
         .tab => "tab",
         .escape => "escape",
-        .@"return" => "return",
+        .@"return" => "enter",
         .page_up => "pageup",
         .page_down => "pagedown",
         .arrow_left => "left",
@@ -1300,7 +1300,7 @@ test "#760 — 캡처는 세 OS 가 같은 글자로 적는다" {
         .{ .key = .{ .named = .grave }, .mods = CAPTURE_MOD_PRIMARY, .pc = "super+`", .mac = "cmd+`" },
         .{ .key = .{ .named = .space }, .mods = ctrl, .pc = "ctrl+space", .mac = "ctrl+space" },
         .{ .key = .{ .named = .tab }, .mods = ctrl, .pc = "ctrl+tab", .mac = "ctrl+tab" },
-        .{ .key = .{ .named = .@"return" }, .mods = ctrl, .pc = "ctrl+return", .mac = "ctrl+return" },
+        .{ .key = .{ .named = .@"return" }, .mods = ctrl, .pc = "ctrl+enter", .mac = "ctrl+enter" },
         .{ .key = .{ .named = .escape }, .mods = ctrl, .pc = "ctrl+escape", .mac = "ctrl+escape" },
     };
     for (cases) |c| {
@@ -1331,7 +1331,8 @@ test "#760 — 예전 별칭도 같은 키로 읽힌다" {
         .{ "ctrl+]", "Ctrl+BracketRight" },
         .{ "ctrl+`", "Ctrl+grave" },
         .{ "ctrl+`", "ctrl+backquote" },
-        .{ "ctrl+return", "Ctrl+Enter" },
+        .{ "ctrl+enter", "Ctrl+Enter" },
+        .{ "ctrl+enter", "Ctrl+Return" },
         .{ "ctrl+escape", "Ctrl+Esc" },
         .{ "ctrl+t", "Ctrl+T" },
         .{ "f1", "F1" },
@@ -1419,8 +1420,8 @@ test "#493 lookup is exact — no shift-insensitive fallback" {
             count.* += 1;
         }
     }.f;
-    try add(&buf, &n, "alt+return", .fullscreen);
-    try add(&buf, &n, "shift+alt+return", .fullscreen_workarea);
+    try add(&buf, &n, "alt+enter", .fullscreen);
+    try add(&buf, &n, "shift+alt+enter", .fullscreen_workarea);
     try add(&buf, &n, "alt+1", .switch_tab1);
     const bindings = buf[0..n];
 
@@ -1433,14 +1434,14 @@ test "#493 lookup is exact — no shift-insensitive fallback" {
         }
     }.f;
 
-    try std.testing.expectEqual(KeyAction.fullscreen, lookupAction(bindings, try hk("alt+return"), null).?);
-    try std.testing.expectEqual(KeyAction.fullscreen_workarea, lookupAction(bindings, try hk("shift+alt+return"), null).?);
+    try std.testing.expectEqual(KeyAction.fullscreen, lookupAction(bindings, try hk("alt+enter"), null).?);
+    try std.testing.expectEqual(KeyAction.fullscreen_workarea, lookupAction(bindings, try hk("shift+alt+enter"), null).?);
     try std.testing.expectEqual(KeyAction.switch_tab1, lookupAction(bindings, try hk("alt+1"), null).?);
 
     // Shift 가 더 붙은 조합은 **일치하지 않는다.** 완화 조회를 뺀 결과이고 의도된
     // 동작이다 — `shift+alt+f4` 가 `alt+f4` 를 발동시키는 일이 없다.
-    try std.testing.expect(lookupAction(bindings, try hk("ctrl+alt+return"), null) == null);
-    try std.testing.expect(lookupAction(bindings, try hk("shift+alt+return"), null).? == .fullscreen_workarea);
+    try std.testing.expect(lookupAction(bindings, try hk("ctrl+alt+enter"), null) == null);
+    try std.testing.expect(lookupAction(bindings, try hk("shift+alt+enter"), null).? == .fullscreen_workarea);
 
     // **숫자만 예외다** (#482). AZERTY 에서 숫자열은 Shift 를 눌러야 숫자가 나오므로
     // `Alt+1` 이 항상 `Alt+Shift+1` 로 도착한다. 이 예외가 없으면 세 platform 모두
@@ -1650,7 +1651,7 @@ test "#496 physical_key 의 macOS 열이 keycodeFromKey 와 같다" {
         .{ .named = .f11, .code = .f11 },                     .{ .named = .f12, .code = .f12 },
         .{ .named = .space, .code = .space },                 .{ .named = .tab, .code = .tab },
         .{ .named = .escape, .code = .escape },
-        // 라벨은 `return`, W3C 이름은 `Enter` 다 — 같은 키다.
+        // 라벨 `enter` 와 W3C 이름 `Enter` 는 같은 키다.
                       .{ .named = .@"return", .code = .enter },
         .{ .named = .grave, .code = .backquote },             .{ .named = .page_up, .code = .page_up },
         .{ .named = .page_down, .code = .page_down },         .{ .named = .arrow_left, .code = .arrow_left },
@@ -2666,8 +2667,8 @@ fn macDefaultBindings(action: KeyAction) []const []const u8 {
         .paste => &.{"cmd+v"},
         // #831 — Mac 키보드에는 Insert 키가 없다 (ghostty 도 macOS 에는 두지 않는다).
         .paste_selection => &.{},
-        .fullscreen => &.{"cmd+return"},
-        .fullscreen_workarea => &.{"shift+cmd+return"},
+        .fullscreen => &.{"cmd+enter"},
+        .fullscreen_workarea => &.{"shift+cmd+enter"},
         .quit => &.{"cmd+q"},
         .reset_terminal => &.{"shift+cmd+r"},
         .show_about => &.{"shift+cmd+i"},
@@ -2736,8 +2737,8 @@ fn pcDefaultBindings(action: KeyAction) []const []const u8 {
         // #831 — Linux 는 선택 영역 (xterm · kitty · foot · VTE), Windows 는 클립보드 (Windows
         // Terminal) 를 붙여넣는다. 둘 다 그 OS 터미널들의 Shift+Insert 와 같다.
         .paste_selection => &.{"shift+insert"},
-        .fullscreen => &.{"alt+return"},
-        .fullscreen_workarea => &.{"shift+alt+return"},
+        .fullscreen => &.{"alt+enter"},
+        .fullscreen_workarea => &.{"shift+alt+enter"},
         .quit => &.{"alt+f4"},
         .reset_terminal => &.{"ctrl+shift+r"},
         .show_about => &.{"ctrl+shift+i"},
@@ -3469,7 +3470,7 @@ pub const KeyBinding = struct {
 /// #682 — binding 하나의 메뉴 표기. 규칙:
 /// - 수식키 순서 — macOS 는 Apple HIG 순 (`Control` `Option` `Shift` `Cmd`),
 ///   Linux · Windows 는 `Ctrl` `Shift` `Alt` `Super` (KEYBINDINGS.md 표기와 같다).
-/// - 글자는 대문자, `return` 은 `Enter`, 방향키는 기호 (`←`) — 두 방향을 한 줄에 담아야
+/// - 글자는 대문자, `enter` 는 `Enter`, 방향키는 기호 (`←`) — 두 방향을 한 줄에 담아야
 ///   해서 폭이 빠듯하고, 키캡 모양 그대로라 빨리 읽힌다.
 /// - 키만 적는다. 마우스 경로 (`Drag /`) 는 붙이지 않는다 (2026-09-16 사용자 결정).
 pub fn bindingDisplay(buf: []u8, parsed: ParsedHotkey, macos: bool) []const u8 {

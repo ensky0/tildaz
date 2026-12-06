@@ -1776,7 +1776,7 @@ fn tildazKeyDown(self_view: objc.id, _: objc.SEL, event: objc.id) callconv(.c) v
     // 세 platform 이 한 config 를 공유하는데 한 곳만 말없이 무시하는 것은 #208 이
     // 막으려던 종류의 실패다.
     //
-    // config 가 아래 macOS 고유 경로보다 **앞선다.** 그래서 사용자가 `alt+return` 을
+    // config 가 아래 macOS 고유 경로보다 **앞선다.** 그래서 사용자가 `alt+enter` 를
     // 바인딩하면 Option+Enter 한자 재변환이 가려진다. 의도한 우선순위다 — Linux ·
     // Windows 도 config 가 먼저이고, 무엇이 이겼는지 설명할 수 있어야 한다.
     // 기본 macOS config 는 전부 `cmd` 조합이라 기본 사용자에게는 변화가 없다.

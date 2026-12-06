@@ -88,7 +88,7 @@ pub fn onModifiers(kind: FieldKind, old: u32, new: u32) ModifierChange {
 /// 세 OS 의 캡처 창이 같은 규칙을 쓴다. `modifiers` 는 `config.CAPTURE_MOD_*` 비트다.
 ///
 /// 키 이름 도구는 수식키 없이 누를 때만 조작으로 본다. 수식키와 함께면 이름으로 잡는다 —
-/// `alt+return` (전체화면) · `ctrl+shift+backspace` (글자 크기 되돌리기) 처럼 기본 단축키가 그
+/// `alt+enter` (전체화면) · `ctrl+shift+backspace` (글자 크기 되돌리기) 처럼 기본 단축키가 그
 /// 조합을 쓰는데, 늘 조작으로 보면 도구로 그 이름을 알 수 없다 (2026-12-06 사용자 지적). 새
 /// 인스턴스 창은 예전대로 수식키와 무관하게 조작으로 본다.
 pub fn isControlKey(purpose: Purpose, modifiers: u32) bool {

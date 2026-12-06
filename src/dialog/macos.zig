@@ -178,11 +178,36 @@ var prompt_capture_len: usize = 0;
 var prompt_field_kind: hotkey_status.FieldKind = .empty;
 var prompt_modifiers: u32 = 0;
 var prompt_validator: ?dialog.HotkeyValidator = null;
+/// #869 — 창에 지금 보이는 글자의 사본. 검사 도구가 읽는 로그 줄 (`logPromptState`) 에만 쓴다.
+/// 창을 직접 그려서 밖에서는 칸의 글자를 읽을 수 없다.
+var prompt_shown_field_buf: [64]u8 = undefined;
+var prompt_shown_field_len: usize = 0;
+var prompt_shown_status_buf: [256]u8 = undefined;
+var prompt_shown_status_len: usize = 0;
+var prompt_shown_tone: hotkey_status.Tone = .notice;
+var prompt_shown_accept: bool = false;
+
+/// 캡처 창에 지금 보이는 것을 자세한 로그에 남긴다 (`log.logPromptState` — 검사 도구가 읽는다).
+fn logPromptState() void {
+    log.logPromptState(
+        prompt_shown_field_buf[0..prompt_shown_field_len],
+        @tagName(prompt_field_kind),
+        prompt_shown_status_buf[0..prompt_shown_status_len],
+        @tagName(prompt_shown_tone),
+        prompt_shown_accept,
+    );
+}
+
+/// 상태 줄을 비우고 primary 버튼을 막는다 — 고를 것이 없는 상태다.
+fn clearPromptStatus() void {
+    setPromptCreateEnabled(false);
+    setPromptStatusText("");
+    logPromptState();
+}
 
 fn updatePromptValidation() bool {
     if (prompt_capture_len == 0) {
-        setPromptCreateEnabled(false);
-        setPromptStatusText("");
+        clearPromptStatus();
         return false;
     }
     const result = if (prompt_validator) |validator|
@@ -200,11 +225,13 @@ fn setPromptStatus(result: dialog.HotkeyValidation) bool {
     const status = dialog.hotkeyValidationMessage(&status_buf, result);
     setPromptStatusTone(hotkey_status.tone(result));
     setPromptStatusText(status);
+    logPromptState();
     return available;
 }
 
 /// #869 — 상태 문구의 색. 문제는 빨강, 안내는 본문 색 (`labelColor`) 이다.
 fn setPromptStatusTone(status_tone: hotkey_status.Tone) void {
+    prompt_shown_tone = status_tone;
     if (prompt_status == null) return;
     const NSColor = objc.getClass("NSColor");
     const getColor = objc.objcSend(fn (objc.Class, objc.SEL) callconv(.c) objc.id);
@@ -255,8 +282,7 @@ fn promptMonitorInvoke(_: *DismissMonitorBlock, event: objc.id) callconv(.c) obj
                     prompt_capture_len = 0;
                     setPromptFieldText("");
                     prompt_field_kind = .empty;
-                    setPromptCreateEnabled(false);
-                    setPromptStatusText("");
+                    clearPromptStatus();
                 },
             }
         }
@@ -348,12 +374,16 @@ fn addPromptMonitor() objc.id {
 }
 
 fn setPromptFieldText(text: []const u8) void {
+    prompt_shown_field_len = @min(text.len, prompt_shown_field_buf.len);
+    @memcpy(prompt_shown_field_buf[0..prompt_shown_field_len], text[0..prompt_shown_field_len]);
     if (prompt_field == null) return;
     const set = objc.objcSend(fn (objc.id, objc.SEL, objc.id) callconv(.c) void);
     set(prompt_field, objc.sel("setStringValue:"), nsStringFromSlice(text));
 }
 
 fn setPromptStatusText(text: []const u8) void {
+    prompt_shown_status_len = @min(text.len, prompt_shown_status_buf.len);
+    @memcpy(prompt_shown_status_buf[0..prompt_shown_status_len], text[0..prompt_shown_status_len]);
     if (prompt_status == null) return;
     const set = objc.objcSend(fn (objc.id, objc.SEL, objc.id) callconv(.c) void);
     set(prompt_status, objc.sel("setStringValue:"), nsStringFromSlice(text));
@@ -1637,7 +1667,14 @@ pub fn promptHotkey(rt: Runtime, allocator: std.mem.Allocator, title: []const u8
     prompt_modifiers = 0;
     prompt_validator = validator;
     defer prompt_validator = null;
+    prompt_shown_field_len = 0;
+    prompt_shown_status_len = 0;
+    prompt_shown_tone = .notice;
     setPromptCreateEnabled(false);
+
+    // #869 — 검사 도구가 창이 뜨고 닫힌 때를 안다. Linux 캡처 창이 남기는 줄과 같은 글자다.
+    log.appendLineVerbose("dialog", "open prompt title={s}", .{title});
+    defer log.appendLineVerbose("dialog", "dismiss kind=prompt", .{});
 
     const monitor = addPromptMonitor();
     defer removeDismissMonitor(monitor);
@@ -1654,6 +1691,7 @@ pub fn promptHotkey(rt: Runtime, allocator: std.mem.Allocator, title: []const u8
 }
 
 fn setPromptCreateEnabled(enabled: bool) void {
+    prompt_shown_accept = enabled;
     if (prompt_create_button == null) return;
     const setEnabled = objc.objcSend(fn (objc.id, objc.SEL, bool) callconv(.c) void);
     setDialogPrimaryAccent(prompt_create_button, enabled);
