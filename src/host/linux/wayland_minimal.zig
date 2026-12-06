@@ -6615,11 +6615,12 @@ const Client = struct {
         return true;
     }
 
-    /// #583 B14 — 지금 키를 받는 셸의 식별자 (`pending_close_buf` 의 원소와 같은 표현). 세션이
-    /// 없거나 활성 탭이 없으면 0 이라 어떤 close 와도 같지 않다.
-    fn activeShellPtr(self: *Client) usize {
+    /// #583 B14 — 지금 키를 받는 셸의 식별자 (`pending_close_buf` 의 원소와 같은 표현 —
+    /// `Tab.exit_token`, #877). 세션이 없거나 활성 탭이 없으면 0 이라 어떤 close 와도 같지 않다
+    /// (토큰은 1 부터다).
+    fn activeShellToken(self: *Client) usize {
         if (self.session) |*session| {
-            if (session.activeTab()) |tab| return @intFromPtr(tab);
+            if (session.activeTab()) |tab| return tab.exit_token;
         }
         return 0;
     }
@@ -6640,7 +6641,7 @@ const Client = struct {
         for (closes) |ptr| {
             // #583 B14 — 이 close 가 **활성 셸**을 치우는지 먼저 본다. 닫은 뒤에는 형제 pane 이
             // 활성이라 구별할 수 없고, 그 상태로 조합을 확정하면 그 형제 셸로 샌다.
-            const closing_active = ptr == self.activeShellPtr();
+            const closing_active = ptr == self.activeShellToken();
             switch (tab_actions.closeByPtr(&host, ptr) orelse continue) {
                 .ended => {
                     log.appendLine("tab", "last tab exited — shutting down", .{});

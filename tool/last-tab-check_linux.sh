@@ -1,0 +1,260 @@
+#!/bin/bash
+# #877 — 마지막 탭이 닫힐 때의 동작 (`on_last_tab_close`) 을 headless sway 안에서 합성 키로 재는 도구.
+# macOS 판 (`tool/last-tab-check_macos.sh`) 의 짝이다. 쓰는 법과 함정은 AGENTS.md 의
+# `# Linux — headless sway …` 절에 있다.
+#
+#   tool/key-tool-check_linux.sh up --no-ime     # headless sway + 가상 키보드 · 포인터 (한 번)
+#   tool/last-tab-check_linux.sh sway            # sway 경로 — 창을 scratchpad 로 숨긴다 (#454)
+#   tool/last-tab-check_linux.sh layer           # layer-shell 경로 — 창 표면을 없앴다 다시 만든다
+#   tool/key-tool-check_linux.sh down
+#   tool/last-tab-check_linux.sh kde             # 실제 KDE 세션 — KWin 은 창을 unmap 으로 숨긴다 (아래)
+#
+# 준비 (격리 runtime dir · HOME · XDG) 와 키 · 포인터 · 로그 함수는 `tool/key-tool-check_linux.sh` 것을
+# 그대로 쓴다. 환경변수도 같다 (TILDAZ · TZKT_WORK · TZKT_APP). 사용자 세션을 건드리지 않는다.
+#
+# 숨긴 창은 `tildaz --toggle 0` 으로 다시 띄운다 — 전역 hotkey 가 부르는 것과 같은 길이다.
+# 판정은 셋이다 — 앱 로그 (`[tab] last tab closed …` · `[toggle] hide`), 프로세스가 살아 있는가,
+# 셸의 PID (닫기 전과 다르고, 닫힌 셸은 죽어 있어야 새 셸이다).
+#
+# `layer` 는 앱에 `SWAYSOCK` · `XDG_CURRENT_DESKTOP` 을 주지 않아 layer-shell 로 띄운다. 실제 sway 의
+# 동작이 아니라 wlroots 의 layer-shell 경로 (Hyprland 와 같은 길) 를 보는 회차다.
+#
+# `kde` 는 headless 가 아니라 **지금의 KDE 세션**에 dev instance 9 창을 띄운다 (실기 — 시작 전에 알린다).
+# KWin 만 창을 unmap 으로 숨겨서 (#205) headless sway 로는 그 길을 못 본다. 합성 키는 보내지 않는다 —
+# 셸은 파일 신호로 끝나는 스크립트이고, hotkey 는 KDE 단축키 서비스에 D-Bus (`invokeShortcut`) 로 누른다.
+# 그래서 단축키로 닫는 칸은 없다 (그 칸은 `sway` · `layer` 가 본다). config · state · lock 은 격리 경로이고,
+# KDE 에 등록한 단축키 (`shift+f11`) 는 끝날 때 지운다.
+#
+# 못 보는 것 — 탭바의 `×`. 탭바는 탭이 둘 이상일 때만 보여서 `×` 로는 마지막 탭을 닫을 수 없다.
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+TZKT_LIB=1
+# shellcheck disable=SC1091
+. "$ROOT/tool/key-tool-check_linux.sh"
+
+alive() { kill -0 "$WPID" 2>/dev/null; }
+wait_gone() { local i; for i in $(seq 40); do kill -0 "$1" 2>/dev/null || return 0; sleep 0.25; done; return 1; }
+KIND=${1:-}
+case "$KIND" in sway | layer | kde) ;; *) sed -n 2,10p "$0"; exit 2 ;; esac
+
+# ── kde: 실제 KDE 세션 ──────────────────────────────────────────────────────────────────────────────
+if [ $KIND = kde ]; then
+    case "${XDG_CURRENT_DESKTOP:-}" in *KDE*) ;; *) die "KDE 세션이 아니다 (XDG_CURRENT_DESKTOP=${XDG_CURRENT_DESKTOP:-})" ;; esac
+    K=$WORK/kde; KR=/run/user/$(id -u)/tzlt; COMP=${APP}.instance9
+    KLOG=$K/state/$APP/tildaz_9.log; KCFG=$K/config/$APP/config_9.toml
+    WL=${WAYLAND_DISPLAY:?}; case "$WL" in /*) ;; *) WL=$XDG_RUNTIME_DIR/$WL ;; esac
+    rm -rf $K $KR; mkdir -p $K/home $K/config $K/state $K/data $K/cache; mkdir -m 700 -p $KR
+    kmark() { MARK=$(wc -l < $KLOG 2>/dev/null || echo 0); }
+    ksince() { tail -n +$((MARK + 1)) $KLOG 2>/dev/null; }
+    kwait() { local i; for i in $(seq 32); do ksince | grep -q "$1" && return 0; sleep 0.25; done; return 1; }
+    # 함수 (`kenv`) 를 `&` 로 띄우면 `$!` 가 앱이 아니라 감싼 셸이다 — 그 셸만 죽고 창이 남는다.
+    kstart() {
+        [ -e $KR/$APP/run/instance9.lock ] && pgrep -f "^$TILDAZ --instance 9" >/dev/null && die "앞 회차의 창이 남아 있다"
+        kmark
+        env HOME=$K/home XDG_CONFIG_HOME=$K/config XDG_STATE_HOME=$K/state XDG_DATA_HOME=$K/data XDG_CACHE_HOME=$K/cache \
+            XDG_RUNTIME_DIR=$KR WAYLAND_DISPLAY=$WL TILDAZ_VERBOSE=1 "$TILDAZ" --instance 9 >/dev/null 2>$K/worker.err </dev/null &
+        WPID=$!
+    }
+    kstop() { kill -TERM "$WPID" 2>/dev/null; wait_gone "$WPID" || die "창이 내려가지 않았다 (pid $WPID)"; }
+    hotkey() { gdbus call --session --dest org.kde.kglobalaccel --object-path "/component/$(echo $COMP | tr '.-' '__')" \
+        --method org.kde.kglobalaccel.Component.invokeShortcut "toggle-9" >/dev/null 2>&1; }
+    shells() { wc -l < $K/shells 2>/dev/null || echo 0; }
+    kcleanup() {
+        kill -TERM "${WPID:-0}" 2>/dev/null
+        gdbus call --session --dest org.kde.kglobalaccel --object-path /kglobalaccel \
+            --method org.kde.KGlobalAccel.unregister "$COMP" "toggle-9" >/dev/null 2>&1
+        rm -rf $KR
+    }
+    trap kcleanup EXIT
+    # config 는 Wayland 없이 한 번 띄워 그 판의 기본값으로 만든다 (창이 안 뜨고 데스크톱에도 등록하지 않는다).
+    env -i PATH="$PATH" HOME=$K/home XDG_CONFIG_HOME=$K/config XDG_STATE_HOME=$K/state XDG_DATA_HOME=$K/data \
+        XDG_CACHE_HOME=$K/cache XDG_RUNTIME_DIR=$KR timeout 10 "$TILDAZ" --instance 9 >/dev/null 2>&1
+    [ -s $KCFG ] || die "config_9.toml 을 못 만들었다"
+    rm -f $KLOG; mkdir -p "$(dirname $KLOG)"; touch $KLOG
+    # 키 없이 끝낼 수 있는 셸 — 시작할 때 PID 를 적고, exit.req 가 생기면 끝난다.
+    printf '#!/bin/sh\necho $$ >> %s/shells\nwhile [ ! -e %s/exit.req ]; do sleep 0.2; done\nrm -f %s/exit.req\n' $K $K $K > $K/sh.sh; chmod +x $K/sh.sh
+    # 기본 hotkey (dev 9 = F1) 는 평소 쓰는 릴리즈 instance 0 과 겹친다.
+    sed -i -e 's|^hotkey .*|hotkey           = "shift+f11"|' -e "s|^shell .*|shell            = \"$K/sh.sh\"|" $KCFG
+    PASS=0; FAIL=0
+    echo "판: $TILDAZ · 경로: kde (실제 세션) · 작업 폴더: $K"
+
+    kstart
+    kwait 'Wayland terminal window mapped' || die "창이 뜨지 않았다 — $KLOG · $K/worker.err"
+    sleep 1.5
+    check "K0 layer-shell 로 떴다" "$(grep -c 'layer-surface configure' $KLOG | sed 's/^[1-9].*/yes/')" yes
+    check "K0 전역 hotkey 를 KDE 에 등록했다" "$(gdbus call --session --dest org.kde.kglobalaccel --object-path /kglobalaccel \
+        --method org.kde.KGlobalAccel.allComponents | grep -c "/component/$(echo $COMP | tr '.-' '__')'")" 1
+    kmark; touch $K/exit.req
+    if kwait 'last tab closed — opened a new shell, window hidden'; then ok "K1 셸이 끝나면 새 셸을 띄우고 창을 숨긴다"; else no "K1 숨김 로그가 없다"; fi
+    sleep 0.5
+    check "K1 KWin 의 숨김 길 (unmap)" "$(ksince | grep -c 'hide — unmapped shell objects')" 1
+    sleep 2.5
+    if alive; then ok "K1 3 초 뒤에도 앱이 살아 있다"; else no "K1 앱이 끝났다"; fi
+    check "K1 새 셸이 떴다" "$(shells)" 2
+    kmark; hotkey
+    if kwait 'show — remapped shell objects'; then ok "K2 hotkey 로 다시 뜬다"; else no "K2 hotkey 로 다시 뜨지 않는다"; fi
+    sleep 1
+    check "K2 다시 뜬 뒤 그대로 같은 셸" "$(shells)" 2
+    # 보이는 채로 한 번 더 — 5 초 안이어도 창이 보이는 동안 닫은 것은 세지 않는다.
+    kmark; touch $K/exit.req
+    if kwait 'opened a new shell, window hidden'; then ok "K3 보이는 창에서 곧바로 또 끝나도 이어 간다"; else no "K3 이어 가지 않았다"; fi
+    sleep 3
+    if alive; then ok "K3 3 초 뒤에도 앱이 살아 있다"; else no "K3 앱이 끝났다"; fi
+    kmark; hotkey
+    if kwait 'show — remapped shell objects'; then ok "K3 hotkey 로 다시 뜬다"; else no "K3 hotkey 로 다시 뜨지 않는다"; fi
+    sleep 1; kmark; hotkey; sleep 1
+    check "K4 hotkey 로 숨긴다 (평소 토글)" "$(ksince | grep -c '\[toggle\] hide$')" 1
+    # 숨은 채 (5 초가 지난 뒤) 끝나면 숨긴 채로 이어 간다.
+    sleep 5; kmark; touch $K/exit.req
+    if kwait 'opened a new shell, window was already hidden'; then ok "K4 숨은 채 끝나면 숨긴 채로 이어 간다"; else no "K4 숨은 채 이어 가지 않았다"; fi
+    kmark; hotkey
+    if kwait 'show — remapped shell objects'; then ok "K4 hotkey 로 다시 뜬다"; else no "K4 hotkey 로 다시 뜨지 않는다"; fi
+    sleep 1; kstop
+
+    sed -i 's|^on_last_tab_close .*|on_last_tab_close = "quit"|' $KCFG
+    kstart; kwait 'Wayland terminal window mapped'; sleep 1.5; touch $K/exit.req
+    if wait_gone $WPID; then ok "K5 quit 설정 — 셸이 끝나면 앱이 끝난다"; else no "K5 quit 설정 — 앱이 남아 있다"; fi
+    check "K5 quit 설정 — 새 셸을 띄우지 않는다" "$(ksince | grep -c 'opened a new shell')" 0
+    kstop
+
+    sed -i -e 's|^on_last_tab_close .*|on_last_tab_close = "hide"|' -e 's|^shell .*|shell            = "/usr/bin/false"|' $KCFG
+    kstart
+    if wait_gone $WPID; then ok "K6 곧바로 끝나는 셸 — 되풀이하지 않고 앱이 끝난다"; else no "K6 곧바로 끝나는 셸 — 앱이 남아 있다"; fi
+    check "K6 곧바로 끝나는 셸 — 한 번만 이어 갔다" "$(ksince | grep -c 'opened a new shell')" 1
+    check "K6 곧바로 끝나는 셸 — 그만둔 이유를 남긴다" "$(ksince | grep -c 'quitting instead of retrying')" 1
+    kstop
+    result lasttab-kde; exit $?
+fi
+
+# 앱을 띄우는 환경. layer 는 sway 를 알아보지 못하게 한다.
+# `exec` 로 바꿔 탄다 — `app … &` 의 `$!` 가 앱의 PID 여야 한다. 기다리는 호출은 `( app … )` 로 감싼다.
+app() {
+    if [ $KIND = layer ]; then exec env -u SWAYSOCK -u XDG_CURRENT_DESKTOP TILDAZ_VERBOSE=1 "$TILDAZ" "$@"
+    else exec env TILDAZ_VERBOSE=1 "$TILDAZ" "$@"; fi
+}
+# 창 안을 눌러 키보드 포커스를 잡는다. layer 창은 sway 트리에 없다 — 기본 배치 (위 · 폭 50 % · 오른쪽) 의 가운데.
+focus_click() {
+    if [ $KIND = sway ]; then win_rect || return 1; ptr "move $((WX + WW / 2)) $((WY + WH / 2))"
+    else ptr "move $((OUTW * 3 / 4)) $((OUTH / 2))"; fi
+    sleep 0.2; ptr "click left"; sleep 0.4
+}
+# 셸의 PID. 키가 셸에 닿지 않으면 빈 글자다.
+shell_pid() {
+    rm -f $R/q; snd "type echo \$\$>$R/q" "key Return"
+    local i; for i in $(seq 24); do [ -s $R/q ] && break; sleep 0.25; done
+    cat $R/q 2>/dev/null
+}
+# $1 `keep` 이면 있는 config 를 그대로 쓴다.
+lt_start() {
+    kill_tz
+    [ "${1:-}" = keep ] || rm -f $CFGDIR/config_0.toml
+    mkdir -p "$(dirname $LOG)"; touch $LOG; mark
+    app --instance 0 >/dev/null 2>$OUT/worker.err </dev/null &
+    WPID=$!
+    wait_log 'Wayland terminal window mapped' || return 1
+    sleep 1.5
+    ptr "move 0 0" "move $((OUTW - 1)) $((OUTH - 1))"
+    focus_click
+}
+show_again() {
+    mark; ( app --toggle 0 ) >/dev/null 2>&1
+    wait_log '\[toggle\] show' || return 1
+    sleep 1; focus_click
+}
+# 창이 화면에 보이는가 — 캡처에 앱의 배경이 아닌 것이 있는지가 아니라 sway 트리 · 로그로 본다.
+hidden_now() {
+    if [ $KIND = sway ]; then
+        swaymsg -t get_tree | python3 -c "
+import json, sys
+def walk(n, scratch):
+    scratch = scratch or n.get('name') == '__i3_scratch'
+    if str(n.get('app_id') or '').startswith('tildaz') and n.get('pid'):
+        print('yes' if scratch else 'no'); sys.exit(0)
+    for c in n.get('nodes', []) + n.get('floating_nodes', []): walk(c, scratch)
+walk(json.load(sys.stdin), False); print('none')"
+    else
+        if since | grep -q 'hide — destroyed shell objects'; then echo yes; else echo no; fi
+    fi
+}
+# $1 칸 이름 · $2 닫기 전 셸의 PID. 숨김 → 살아 있음 → 다시 띄우면 새 셸.
+expect_hidden_then_new_shell() {
+    if wait_log 'last tab closed — opened a new shell, window hidden'; then ok "$1 — 새 셸을 띄우고 창을 숨긴다"
+    else no "$1 — 숨김 로그가 없다"; fi
+    sleep 0.5
+    check "$1 — 창을 한 번 숨겼다" "$(since | grep -c '\[toggle\] hide$')" 1
+    check "$1 — 창이 화면에 없다" "$(hidden_now)" yes
+    # 닫힌 셸의 종료 알림은 뒤늦게 온다. 그 뒤에도 새 셸과 앱이 남아야 한다 (알림이 탭 주소로 오던 결함).
+    sleep 2.5
+    if alive; then ok "$1 — 3 초 뒤에도 앱이 살아 있다"; else no "$1 — 앱이 끝났다"; return 1; fi
+    check "$1 — 이어 간 뒤 종료로 가지 않았다" "$(since | grep -c 'last tab exited\|quitting instead')" 0
+    if show_again; then ok "$1 — 토글로 다시 뜬다"; else no "$1 — 토글로 다시 뜨지 않는다"; return 1; fi
+    local p; p=$(shell_pid)
+    if [ -z "$p" ]; then no "$1 — 다시 뜬 창의 셸에 키가 닿지 않는다"
+    elif [ "$p" = "$2" ]; then no "$1 — 새 셸이 아니다 (PID $p 그대로)"
+    elif kill -0 "$2" 2>/dev/null; then no "$1 — 닫은 셸 (PID $2) 이 살아 있다"
+    else ok "$1 — 새 셸이다 (PID $2 → $p)"; fi
+}
+
+env_sway; OUT=$WORK/lasttab-$KIND; rm -rf $OUT; mkdir -p $OUT; PASS=0; FAIL=0
+echo "판: $TILDAZ · 경로: $KIND · 작업 폴더: $WORK"
+
+lt_start || die "worker 가 뜨지 않았다 — $LOG · $OUT/worker.err"
+P0=$(shell_pid); [ -n "$P0" ] || die "가상 키보드가 앱에 닿지 않는다 — $WORK/vkbd.log"
+check "L0 새 config 의 기본값은 hide" "$(grep -c '^on_last_tab_close = "hide"' $CFGDIR/config_0.toml)" 1
+check "L0 새 config 맨 위가 Key Identifier Tool 을 안내한다 (#879)" "$(head -3 $CFGDIR/config_0.toml | grep -c 'Key Identifier Tool')" 1
+if [ $KIND = layer ]; then check "L0 layer-shell 로 떴다" "$(grep -c 'layer-surface configure' $LOG | sed 's/^[1-9].*/yes/')" yes
+else check "L0 sway 경로로 떴다" "$(hidden_now)" no; fi
+
+# 대조 — 탭이 둘이면 하나를 끝내도 숨기지 않는다.
+snd "key ctrl+shift+t"; sleep 2.5; mark
+snd "type exit" "key Return"; sleep 2
+check "L1 탭이 둘일 때 exit — 숨기지 않는다" "$(since | grep -c 'last tab closed\|\[toggle\] hide$')" 0
+check "L1 탭이 둘일 때 exit — 처음 셸로 돌아온다" "$(shell_pid)" "$P0"
+
+mark; snd "type exit" "key Return"
+expect_hidden_then_new_shell "L2 셸에서 exit" "$P0"
+if alive; then
+    P=$(shell_pid); mark; snd "key ctrl+shift+w"
+    expect_hidden_then_new_shell "L3 탭 닫기 단축키 (Ctrl+Shift+W)" "$P"
+fi
+if alive; then
+    P=$(shell_pid); mark; snd "key ctrl+shift+x"
+    expect_hidden_then_new_shell "L4 pane 닫기 단축키 (Ctrl+Shift+X)" "$P"
+fi
+# 숨은 창을 띄웠다 숨겼다 해도 같은 셸이 남는다.
+if alive; then
+    P=$(shell_pid); mark; ( app --toggle 0 ) >/dev/null 2>&1; sleep 1
+    check "L4b 토글로 숨긴다" "$(hidden_now)" yes
+    if show_again; then check "L4b 다시 띄우면 같은 셸" "$(shell_pid)" "$P"; else no "L4b 다시 뜨지 않는다"; fi
+fi
+grim $OUT/after.png 2>/dev/null
+kill_tz
+
+# quit 설정 — 예전처럼 끝난다.
+sed -i 's|^on_last_tab_close .*|on_last_tab_close = "quit"|' $CFGDIR/config_0.toml
+if lt_start keep; then
+    mark; snd "type exit" "key Return"
+    if wait_gone $WPID; then ok "L5 quit 설정 — exit 로 앱이 끝난다"; else no "L5 quit 설정 — 앱이 남아 있다"; fi
+    check "L5 quit 설정 — 새 셸을 띄우지 않는다" "$(since | grep -c 'opened a new shell')" 0
+else no "L5 quit 설정 — worker 가 뜨지 않았다"; fi
+kill_tz
+
+# 셸이 뜨자마자 끝나는 경우 — 한 번 이어 간 뒤, 숨긴 채 또 끝나면 그만둔다.
+sed -i -e 's|^on_last_tab_close .*|on_last_tab_close = "hide"|' -e 's|^shell .*|shell            = "/usr/bin/false"|' $CFGDIR/config_0.toml
+mark
+app --instance 0 >/dev/null 2>$OUT/false.err </dev/null &
+WPID=$!
+if wait_gone $WPID; then ok "L6 곧바로 끝나는 셸 — 되풀이하지 않고 앱이 끝난다"; else no "L6 곧바로 끝나는 셸 — 앱이 남아 있다"; fi
+check "L6 곧바로 끝나는 셸 — 한 번만 이어 갔다" "$(since | grep -c 'opened a new shell')" 1
+check "L6 곧바로 끝나는 셸 — 그만둔 이유를 남긴다" "$(since | grep -c 'quitting instead of retrying')" 1
+kill_tz
+
+# `-e` 실행 — 설정과 무관하게 끝난다 (측정 · 검사 도구가 프로세스 종료를 기다린다).
+printf '#!/bin/sh\nsleep 3\n' > $WORK/short.sh; chmod +x $WORK/short.sh
+sed -i 's|^shell .*|shell            = "/bin/bash"|' $CFGDIR/config_0.toml
+app --instance 0 -e $WORK/short.sh >/dev/null 2>$OUT/e.err </dev/null &
+WPID=$!
+sleep 1.5
+if alive; then ok "L7 -e 실행 — 떴다"; else no "L7 -e 실행 — 뜨지 않았다"; fi
+if wait_gone $WPID; then ok "L7 -e 실행 — 프로그램이 끝나면 앱도 끝난다"; else no "L7 -e 실행 — 앱이 남아 있다"; fi
+kill_tz
+result "lasttab-$KIND"

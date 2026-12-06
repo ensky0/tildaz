@@ -67,6 +67,7 @@
 | [`key-bytes-check_macos.sh`](key-bytes-check_macos.sh) | macOS | `key-bytes.py` 를 띄우고 `input_macos` 로 키를 쳐 위 표의 바이트를 자동 판정 (legacy · mok2). 켜진 시스템 단축키는 건너뜀 | `# macOS — 합성 입력으로 …` |
 | [`key-tool-check_macos.sh`](key-tool-check_macos.sh) | macOS | Key Identifier Tool ([#869](https://github.com/ensky0/tildaz/issues/869)) 과 다이얼로그의 입력기 ([#870](https://github.com/ensky0/tildaz/issues/870)) 를 합성 키로 판정 — `--key` · 메뉴 · 새 인스턴스 창 · 한글 입력 소스 · `[keys]` 의 새 이름 | `# macOS — 합성 입력으로 …` |
 | [`last-tab-check_macos.sh`](last-tab-check_macos.sh) | macOS | 마지막 탭이 닫힐 때 새 셸을 띄우고 숨기는지 (`on_last_tab_close` · [#877](https://github.com/ensky0/tildaz/issues/877)) | `# macOS — 합성 입력으로 …` |
+| [`last-tab-check_linux.sh`](last-tab-check_linux.sh) | Linux | 위의 Linux 판 — headless sway 의 두 경로 (`sway` · `layer`) 와 실제 KDE 세션 (`kde`) | `# Linux — headless sway …` |
 | [`dialog-shots/`](dialog-shots) | macOS | 다이얼로그를 같은 목록으로 찍어 그림으로 남김 ([#872](https://github.com/ensky0/tildaz/issues/872)) — `dialog-shots_macos.sh` · 배경 창 `backdrop_macos.m` · 그림 `macos/` | `# macOS — 합성 입력으로 …` |
 | [`key-bytes-check_windows.ps1`](key-bytes-check_windows.ps1) | Windows | 위 도구를 합성 입력으로 돌려 `Ctrl+[` · `Ctrl+Shift+<글자>` 등과 위 표의 바이트를 기대값과 자동 판정 (legacy · kitty · mok2) | `# Windows — 합성 입력으로 …` |
 | [`key-redraw-probe.patch`](key-redraw-probe.patch) | 무관 | 측정할 때만 얹는 진단 패치 — 키 입력 뒤 빈 프레임이 에코를 막는지 (Linux `wp_presentation` 화면 표시 시각 · macOS · Windows 출력 통보 계수) ([#763](https://github.com/ensky0/tildaz/issues/763)) | `# 키 입력 뒤 빈 프레임을 재는 법` |

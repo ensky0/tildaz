@@ -428,6 +428,8 @@ cmd_all() {
 
 # fcitx5 config 는 실제 홈에서 사본을 뜬다 — env_sway 가 HOME 을 돌리기 전에 기억한다.
 REAL_HOME=$HOME
+# 다른 검사 도구가 위의 준비 · 함수만 빌려 쓴다 (`tool/last-tab-check_linux.sh`).
+[ "${TZKT_LIB:-}" = 1 ] && return 0
 case "${1:-}" in
     up) shift; cmd_up "$@" ;;
     down) cmd_down ;;
