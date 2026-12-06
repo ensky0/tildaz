@@ -1281,6 +1281,7 @@ macOS 의 `deadkey-check_macos.sh` 에 대응하는 도구 둘이에요 ([#583](
 | [`tool/selection-check/selection-check_windows.ps1`](tool/selection-check/selection-check_windows.ps1) | macOS 판의 여섯 칸 — 마우스 선택 · 오른쪽 클릭 · 더블 클릭이 클립보드와 앱에 남기는 것 (`[input] copy_on_select` 의 두 값 · [#656](https://github.com/ensky0/tildaz/issues/656)). **같은 칸을 Windows Terminal 에서도 돌려 견줘요** (`-Target wt`, `-WtCopyOnSelect` 면 WT 의 `copyOnSelect` 를 잠깐 `true` 로). tildaz 는 Windows 전용 칸 ⑦~⑪ 도 봐요 — 메뉴가 열린 채 오른쪽 클릭 · `Ctrl+Shift+C` · 메뉴 *Copy* · 비활성 pane 오른쪽 클릭 (pane 판정은 로그의 `focus by click` 과 pane 마다의 수신 파일). 좌표는 tildaz 는 로그의 `window initialized: dpi= cell=` 와 여백 `round(6 × dpi/96)`, WT 는 캡처에서 찾은 0 행 글자 범위예요. 수신자는 python 이 아닌 PowerShell 자식이에요 (`ENABLE_VIRTUAL_TERMINAL_INPUT` + `ReadFile`). 클립보드에 순수 글자 말고 다른 형식 (`HTML Format` 등) 이 있으면 멈춰요 |
 | [`tool/key-redraw-check_windows.ps1`](tool/key-redraw-check_windows.ps1) | 키가 화면을 바꾸는 장면이 **키 뒤 150 ms 에 이미 그려졌는지** 판정 ([#763](https://github.com/ensky0/tildaz/issues/763)) — 스크롤백을 올린 채 글자 · 에코 없는 글자 · `Ctrl+C` · 붙여넣기, MS-IME 조합 → 방향키 · Enter, 탭 전환, 메뉴 `↓` · `Esc`. 키 메시지는 그리기 게이트를 열지 않아서, 그리기 요청이 빠진 자리는 화면이 아예 안 바뀌어요. 150 ms 와 800 ms 사진을 견줘요. `-STA` 로 불러요 (클립보드) |
 | [`tool/key-tool-check_windows.ps1`](tool/key-tool-check_windows.ps1) | Key Identifier Tool ([#869](https://github.com/ensky0/tildaz/issues/869)) 과 캡처 창의 입력기 ([#870](https://github.com/ensky0/tildaz/issues/870)) 를 모드별로 판정 — `key` (`tildaz --key` · stdout) · `menu` (`⋯` 메뉴 → 도구 · 도구가 뜬 동안 전역 hotkey 가 멈추는지) · `newinst` (새 인스턴스 창) · `ime` (한글 모드). 캡처 창이 표준 컨트롤이라 칸 · 상태 줄 · 버튼의 글자와 활성 여부를 밖에서 읽고, 상태 줄의 색은 그 자리 화면의 빨간 픽셀로 봐요. 수식키는 누름과 뗌을 따로 보내요. 격리 `APPDATA` 에서 돌고 TildaZ 가 떠 있으면 시작하지 않아요. `leak` 은 메뉴의 Enter 가 셸에 새지 않는지 ([#871](https://github.com/ensky0/tildaz/issues/871)) 를 봐요. `keys` 는 `[keys]` 에 새 이름 (`ctrl+;` · `ctrl+home`) 을 적고 실제로 탭이 생기고 닫히는지 ([#873](https://github.com/ensky0/tildaz/issues/873)) 를 봐요. 터미널 화면을 견줄 때는 처음 사진 전에 포인터를 `⋯` 위에 둬요 — 메뉴를 누른 포인터가 거기 남아 버튼이 강조돼요. `-STA` 로 불러요 (클립보드) |
+| [`tool/last-tab-check_windows.ps1`](tool/last-tab-check_windows.ps1) | 마지막 탭이 닫힐 때의 동작 (`on_last_tab_close` · [#877](https://github.com/ensky0/tildaz/issues/877)) — macOS · Linux 판의 짝이에요. `exit` · 탭 닫기 · pane 닫기 뒤에 새 셸을 띄우고 숨기는지, hotkey 로 다시 뜨는지, 숨긴 채 셸이 끝나도 사는지, `quit` 설정 · 곧바로 끝나는 셸 · `-e` 실행은 끝나는지. 준비와 키 함수는 `key-tool-check_windows.ps1` 것을 빌려 써요 (`-Lib`). 새 셸인지는 worker 의 자손인 `cmd.exe` 의 PID 로 봐요. 숨긴 채 셸이 끝나는 칸은 키를 보낼 수 없어서 그 `cmd.exe` 를 직접 끝내요. **숨은 채 5 초 안에 셸이 또 끝나면 앱이 끝나는 것이 사양이에요** — 셸을 연달아 끝내는 칸은 6.5 초를 둬요 |
 
 ```powershell
 tool\deadkey-check\deadkey-check_windows.ps1 -Bin zig-out\bin\tildaz.exe          # 창 1 회 · 합성 키 · layout 잠깐
@@ -1448,6 +1449,13 @@ powershell.exe -NoProfile -STA -File tool\key-redraw-check_windows.ps1   # 창 1
 - **NVIDIA 그래픽 드라이버가 있는 기기에서는 화면 오른쪽 아래에 *"Alt+Z 을(를) 눌러서 NVIDIA 오버레이를 엽니다"* 알림이 떠요.**
   Direct3D 앱이 뜰 때 나오는 것으로 추정해요 (확인 필요). 화면 캡처 (`CopyFromScreen`) 에 찍히고, 클릭 자리를 덮을 수도 있어요 —
   2026-10-10 `selection-check_windows.ps1` 회차에서 창 아래쪽을 덮은 채 찍혔어요 (클릭은 창 위쪽이라 영향이 없었어요).
+- **단축키가 앱에 안 닿으면 다른 프로그램이 그 조합을 전역 단축키로 잡았는지 먼저 봐요.** 잡혀 있으면 키가 TildaZ 에 오지 않고
+  앱 로그에도 흔적이 없어서 앱 결함처럼 보여요. `RegisterHotKey(NULL, id, mods | MOD_NOREPEAT, vk)` 가 실패하면
+  (`ERROR_HOTKEY_ALREADY_REGISTERED` 1409) 잡힌 거예요. 2026-12-06 노트북 Ryzen AI 7 350 에서 `Ctrl+Shift+X` (pane 닫기 기본 키) 가
+  그랬어요 ([#877](https://github.com/ensky0/tildaz/issues/877)). 잡은 프로그램은 AMD Radeon Software 로 추정해요 (확인 필요).
+  `last-tab-check_windows.ps1` 은 이 경우 pane 닫기만 `ctrl+shift+f8` 로 바꿔 재요.
+- **dot-source 로 빌려 온 스크립트의 `param` 변수는 그 검증도 함께 와요.** `key-tool-check_windows.ps1 -Lib` 의 `$Mode` 는
+  `ValidateSet` 이 붙어 있어서, 빌려 쓰는 쪽에서 `$script:mode` 에 다른 값을 넣으면 멈춰요 (PowerShell 변수는 대소문자를 안 가려요).
 
 # Windows — DirectWrite 가 합성하는 bold · italic 의 양을 재는 법 ([#759](https://github.com/ensky0/tildaz/issues/759))
 
