@@ -54,6 +54,8 @@ pub const App = struct {
     shell: []const u8 = "",
     /// #656 — `[input] copy_on_select`. host (`windows.zig`) 가 심는다.
     copy_on_select: bool = false,
+    /// #877 — `on_last_tab_close`. host (`windows.zig`) 가 심는다.
+    on_last_tab_close: @import("config.zig").OnLastTabClose = .quit,
     renderer: ?RendererBackend = null,
     /// [#506](https://github.com/ensky0/tildaz/issues/506) — `-size COLSxROWS` 요청.
     /// host (`windows.zig`) 가 심는다. 창 크기를 boot 에서 한 번 정하고 마는 것이
@@ -152,6 +154,7 @@ pub const App = struct {
             .invalidate = winHostInvalidate,
             .clipboard_copy = winHostClipboardCopy,
             .terminate = winHostTerminate,
+            .keep_alive = winHostKeepAlive,
             .user_data = self,
         };
     }
@@ -173,6 +176,13 @@ pub const App = struct {
     fn winHostClipboardCopy(host: *tab_actions.Host, text: [:0]const u8) void {
         const self: *App = @ptrCast(@alignCast(host.user_data.?));
         self.window.copyToClipboard(text);
+    }
+
+    /// #877 — 마지막 탭이 닫혔을 때 숨김 설정이면 새 셸로 이어 간다.
+    fn winHostKeepAlive(host: *tab_actions.Host) bool {
+        const self: *App = @ptrCast(@alignCast(host.user_data.?));
+        const h = self.actionHost() orelse return false;
+        return app_actions.keepAliveAfterLastTab(h, self.on_last_tab_close);
     }
 
     fn winHostTerminate(host: *tab_actions.Host) void {
@@ -521,6 +531,9 @@ pub const App = struct {
         }
         pub fn toggleVisibility(h: ActionHost) void {
             h.app.window.toggle();
+        }
+        pub fn windowVisible(h: ActionHost) bool {
+            return h.app.window.visible;
         }
         pub fn showAbout(h: ActionHost) void {
             about.showAboutDialog(h.app.rt, &h.app.menu_hints);

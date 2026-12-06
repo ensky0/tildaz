@@ -102,6 +102,21 @@ pub const DockPosition = enum {
     }
 };
 
+/// #877 — 마지막 탭이 닫힐 때 (셸이 끝남 · 단축키 · `×`) 할 일.
+///
+/// drop-down 터미널은 hotkey 뒤에 늘 떠 있어야 해서 기본이 `hide` 다 (Yakuake 의 기본과 같다).
+/// `quit` 액션과 `-e` 실행은 이 값과 무관하게 끝난다.
+pub const OnLastTabClose = enum {
+    /// TildaZ 를 끝낸다.
+    quit,
+    /// 새 셸을 띄우고 창을 숨긴다. 다음 hotkey 에 그 셸이 보인다.
+    hide,
+
+    pub fn fromString(s: []const u8) ?OnLastTabClose {
+        return std.meta.stringToEnum(OnLastTabClose, s);
+    }
+};
+
 // --- Hotkey (platform-specific ABI, same string parser interface) ---
 
 /// Windows: `RegisterHotKey` 의 vkey + modifier flags. macOS: CGEventTap 이
@@ -2401,6 +2416,7 @@ pub const Defaults = struct {
     /// 이미 있는 config 는 적힌 값을 따른다.
     pub const auto_start: bool = !app_id.is_dev;
     pub const hidden_start: bool = false;
+    pub const on_last_tab_close: []const u8 = "hide";
     /// 100,000 은 다른 터미널의 10~100 배였다 (#425 조사 — 2 위 alacritty · GNOME Terminal
     /// 이 10,000 이고 중앙값은 1,000~2,000, 우리가 자리를 물려받은 Tilda 는 5,000). 그 값이
     /// `cols=120` 에서 130.5 MiB 라 앱의 `parse` 시간이 1.82 배 · `yields` 가 0 → 86 만이
@@ -2550,10 +2566,11 @@ pub fn defaultConfigToml(
 
     const head = try allocator.print(
         \\# TildaZ config. CONFIG.md explains every setting.
+        \\# To find a key's name, open "Key Identifier Tool" from the ... menu
+        \\# or run `tildaz --key`.
         \\
         \\# Global hotkey. Works even when TildaZ is not focused.
-        \\# Name a key by what it types ("ctrl+space") or by where it sits
-        \\# ("ctrl+[Backquote]"). Only F1-F12 work without a modifier.
+        \\# Only F1-F12 work without a modifier.
         \\hotkey           = "{s}"
         \\
         \\# macOS, Linux: an absolute path, no arguments.
@@ -2563,6 +2580,10 @@ pub fn defaultConfigToml(
         \\
         \\auto_start       = {}
         \\hidden_start     = {}
+        \\
+        \\# When the last tab closes. "hide": open a new shell and hide the window.
+        \\# "quit": quit TildaZ.
+        \\on_last_tab_close = "{s}"
         \\
         \\theme            = "{s}"
         \\max_scroll_lines = {d}
@@ -2597,6 +2618,7 @@ pub fn defaultConfigToml(
         shell_resolved,
         Defaults.auto_start,
         Defaults.hidden_start,
+        Defaults.on_last_tab_close,
         Defaults.theme,
         Defaults.max_scroll_lines,
         Defaults.dock_position,
@@ -2644,6 +2666,7 @@ pub fn schemaReferenceToml(allocator: std.mem.Allocator) ![]const u8 {
 // `Defaults` 의 string / float 값을 Config struct 가 보관하는 native type 으로
 // 변환 (DockPosition enum / Hotkey struct / Theme pointer / alpha u8).
 const default_dock_position: DockPosition = DockPosition.fromString(Defaults.dock_position) orelse unreachable;
+const default_on_last_tab_close: OnLastTabClose = OnLastTabClose.fromString(Defaults.on_last_tab_close) orelse unreachable;
 const default_macos_option_as_alt: MacOptionAsAlt = MacOptionAsAlt.fromString(Defaults.macos_option_as_alt) orelse unreachable;
 /// JSON 은 percent (0..100, f32), 메모리는 alpha (0..255 u8). `100.0` percent → `255` alpha.
 const default_opacity_alpha: u8 = @round(Defaults.opacity_percent * 255.0 / 100.0);
@@ -2892,7 +2915,7 @@ fn appendKeysSection(w: *std.Io.Writer) !void {
     try w.writeAll(
         \\
         \\# Keyboard shortcuts. An action can have several keys; [] means none.
-        \\# Key names and examples: CONFIG.md and KEYBINDINGS.md.
+        \\# Examples: CONFIG.md and KEYBINDINGS.md.
         \\
         \\[keys]
         \\
@@ -3862,6 +3885,8 @@ pub const Config = struct {
     shell: []const u8 = default_shell,
     auto_start: bool = Defaults.auto_start,
     hidden_start: bool = Defaults.hidden_start,
+    /// #877 — 마지막 탭이 닫힐 때 끝낼지 숨길지 (`OnLastTabClose`).
+    on_last_tab_close: OnLastTabClose = default_on_last_tab_close,
     max_scroll_lines: u32 = Defaults.max_scroll_lines,
     /// Logical font size (8..72). host 가 OS scale 을 곱해 raster.
     font_size_point: u8 = default_font_size_point,
@@ -4254,6 +4279,13 @@ pub const Config = struct {
         // auto_start / hidden_start
         config.auto_start = autoStartOrDefault(root.table);
         if (root.table.get("hidden_start")) |v| config.hidden_start = v.boolean;
+        if (root.table.get("on_last_tab_close")) |v| {
+            if (OnLastTabClose.fromString(v.string)) |policy| {
+                config.on_last_tab_close = policy;
+            } else {
+                noticeBadValue("on_last_tab_close", Defaults.on_last_tab_close);
+            }
+        }
 
         // max_scroll_lines
         if (root.table.get("max_scroll_lines")) |v|
@@ -6524,6 +6556,21 @@ test "#655 범위 밖 숫자는 기본값이 아니라 경계로 clamp 한다" {
     try std.testing.expectEqual(@as(f32, 100.0), c.config.width_percent);
     try std.testing.expect(std.mem.find(u8, ValueCase.notice().repaired, "window.width_percent") != null);
     try std.testing.expect(std.mem.find(u8, ValueCase.notice().repaired, "100") != null);
+}
+
+test "#877 on_last_tab_close 는 quit · hide 를 읽고 모르는 값은 기본값으로 돌린다" {
+    try std.testing.expectEqual(OnLastTabClose.hide, default_on_last_tab_close);
+    {
+        var c = try parseWithReplaced("on_last_tab_close = \"hide\"", "on_last_tab_close = \"quit\"");
+        defer c.deinit();
+        try std.testing.expectEqual(OnLastTabClose.quit, c.config.on_last_tab_close);
+    }
+    {
+        var c = try parseWithReplaced("on_last_tab_close = \"hide\"", "on_last_tab_close = \"new_tab\"");
+        defer c.deinit();
+        try std.testing.expectEqual(OnLastTabClose.hide, c.config.on_last_tab_close);
+        try std.testing.expect(std.mem.find(u8, ValueCase.notice().repaired, "on_last_tab_close") != null);
+    }
 }
 
 test "#655 아래쪽 범위 밖도 경계로 들어온다" {

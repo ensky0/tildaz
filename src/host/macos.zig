@@ -581,7 +581,7 @@ var g_session: session_core.SessionCore = undefined;
 var g_run_opts: run_options.RunOptions = .{};
 /// PTY 자식 종료 시 read thread 가 enqueue, main thread (renderFrameTick) 가
 /// drain. session_core 의 tab_exit_fn 이 read thread context 에서 불리는데
-/// 거기서 closeTabByPtr 직접 호출하면 self-join deadlock — read thread 가
+/// 거기서 closeTabByExitToken 직접 호출하면 self-join deadlock — read thread 가
 /// 자기 자신을 join 하게 됨. Windows 의 PostMessage 패턴과 같은 의도이지만
 /// CFRunLoop 우회 — 단순 mutex-protected queue 로 충분 (renderFrameTick 가
 /// main thread 에서 매 frame drain).
@@ -659,6 +659,7 @@ var g_host: tab_actions.Host = .{
     .invalidate = macHostInvalidate,
     .clipboard_copy = macHostClipboardCopy,
     .terminate = macHostTerminate,
+    .keep_alive = macHostKeepAlive,
 };
 
 fn macHostInvalidate(_: *tab_actions.Host) void {
@@ -697,6 +698,12 @@ fn macHostClipboardCopy(_: *tab_actions.Host, text: [:0]const u8) void {
 fn macClipboardWrite(_: ?*anyopaque, target: session_core.SessionCore.ClipboardTarget, text: [:0]const u8) void {
     if (target != .clipboard) return;
     macHostClipboardCopy(&g_host, text);
+}
+
+/// #877 — 마지막 탭이 닫혔을 때 숨김 설정이면 새 셸로 이어 간다.
+fn macHostKeepAlive(_: *tab_actions.Host) bool {
+    const h = actionHost() orelse return false;
+    return app_actions.keepAliveAfterLastTab(h, g_config.on_last_tab_close);
 }
 
 fn macHostTerminate(_: *tab_actions.Host) void {
@@ -4328,6 +4335,9 @@ const MacActionHost = struct {
     pub fn toggleVisibility(_: MacActionHost) void {
         toggleWindow();
     }
+    pub fn windowVisible(_: MacActionHost) bool {
+        return g_visible;
+    }
     pub fn showAbout(_: MacActionHost) void {
         about.showAboutDialog(g_rt, &g_menu_hints);
     }
@@ -5125,7 +5135,7 @@ pub fn run(rt: Runtime, opts: run_options.RunOptions) !void {
 }
 
 /// session_core 의 tab_exit_fn — read thread 에서 호출. read thread 안에서
-/// closeTabByPtr 직접 호출하면 self-join deadlock (Tab.deinit 이 read_thread
+/// closeTabByExitToken 직접 호출하면 self-join deadlock (Tab.deinit 이 read_thread
 /// .join 부름) → 글로벌 queue 에 enqueue 만 하고 main thread (renderFrameTick)
 /// 가 매 frame 시작 시 drain. Windows 의 PostMessage 패턴과 동등 의도.
 fn onSessionTabExit(tab_ptr: usize, _: ?*anyopaque) void {
@@ -5144,7 +5154,7 @@ fn onSessionTabExit(tab_ptr: usize, _: ?*anyopaque) void {
 }
 
 /// 매 프레임 시작 시 pending close queue drain. main thread 에서 호출되므로
-/// closeTabByPtr → Tab.deinit → read_thread.join 이 deadlock 없이 진행.
+/// closeTabByExitToken → Tab.deinit → read_thread.join 이 deadlock 없이 진행.
 /// `tab_actions.closeByPtr` 가 마지막 탭 → terminate 자동 호출 (#117 helper)
 /// — 호출처는 .changed 만 분기.
 fn drainExitedTabs() bool {

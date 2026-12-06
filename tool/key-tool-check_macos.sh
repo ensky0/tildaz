@@ -511,6 +511,9 @@ cmd_all() {
     return $bad
 }
 
+# 다른 검사 도구가 위의 준비 · 함수만 빌려 쓴다 (`tool/last-tab-check_macos.sh`).
+[ "${TZKT_LIB:-}" = 1 ] && return 0
+
 echo "앱: $APP · 원래 입력 소스: $ORIG_SRC · 작업 폴더: $WORK"
 case "$MODE" in
     key) cmd_key ;;

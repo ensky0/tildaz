@@ -777,7 +777,7 @@ const ExitState = struct {
 
     fn rememberPanes(state: *ExitState, group: *session_core.TabGroup) void {
         for (group.panes, 0..) |pane, i| {
-            state.tab_ptrs[i] = if (pane) |tab| @intFromPtr(tab) else 0;
+            state.tab_ptrs[i] = if (pane) |tab| tab.exit_token else 0;
         }
     }
 

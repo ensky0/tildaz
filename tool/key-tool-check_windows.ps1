@@ -32,7 +32,9 @@ param(
     [ValidateSet('all', 'key', 'menu', 'newinst', 'ime', 'leak', 'keys')][string]$Mode = 'all',
     [string]$Bin = '',
     # newinst 모드를 한글 모드에서 돌린다 — #870 수정 전 판 (main) 과 견줄 때 쓴다.
-    [switch]$Hangul
+    [switch]$Hangul,
+    # 함수만 들여오고 끝난다 — `last-tab-check_windows.ps1` 이 dot-source 로 빌려 쓴다 (macOS · Linux 의 `TZKT_LIB=1`).
+    [switch]$Lib
 )
 
 $ErrorActionPreference = 'Stop'
@@ -638,6 +640,8 @@ function Run-Leak {
 }
 
 # ---------- 실행 ----------
+
+if ($Lib) { return }
 
 if (@(Our-Procs).Count -gt 0) { throw "TildaZ 가 떠 있다 — 창 이름 · 전역 hotkey 가 겹친다. 내리고 다시 돌린다: $((Our-Procs | ForEach-Object { $_.ProcessId }) -join ', ')" }
 $fmt = @([Windows.Forms.Clipboard]::GetDataObject().GetFormats())

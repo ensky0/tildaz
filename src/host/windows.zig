@@ -143,6 +143,7 @@ pub fn run(rt: Runtime, opts: run_options.RunOptions) !void {
         .allocator = alloc,
         .shell = config.shell, // #248 — 런타임 새 탭 재검증용 (config 생존 동안 유효).
         .copy_on_select = config.copy_on_select, // #656
+        .on_last_tab_close = config.on_last_tab_close, // #877
     };
     // #382 — `-e <실행파일>` 이면 셸 대신 그것을 띄운다. Windows 의 `ShellCommand` 는
     // UTF-16 이라 변환한다. 세션이 새 탭 · pane 에서도 이 포인터를 쓰므로 `run()` 이

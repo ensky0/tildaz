@@ -399,6 +399,7 @@ const xdg_toplevel_request_set_maximized: u16 = 9;
 const xdg_toplevel_request_unset_maximized: u16 = 10;
 const xdg_toplevel_request_set_fullscreen: u16 = 11;
 const xdg_toplevel_request_unset_fullscreen: u16 = 12;
+const xdg_toplevel_request_set_minimized: u16 = 13;
 
 // 우리가 광고할 / 받아들일 mime. 셋 모두 paste 인입 시 동일하게 처리.
 const clipboard_mime_utf8: []const u8 = "text/plain;charset=utf-8";
@@ -520,12 +521,18 @@ const Capabilities = struct {
     // #277 — GPU (dma-buf) 렌더 경로. 미advertise 면 software `wl_shm` 으로 돈다.
     linux_dmabuf: Global = .{},
 
-    /// `skip_layer_shell` 은 sway 전용이다 ([#454](https://github.com/ensky0/tildaz/issues/454)).
+    /// `skip_layer_shell` 은 sway 와, 셸 확장이 창을 맡는 데스크톱 (GNOME · Cinnamon) 에서 참이다
+    /// (`Client.skipsLayerShell`). 먼저 sway ([#454](https://github.com/ensky0/tildaz/issues/454)) 다.
     /// sway 는 layer-shell 의 `on_demand` 에서 **map 시 keyboard focus 를 주지 않아**
     /// 토글 직후 타이핑이 안 된다 (spec 이 compositor 재량으로 남긴 자리라 sway 는
     /// 버그가 아니다 — 다만 KWin · Hyprland · COSMIC 셋은 자동으로 준다). 그래서 sway
     /// 에서는 layer-shell 을 **아예 못 본 것으로 두고**, GNOME · Cinnamon 이 이미 쓰는
     /// xdg_toplevel fallback 경로로 보낸 뒤 배치 · 토글을 i3 IPC 로 한다.
+    ///
+    /// Cinnamon ([#880](https://github.com/ensky0/tildaz/issues/880)) — muffin 이 6.8 부터 layer-shell 을
+    /// 내준다 (linuxmint/muffin#803). 그 길로 뜨면 확장이 창 (`MetaWindow`) 을 못 찾아 전역 hotkey 가
+    /// 아무 일도 하지 않는다 (6.8.4 실기). 6.6 이하에는 layer-shell 이 없어 확장이 어차피 필요하므로,
+    /// 모든 버전을 일반 창 + 확장 한 길로 둔다. GNOME (mutter) 은 layer-shell 을 내주지 않아 바뀌는 것이 없다.
     fn record(self: *Capabilities, name: u32, interface: []const u8, advertised_version: u32, skip_layer_shell: bool) void {
         if (skip_layer_shell and std.mem.eql(u8, interface, "zwlr_layer_shell_v1")) return;
         if (std.mem.eql(u8, interface, "wl_compositor")) {
@@ -1609,6 +1616,12 @@ const Client = struct {
     // = 평소 (layer-shell mapped), true = hidden (wl_surface.attach(NULL) +
     // commit 송신 끝난 상태). 다음 toggle → flip + re-attach.
     surface_hidden: bool = false,
+    /// #877 — 앱이 스스로 창을 최소화했다 (`minimizeForExtension`). GNOME · Cinnamon 에서는 확장이
+    /// 창을 최소화 · 복원으로 토글하고, xdg-shell 에는 최소화를 푸는 요청이 없어서 앱은 창이 다시
+    /// 보이는 순간을 직접 알 수 없다. 두 확장 모두 복원하며 창을 활성화하므로
+    /// (`Main.activateWindow`), 키보드 포커스를 다시 받으면 보이는 것으로 본다.
+    /// 확장이 hotkey 로 숨긴 것은 여기 담기지 않는다 — 그때 앱은 창이 보인다고 안다.
+    self_minimized: bool = false,
     seat_id: u32 = 0,
     /// #347 — bind 한 `wl_seat` 버전. `wl_keyboard.release` · `wl_pointer.release` 는 v3 부터라
     /// capability 를 잃은 객체를 놓을 수 있는지 이 값으로 가른다.
@@ -6199,6 +6212,8 @@ const Client = struct {
                     // #741 — 키보드 포커스가 언제 오고 가는지는 이 두 줄로만 보인다. 합성 키가
                     // 앱에 안 닿을 때 "포커스가 떠났나" 를 가르는 근거다. 매 포커스 변화마다라 verbose.
                     log.appendLineVerbose("wayland", "wl_keyboard enter surface={d} main={}", .{ self.last_keyboard_focus_surface_id, self.last_keyboard_focus_surface_id == self.surface_id });
+                    // #877 — 확장이 최소화한 창을 복원하며 포커스를 줬다 (`self_minimized` 주석).
+                    if (self.last_keyboard_focus_surface_id == self.surface_id) self.self_minimized = false;
                 }
             },
             wl_keyboard_event_leave => {
@@ -6260,6 +6275,7 @@ const Client = struct {
             .clipboard_copy = linuxTabClipboardCopy,
             .primary_copy = linuxTabPrimaryCopy,
             .terminate = linuxTabTerminate,
+            .keep_alive = linuxTabKeepAlive,
             .user_data = self,
         };
     }
@@ -6553,6 +6569,9 @@ const Client = struct {
                 log.appendLine("command-menu", "toggle failed: {s}", .{@errorName(err)});
             };
         }
+        pub fn windowVisible(h: *LinuxActionHost) bool {
+            return !h.client.surface_hidden and !h.client.self_minimized;
+        }
         /// #213 — About 은 reentrancy 밖 `drainAboutRequest` 가 연다. 여기서는 flag 만.
         pub fn showAbout(h: *LinuxActionHost) void {
             h.client.pending_about_request = true;
@@ -6611,11 +6630,12 @@ const Client = struct {
         return true;
     }
 
-    /// #583 B14 — 지금 키를 받는 셸의 식별자 (`pending_close_buf` 의 원소와 같은 표현). 세션이
-    /// 없거나 활성 탭이 없으면 0 이라 어떤 close 와도 같지 않다.
-    fn activeShellPtr(self: *Client) usize {
+    /// #583 B14 — 지금 키를 받는 셸의 식별자 (`pending_close_buf` 의 원소와 같은 표현 —
+    /// `Tab.exit_token`, #877). 세션이 없거나 활성 탭이 없으면 0 이라 어떤 close 와도 같지 않다
+    /// (토큰은 1 부터다).
+    fn activeShellToken(self: *Client) usize {
         if (self.session) |*session| {
-            if (session.activeTab()) |tab| return @intFromPtr(tab);
+            if (session.activeTab()) |tab| return tab.exit_token;
         }
         return 0;
     }
@@ -6636,7 +6656,7 @@ const Client = struct {
         for (closes) |ptr| {
             // #583 B14 — 이 close 가 **활성 셸**을 치우는지 먼저 본다. 닫은 뒤에는 형제 pane 이
             // 활성이라 구별할 수 없고, 그 상태로 조합을 확정하면 그 형제 셸로 샌다.
-            const closing_active = ptr == self.activeShellPtr();
+            const closing_active = ptr == self.activeShellToken();
             switch (tab_actions.closeByPtr(&host, ptr) orelse continue) {
                 .ended => {
                     log.appendLine("tab", "last tab exited — shutting down", .{});
@@ -8859,13 +8879,19 @@ const Client = struct {
         return false;
     }
 
+    /// layer-shell 을 못 본 것으로 둘 세션인가 (`Capabilities.record` 주석). 확장 상태는
+    /// `runBaselineWindow` 가 registry 를 읽기 전 (`run` 앞) 에 넣는다.
+    fn skipsLayerShell(self: *const Client) bool {
+        return self.is_sway or self.shell_extension_status != .not_applicable;
+    }
+
     fn handleRegistryGlobal(self: *Client, payload: []const u8) !void {
         if (payload.len < 12) return error.WaylandBadMessage;
         const name = readU32(payload[0..4]);
         var p = Parser{ .buf = payload[4..] };
         const interface = try p.readString();
         const advertised_version = try p.readU32();
-        self.caps.record(name, interface, advertised_version, self.is_sway);
+        self.caps.record(name, interface, advertised_version, self.skipsLayerShell());
         // #241/#295 — wl_output 의 global 추가(모니터 연결/재구성). 이번 batch
         // 안에서 들어오는 layer-surface closed 는 사용자 Alt+F4 가 아니라 output
         // re-home 이다 → drain 단계에서 quit 대신 recreate 로 전환(batch-local 판정).
@@ -9440,6 +9466,12 @@ const Client = struct {
             log.appendLineVerbose("toggle", "ignored — the first window is still coming up (#760)", .{});
             return;
         }
+        // #877 — 스스로 최소화한 창은 앱이 되살릴 수 없다 (xdg-shell 에 그 요청이 없다). 확장의
+        // hotkey 가 되살린다. 여기서 다시 숨김으로 가면 이미 숨은 창에 같은 요청을 또 보낼 뿐이다.
+        if (self.self_minimized) {
+            log.appendLine("toggle", "show skipped — the window is minimized; the shell extension's hotkey restores it (#877)", .{});
+            return;
+        }
         if (self.surface_hidden) {
             // #859 — 출력이 하나도 없으면 보이지 않는다. layer-shell 의 보이기는 표면을 새로
             // 만들거나 다시 붙이는데, 출력 없이 만든 표면은 cosmic-comp 에서 출력이 돌아와도
@@ -9537,6 +9569,15 @@ const Client = struct {
             log.appendLineVerbose("toggle", "hide — moved to scratchpad (#454 sway)", .{});
             return;
         }
+        // #877 — GNOME · Cinnamon 은 확장이 창을 최소화 · 복원으로 토글한다. 창을 없애면 확장이
+        // 되살릴 창이 없어 hotkey 가 죽는다 (확장의 `_toggle` 은 창이 없으면 아무 일도 안 한다 —
+        // nested GNOME 51.2 실측). 같은 방식으로 숨긴다. 메뉴의 Show / Hide 도 이 길이다.
+        if (self.extensionTogglesWindow()) {
+            try self.sendNoArgs(self.toplevel_id, xdg_toplevel_request_set_minimized);
+            self.self_minimized = true;
+            log.appendLineVerbose("toggle", "hide — asked the compositor to minimize (shell extension restores it, #877)", .{});
+            return;
+        }
         if (kwinCompositor(self.rt)) {
             try self.unmapShellObjects();
             self.surface_hidden = true;
@@ -9547,6 +9588,11 @@ const Client = struct {
         try self.destroyShellObjects();
         self.surface_hidden = true;
         log.appendLineVerbose("toggle", "hide — destroyed shell objects (recreate path)", .{});
+    }
+
+    /// #877 — 이 창의 보이기 · 숨기기를 셸 확장이 맡는가 (GNOME · Cinnamon 의 xdg-shell 경로).
+    fn extensionTogglesWindow(self: *const Client) bool {
+        return self.toplevel_id != 0 and self.shell_extension_status == .active;
     }
 
     /// #205 — kitty pattern hide: `wl_surface.attach(null) + commit`. wl_surface
@@ -11442,6 +11488,13 @@ fn linuxClipboardWrite(userdata: ?*anyopaque, target: session_core.SessionCore.C
     client.copyToSelectionChannel(ch, text);
 }
 
+/// #877 — 마지막 탭이 닫혔을 때 숨김 설정이면 새 셸로 이어 간다.
+fn linuxTabKeepAlive(host: *tab_actions.Host) bool {
+    const client: *Client = @ptrCast(@alignCast(host.user_data.?));
+    var h = client.actionHost() orelse return false;
+    return app_actions.keepAliveAfterLastTab(&h, client.config.on_last_tab_close);
+}
+
 fn linuxTabTerminate(host: *tab_actions.Host) void {
     const client: *Client = @ptrCast(@alignCast(host.user_data.?));
     client.shell_exited.store(true, .release);
@@ -11481,6 +11534,7 @@ pub fn runBaselineWindow(
     var client = try Client.init(rt, allocator, cfg, opts);
     defer client.deinit();
     client.toggle_listener_fd = listener_fd;
+    // #880 — registry 를 읽기 (`client.run`) 전에 넣어야 한다. 이 값으로 layer-shell 을 건너뛸지 정한다.
     client.shell_extension_status = shell_extension_status;
     // #207 — toggle listener가 준비된 직후, sway 세션이면 `tildaz --toggle`을 sway의
     // `bindsym` 으로 자동 등록 (config = source of truth). 비-sway 면 no-op.
