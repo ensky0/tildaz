@@ -338,8 +338,11 @@ fn promptMonitorInvoke(_: *DismissMonitorBlock, event: objc.id) callconv(.c) obj
             // 칸의 글자는 config 이름이 아니라서 고를 수 없다.
             prompt_capture_len = 0;
             prompt_field_kind = .unusable;
-            var shown_buf: [32]u8 = undefined;
-            setPromptFieldText(std.mem.print(&shown_buf, messages.key_tool_unnamed_key_format, .{keycode}) catch "");
+            var name_buf: [32]u8 = undefined;
+            const key_name = std.mem.print(&name_buf, messages.key_tool_unnamed_key_format, .{keycode}) catch "";
+            // 누르고 있는 수식키를 앞에 붙인다 (`ctrl+key code 10`) — `config.unusableKeyText`.
+            var shown_buf: [96]u8 = undefined;
+            setPromptFieldText(config.unusableKeyText(&shown_buf, modifiers, key_name));
             _ = setPromptStatus(.unsupported_key);
         },
     }

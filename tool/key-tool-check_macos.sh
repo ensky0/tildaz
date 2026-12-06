@@ -277,6 +277,9 @@ cmd_key() {
     # keyCode (`kVK_Mute` 74) 를 keyDown 으로 보내 "이름 없는 키" 길을 본다.
     mark; snd code:74; sleep 0.3
     want "A13 이름 없는 키 (keyCode 74) → key code 74 · 빨간 안내 · Copy 막힘" "key code 74" unusable false problem "$UNUSABLE"
+    # 누르고 있는 수식키는 칸에 남는다 (Windows 판의 A13d).
+    mark; mods ctrl; snd ctrl+code:74; mods none; sleep 0.3
+    want "A13d Ctrl + 이름 없는 키 → ctrl+key code 74 · Copy 막힘" "ctrl+key code 74" unusable false problem "$UNUSABLE"
     local n; n=$(lines "$OUT/stdout.txt")
     mark; snd return; sleep 0.3
     check "A16 쓸 수 없는 키에서 Return 은 아무 일도 없다" "$(states) $(lines "$OUT/stdout.txt")" "0 $n"

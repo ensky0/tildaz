@@ -630,6 +630,27 @@ test "#869 modifiersText writes the held modifiers the way the config does" {
     try std.testing.expectEqualStrings(if (is_macos) "ctrl+shift+opt+cmd" else "ctrl+shift+alt+super", modifiersText(&buf, CAPTURE_MOD_CTRL | CAPTURE_MOD_SHIFT | CAPTURE_MOD_ALT | CAPTURE_MOD_PRIMARY));
 }
 
+/// #869 — 쓸 수 없는 키를 칸에 보일 글자. 누르고 있는 수식키를 앞에 붙인다 (`ctrl+VolumeMute`).
+/// 세 OS 의 캡처 창이 이것 하나를 부른다. 처음에는 키 이름만 보였는데, `Ctrl` 을 누른 채 음소거를
+/// 누르면 칸의 `ctrl` 이 사라져서 조합이 안 먹는 것으로 읽혔다 (2026-12-06 Windows 실기 · 사용자
+/// 지적). config 에 적는 이름이 아닌 것은 그대로다 — 부르는 쪽이 고를 수 없게 표시한다.
+pub fn unusableKeyText(buf: []u8, modifiers: u32, key_name: []const u8) []const u8 {
+    if (key_name.len == 0) return "";
+    var mod_buf: [32]u8 = undefined;
+    const mods = modifiersText(&mod_buf, modifiers);
+    if (mods.len == 0) return std.mem.print(buf, "{s}", .{key_name}) catch "";
+    return std.mem.print(buf, "{s}+{s}", .{ mods, key_name }) catch "";
+}
+
+test "#869 unusableKeyText keeps the held modifiers in front of the key name" {
+    var buf: [96]u8 = undefined;
+    try std.testing.expectEqualStrings("VolumeMute", unusableKeyText(&buf, 0, "VolumeMute"));
+    try std.testing.expectEqualStrings("ctrl+VolumeMute", unusableKeyText(&buf, CAPTURE_MOD_CTRL, "VolumeMute"));
+    try std.testing.expectEqualStrings("ctrl+shift+key code 168", unusableKeyText(&buf, CAPTURE_MOD_CTRL | CAPTURE_MOD_SHIFT, "key code 168"));
+    // 이름을 못 얻은 키는 수식키만 남기지 않는다 — 칸을 비운다.
+    try std.testing.expectEqualStrings("", unusableKeyText(&buf, CAPTURE_MOD_CTRL, ""));
+}
+
 /// `hotkeyConfigText` 의 키 이름. 이름마다 파서가 받는 대표 이름이다 (`hotkeyKeyFromName`).
 fn configKeyName(key: HotkeyNamedKey) []const u8 {
     return switch (key) {

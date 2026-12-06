@@ -1701,19 +1701,21 @@ fn handlePromptKey(vkey: usize, lparam: LPARAM) bool {
             var name_w: [64:0]WCHAR = undefined;
             // 자판의 언어 — HKL 의 아래 word 가 LANGID 이고 그 아래 10 비트가 주 언어다 (일본어 0x11).
             const japanese = (@intFromPtr(GetKeyboardLayout(0)) & 0x3ff) == 0x11;
-            var shown_buf: [32]u8 = undefined;
+            var name_buf: [192]u8 = undefined;
             const label: ?[]const u8 = config.windowsUnnamedKeyLabel(@intCast(vkey), japanese);
             const n = if (label == null) GetKeyNameTextW(@intCast(bits & 0xffffffff), &name_w, name_w.len) else 0;
-            if (n > 0) {
-                name_w[@intCast(n)] = 0;
-                _ = SetWindowTextW(capture, &name_w);
-            } else {
-                const shown = label orelse (std.mem.print(&shown_buf, messages.key_tool_unnamed_key_format, .{vkey}) catch "");
-                var wide: [64]WCHAR = undefined;
-                const len = std.unicode.utf8ToUtf16Le(&wide, shown) catch 0;
-                wide[len] = 0;
-                _ = SetWindowTextW(capture, @ptrCast(wide[0..len :0]));
-            }
+            const os_name: ?[]const u8 = if (n > 0) blk: {
+                const len = std.unicode.utf16LeToUtf8(&name_buf, name_w[0..@intCast(n)]) catch break :blk null;
+                break :blk name_buf[0..len];
+            } else null;
+            const key_name = label orelse os_name orelse (std.mem.print(&name_buf, messages.key_tool_unnamed_key_format, .{vkey}) catch "");
+            // 누르고 있는 수식키를 앞에 붙인다 (`ctrl+VolumeMute`) — 빼면 조합이 안 먹는 것으로 읽힌다.
+            var shown_buf: [256]u8 = undefined;
+            const shown = config.unusableKeyText(&shown_buf, modifiers, key_name);
+            var wide: [256]WCHAR = undefined;
+            const len = std.unicode.utf8ToUtf16Le(&wide, shown) catch 0;
+            wide[len] = 0;
+            _ = SetWindowTextW(capture, @ptrCast(wide[0..len :0]));
             prompt_capture_kind = .unusable;
             _ = setPromptStatus(.unsupported_key);
             return true;

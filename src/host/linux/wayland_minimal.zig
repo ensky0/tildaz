@@ -10224,7 +10224,11 @@ const Client = struct {
                     // (`XF86Calculator`). config 에 적는 이름이 아니라서 고를 수 없게
                     // 표시해 둔다.
                     var name_buf: [64]u8 = undefined;
-                    const shown = config_mod.linuxUnnamedKeyLabel(sym) orelse self.keyboard.keysymName(sym, &name_buf) orelse "";
+                    const key_name = config_mod.linuxUnnamedKeyLabel(sym) orelse self.keyboard.keysymName(sym, &name_buf) orelse "";
+                    // 누르고 있는 수식키를 앞에 붙인다 (`ctrl+VolumeMute`) — 빼면 조합이 안 먹는
+                    // 것으로 읽힌다 (`config.unusableKeyText`).
+                    var shown_buf: [128]u8 = undefined;
+                    const shown = config_mod.unusableKeyText(&shown_buf, modifiers, key_name);
                     const len = @min(shown.len, self.dialog.input_buf.len);
                     @memcpy(self.dialog.input_buf[0..len], shown[0..len]);
                     self.dialog.input_len = len;

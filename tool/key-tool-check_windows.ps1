@@ -348,6 +348,11 @@ function Run-ToolCases([IntPtr]$d) {
         Tap @($VK.Enter); $e = Dlg $d
         Record $u.id $u.what "칸 $($u.name) · 빨간 '$MsgUnsupported' · Copy 비활성 · Enter 무반응" "$(Say $s) · Enter 뒤 상태 '$($e.status)'" ($s.field -eq $u.name -and $s.status -eq $MsgUnsupported -and $s.red -gt 0 -and -not $s.okOn -and $e.status -eq $MsgUnsupported -and (Alive $d))
     }
+    # 수식키와 함께 누른 쓸 수 없는 키 — 수식키가 앞에 붙는다 (`config.unusableKeyText`). 빼면 조합이 안 먹는
+    # 것으로 읽힌다 (2026-12-06 실기 — 실제 키보드의 Ctrl + 음소거가 `VolumeMute` 로만 보였다).
+    Down $VK.Ctrl; Tap @($VK.BrowserRefresh); $a = Dlg $d; Up $VK.Ctrl; $a2 = Dlg $d
+    Down $VK.Ctrl; Down $VK.Shift; Tap @($VK.Hangul); $b = Dlg $d; Up $VK.Shift; Up $VK.Ctrl
+    Record 'A13d' 'Ctrl + 브라우저 새로 고침 · Ctrl+Shift + 한/영' "ctrl+key code 168 (뗀 뒤에도) · ctrl+shift+Hangul · 빨간 안내 · Copy 비활성" "'$($a.field)' (뗀 뒤 '$($a2.field)') · '$($b.field)' · 상태 '$($b.status)' · $(if ($b.okOn) { '활성' } else { '비활성' })" ($a.field -eq 'ctrl+key code 168' -and $a2.field -eq 'ctrl+key code 168' -and $b.field -eq 'ctrl+shift+Hangul' -and $b.status -eq $MsgUnsupported -and $b.red -gt 0 -and -not $b.okOn)
     [void](Shot $d 'unsupported')
 
     Tap @($VK.Ctrl, $VK.Shift, $VK.T); Tap @($VK.Enter); $s = Dlg $d; $c1 = Clip
