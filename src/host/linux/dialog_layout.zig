@@ -62,6 +62,8 @@ pub const Metrics = struct {
     /// `DIALOG_PROMPT_MIN_WIDTH_PT` 에 배율을 곱한 값이다. 예전에는 글자 30 · 42 개였다.
     min_w: i32,
     prompt_min_w: i32,
+    /// #869 — prompt 의 쓰임새. 상태 칸에 나올 문구 후보가 이것으로 갈린다.
+    prompt_purpose: hotkey_status.Purpose = .new_instance,
     scrollbar_w: i32,
     scrollbar_gap: i32,
 };
@@ -263,7 +265,7 @@ fn computeWithinSurface(
     // 있는 문구를 모두 재서 잡는다 — 짧으면 한 줄로 두고 창을 넓히되 본문 기본 폭까지,
     // 넘으면 그 폭에서 줄바꿈한다. 높이는 후보 중 최대라 키를 눌러도 창이 안 바뀐다.
     const status: hotkey_status.Fit(i32) = if (kind == .prompt)
-        hotkey_status.fit(i32, StatusMeasurer{ .measure = body_measure, .row_h = metrics.body_cell_h }, preferred_content_room_w)
+        hotkey_status.fit(i32, StatusMeasurer{ .measure = body_measure, .row_h = metrics.body_cell_h }, preferred_content_room_w, metrics.prompt_purpose)
     else
         .{ .width = 0, .height = 0 };
     const prompt_h: i32 = if (kind == .prompt) metrics.body_cell_h * 2 + status.height else 0;

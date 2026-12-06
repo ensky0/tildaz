@@ -192,6 +192,7 @@ tildaz --instance 1     # run instance 1, with its own window, config, and log
 tildaz --toggle         # show or hide the instance, starting it if needed (Linux only)
 tildaz --desktop add    # add (or remove, cleanup) TildaZ's desktop shortcut and startup entries (Linux only)
 tildaz --autostart      # start the way the desktop session starts TildaZ
+tildaz --key            # open the Key Identifier Tool: press a key to see its config name
 tildaz --version        # print the version, then exit
 tildaz --help           # print the option list, then exit
 ```

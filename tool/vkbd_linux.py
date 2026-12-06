@@ -59,9 +59,14 @@ KEY = {
     "z": 44, "x": 45, "c": 46, "v": 47, "b": 48, "n": 49, "m": 50,
     "comma": 51, "period": 52, "slash": 53, "alt": 56, "space": 57,
     "f1": 59, "f2": 60, "f3": 61, "f4": 62, "f5": 63, "f6": 64, "f7": 65, "f8": 66, "f9": 67, "f10": 68,
-    "f11": 87, "f12": 88,
+    "f11": 87, "f12": 88, "f13": 183,
     "home": 102, "up": 103, "pageup": 104, "left": 105, "right": 106, "end": 107, "down": 108,
     "pagedown": 109, "insert": 110, "delete": 111, "super": 125, "logo": 125,
+    # 미디어 키 — config 에 적을 이름이 없는 키다 (#869 의 "쓸 수 없는 키" 회차).
+    "mute": 113,
+    # 낱말 이름이 붙은 lock · 시스템 키 (#873). CapsLock 은 넣지 않는다 — 누르면 lock 상태가 바뀌어
+    # 뒤따르는 글자가 달라진다. NumLock 은 쓰는 쪽이 두 번 눌러 상태를 되돌린다 (숫자 패드만 바뀐다).
+    "scrolllock": 70, "printscreen": 99, "pause": 119, "menu": 127, "numlock": 69,
 }
 MOD_NAMES = {"ctrl", "shift", "alt", "super", "logo"}
 # xkb real modifier 비트 — `modifiers(mods_depressed, …)` 에 넣는 값. keycode → mask.

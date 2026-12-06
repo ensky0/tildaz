@@ -63,7 +63,7 @@
 //! 바이트를 쓰고 `0xE0` prefix 로만 갈린다 — `Insert` (`0xE052`) vs `Numpad0`
 //! (`0x52`), `NumpadEnter` (`0xE01C`) vs `Enter` (`0x1C`), `NumpadDivide`
 //! (`0xE035`) vs `Slash` (`0x35`), `PrintScreen` (`0xE037`) vs `NumpadMultiply`
-//! (`0x37`), `Pause` (`0xE045`) vs `NumLock` (`0x45`). lParam bit 24 가 그 prefix
+//! (`0x37`), `NumLock` (`0xE045`) vs `Pause` (`0x45`). lParam bit 24 가 그 prefix
 //! 자리다.
 //!
 //! evdev 와 set-1 scan code 는 main block 에서 값이 같다 (evdev 가 set 1 에서 왔다).
@@ -390,7 +390,11 @@ const table = [_]Entry{
     // 아니라 별 `kVK_*` 가 없는 것이다 — 그래서 대체 자리를 적어 안내에 쓴다.
     .{ .code = .print_screen, .name = "PrintScreen", .evdev = 99, .scan = 0x37, .extended = true, .mac_alias = .f13 },
     .{ .code = .scroll_lock, .name = "ScrollLock", .evdev = 70, .scan = 0x46, .mac_alias = .f14 },
-    .{ .code = .pause, .name = "Pause", .evdev = 119, .scan = 0x45, .extended = true, .mac_alias = .f15 },
+    // Windows 는 Pause 가 `0x45` (확장 아님) 이고 NumLock 이 `0xE045` 다 — 반대로 적혀 있다가 실제
+    // 키보드에서 Pause 가 `numlock` 으로 보였다 (#869 · 2026-12-06). Chromium `dom_code_data.inc` 와
+    // Microsoft 의 "Keystroke message flags" (확장 키 목록에 NUM LOCK) 가 근거다.
+    // Ctrl+Pause 는 Windows 가 Break (`0xE046`) 로 바꿔 보낸다 — `fromScanCode` 가 Pause 로 읽는다.
+    .{ .code = .pause, .name = "Pause", .evdev = 119, .scan = 0x45, .mac_alias = .f15 },
     // 메뉴 키는 macOS 에 값이 있다 (`0x6E`) — 외장 PC 자판에서 동작한다.
     .{ .code = .context_menu, .name = "ContextMenu", .evdev = 127, .scan = 0x5D, .extended = true, .mac = 0x6E },
     .{ .code = .lang1, .name = "Lang1", .evdev = 122, .scan = 0xF2, .mac = 0x68 },
@@ -417,7 +421,7 @@ const table = [_]Entry{
 
     // ── Numpad — Windows 는 `NumpadDivide` / `NumpadEnter` 만 extended 다.
     // macOS 는 `kVK_ANSI_Keypad*` 이고 `NumLock` 자리가 `kVK_ANSI_KeypadClear` 다.
-    .{ .code = .num_lock, .name = "NumLock", .evdev = 69, .scan = 0x45, .mac = 0x47 },
+    .{ .code = .num_lock, .name = "NumLock", .evdev = 69, .scan = 0x45, .extended = true, .mac = 0x47 },
     .{ .code = .numpad0, .name = "Numpad0", .evdev = 82, .scan = 0x52, .mac = 0x52 },
     .{ .code = .numpad1, .name = "Numpad1", .evdev = 79, .scan = 0x4F, .mac = 0x53 },
     .{ .code = .numpad2, .name = "Numpad2", .evdev = 80, .scan = 0x50, .mac = 0x54 },
@@ -491,7 +495,13 @@ pub fn fromEvdev(value: u32) ?PhysicalCode {
     return null;
 }
 
+/// Windows 가 Ctrl+Pause 를 바꿔 보내는 Break 키의 scan 값 (`0xE046`). 같은 물리 키라 Pause 로 읽는다 —
+/// Chromium 도 같다 (`keyboard_code_conversion_win.cc` 의 `kCtrlPauseScanCode`). W3C 키 코드에도 Break 는
+/// 따로 없고 `Pause` 하나다.
+const ctrl_pause_scan: u32 = 0x46;
+
 pub fn fromScanCode(value: u32, extended: bool) ?PhysicalCode {
+    if (value == ctrl_pause_scan and extended) return .pause;
     for (table) |e| {
         if (e.scan == value and e.extended == extended) return e.code;
     }
@@ -579,7 +589,7 @@ test "extended 비트 없이는 Windows 열이 겹친다" {
         .{ .a = .arrow_left, .b = .numpad4 },
         .{ .a = .arrow_right, .b = .numpad6 },
         .{ .a = .print_screen, .b = .numpad_multiply },
-        .{ .a = .pause, .b = .num_lock },
+        .{ .a = .num_lock, .b = .pause },
     };
     for (collisions) |c| {
         const sa = scanCode(c.a);
@@ -675,6 +685,14 @@ test "macOS 에 kVK 가 없는 자리와 그 이유를 고정한다" {
         if (e.mac == null) count += 1;
     }
     try std.testing.expectEqual(aliased.len + absent.len, count);
+}
+
+test "#869 Windows 의 Pause · NumLock · Ctrl+Pause scan 값" {
+    // 실제 키보드 (2026-12-06): Pause = 0x45, NumLock = 0xE045, Ctrl+Pause = Break 0xE046.
+    try std.testing.expectEqual(PhysicalCode.pause, fromScanCode(0x45, false).?);
+    try std.testing.expectEqual(PhysicalCode.num_lock, fromScanCode(0x45, true).?);
+    try std.testing.expectEqual(PhysicalCode.pause, fromScanCode(0x46, true).?);
+    try std.testing.expectEqual(PhysicalCode.scroll_lock, fromScanCode(0x46, false).?);
 }
 
 test "evdev 와 scan code 가 main block 에서 같고 extended 에서 갈린다" {

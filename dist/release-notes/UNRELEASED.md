@@ -20,3 +20,5 @@ Internal changes belong in neither.
 ## Upgrade notes
 
 ## Body candidates
+
+- New **Key Identifier Tool** (in the `⋯` menu, or `tildaz --key`): press any key to see the name to write in the config file. ([#869](https://github.com/ensky0/tildaz/issues/869))

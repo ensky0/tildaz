@@ -416,16 +416,24 @@ the equivalent work.
 
 #### Accepted keys
 
-**By label**: `f1`–`f12`, `a`–`z`, `0`–`9`, `space`, `tab`, `escape`,
-`return`, `pageup`, `pagedown`, `left` / `right` / `up` / `down` (the arrow
-keys), `backspace`, `insert`, and the symbols `` ` `` `[` `]` `/` `=` `-`. Write `+` as
-`plus` — `+` already separates the keys.
+**By label**: `f1`–`f24`, `a`–`z`, `0`–`9`, `space`, `tab`, `escape`,
+`enter`, `pageup`, `pagedown`, `home`, `end`, `left` / `right` / `up` / `down`
+(the arrow keys), `backspace`, `insert`, `delete`, `capslock`, `numlock`,
+`scrolllock`, `printscreen`, `pause`, `menu` (the context-menu key), and the symbols
+`` ` `` `[` `]` `/` `=` `-` `;` `'` `,` `.`. Write `+` as `plus` — `+` already
+separates the keys — and `\` as `backslash`, because a bare `\` breaks a TOML string.
 
 Case does not matter. Anything else is dropped at startup and named in the
 dialog — including layout-specific characters such as `²` on French AZERTY. Only
 that one entry goes; the other keys you gave the action still work, and an action
-left with nothing falls back to its default binding. The symbols, `Backspace` and
-`Insert` work in `[keys]` only, not in `hotkey`.
+left with nothing falls back to its default binding. `Backspace`, `Insert` and the
+symbols other than `` ` `` `[` `]` work in `[keys]` only, not in `hotkey`.
+
+Some keys have more than one accepted spelling (`esc` for `escape`, `return` for
+`enter`, `pgup` for `pageup`). They keep working, but the names above are the ones
+TildaZ writes and shows. Menus show the same names with a capital letter
+(`ctrl+home` appears as `Ctrl+Home`), except a few that are shortened to fit:
+`Esc`, `PgUp`, `PgDn`, the arrows `←` `→` `↑` `↓`, `\` and `+`.
 
 **Symbol keys on Windows.** On Linux and macOS a symbol label matches the key
 that types that character on your layout. Windows does not report the character
@@ -452,7 +460,7 @@ Modifier keys themselves (`[ShiftLeft]`, `[ControlLeft]`, …) are not accepted:
 in this syntax a modifier is a prefix, not a key.
 
 **A few positions do not exist on macOS.** `[PrintScreen]`, `[ScrollLock]` and
-`[Pause]` arrive there as `[F13]`, `[F14]` and `[F15]` — Apple's extended
+`[Pause]` (`printscreen`, `scrolllock`, `pause`) arrive there as `[F13]`, `[F14]` and `[F15]` — Apple's extended
 keyboard puts those function keys in the same spots, so use those names instead.
 `[F21]`–`[F24]`, `[Convert]`, `[NonConvert]` and `[KanaMode]` have no macOS
 equivalent at all. TildaZ reports this at startup rather than leaving the
@@ -467,10 +475,9 @@ key, and so are `super` and `cmd`, so one config works on every system.
 
 **A key that types text needs `Ctrl`, `Alt`, or `Cmd`** — binding it with no
 modifier, or with `Shift` alone, would make that character impossible to type in
-the terminal. Keys that type nothing may be bound bare: by label `F1`–`F12`,
-`PageUp`, `PageDown` and `Escape`; by position those same keys plus `[F13]`–`[F24]`,
-`[NumLock]`, `[CapsLock]`, `[PrintScreen]`, `[ScrollLock]`, `[Pause]` and
-`[ContextMenu]`. Arrow and editing keys count as typing keys even though they
+the terminal. Keys that type nothing may be bound bare: `f1`–`f24`, `pageup`,
+`pagedown`, `escape`, `numlock`, `capslock`, `printscreen`, `scrolllock`, `pause`
+and `menu`, or the same keys by position. Arrow and editing keys count as typing keys even though they
 produce no character, because they send escape sequences that programs in the
 terminal expect to receive. `Insert` is the one exception: `Shift` alone is enough
 for it, so `shift+insert` — the paste key of most terminals — works. A bare `Insert`
@@ -506,6 +513,10 @@ safest choice there, being identical on every layout.
 
 ## Hotkey syntax
 
+Not sure what a key is called? Open **Key Identifier Tool** from the `⋯` menu, or run
+`tildaz --key`. Press the key and it shows the name to write here. The same names
+work in `[keys]`.
+
 `hotkey` accepts a single key optionally combined with modifiers, joined by `+`
 (e.g. `"f1"`, `"ctrl+space"`, `"shift+cmd+t"`). Rules (validated at startup — an
 invalid value falls back to the default hotkey and is named in the dialog):
@@ -520,10 +531,10 @@ invalid value falls back to the default hotkey and is named in the dialog):
   reach entirely. They type nothing, so they cannot steal everyday input.
 - **`Shift` alone is not a valid trigger modifier** — combine it with
   `Ctrl` / `Alt` / `Cmd` (e.g. `Shift+Cmd+T` is fine, `Shift+T` is not).
-- **Accepted keys**, in full: `f1`–`f12`, `a`–`z`, `0`–`9`, `space`, `tab`,
-  `escape`, `return`, `pageup`, `pagedown`, `left` / `right` / `up` / `down`,
-  `` ` ``, `[`, and `]`. Letter case does not matter. This is the label set
-  `[keys]` accepts, minus `backspace`, `insert` and the symbols `/` `=` `-` `plus` — otherwise the two differ in what they allow *without*
+- **Accepted keys**, in full: `f1`–`f24`, `a`–`z`, `0`–`9`, `space`, `tab`,
+  `escape`, `enter`, `pageup`, `pagedown`, `home`, `end`, `delete`,
+  `left` / `right` / `up` / `down`, `` ` ``, `[`, and `]`. Letter case does not matter. This is the label set
+  `[keys]` accepts, minus `backspace`, `insert` and the symbols `/` `=` `-` `plus` `;` `'` `,` `.` `backslash` — otherwise the two differ in what they allow *without*
   a modifier, not in which keys they know.
 - **Any other key is rejected**, and that includes layout-specific keys such as
   `²` (`twosuperior`) on French AZERTY. The accepted set is deliberately narrow:

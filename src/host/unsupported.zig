@@ -14,6 +14,11 @@ pub fn showFatalRunError(rt: Runtime, allocator: std.mem.Allocator, err: anyerro
     std.debug.print("TildaZ failed to start.\n\nError: {s}\n", .{@errorName(err)});
 }
 
+pub fn runKeyTool(rt: Runtime, allocator: std.mem.Allocator) void {
+    _ = rt;
+    _ = allocator;
+}
+
 pub fn run(rt: Runtime, opts: run_options.RunOptions) !void {
     _ = rt;
     // 이 platform 은 애초에 실행되지 않는다 — 측정 옵션도 의미가 없다 (#382).

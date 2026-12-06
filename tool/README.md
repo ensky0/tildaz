@@ -50,6 +50,7 @@
 | 도구 | OS | 무엇 | 자세한 곳 (AGENTS.md) |
 |---|---|---|---|
 | [`actions-check_windows.ps1`](actions-check_windows.ps1) | Windows | 공통 처리부로 모은 액션 ([#692](https://github.com/ensky0/tildaz/issues/692)) 을 합성 키 · 마우스로 눌러 판정 — 단축키 · `⋯` 메뉴 · `+` · 배치 직후 커서 · IME 조합 중 액션 · 전역 hotkey · `Alt+F4` (Linux `headless-check_linux.sh actions` 의 짝) | `# Windows — 합성 입력으로 …` |
+| [`key-tool-check_windows.ps1`](key-tool-check_windows.ps1) | Windows | Key Identifier Tool ([#869](https://github.com/ensky0/tildaz/issues/869)) 과 캡처 창의 입력기 ([#870](https://github.com/ensky0/tildaz/issues/870)) 를 합성 키로 판정 — `--key` · 메뉴 · 새 인스턴스 창 · 한글 모드 | `# Windows — 합성 입력으로 …` |
 | [`bands-check.py`](bands-check.py) | 무관 | 띠 화면 캡처의 세로 단면에서 리샘플 서명을 읽음 | `# Linux — headless sway …` |
 | [`clusters.py`](clusters.py) | 무관 | atlas · cluster 검증 화면 생성기 (`many` · `stack2` · `overflow` · `mini` · `bands`) | `# macOS — 렌더 결과와 …` |
 | [`color-capture_macos.m`](color-capture_macos.m) | macOS | 출력 색공간을 sRGB 로 지정해 창을 캡처 (`--list` 는 창 목록 · 위치) | `# macOS — 색 실측 방법` |
@@ -60,13 +61,16 @@
 | [`emoji-presentation-probe_macos.m`](emoji-presentation-probe_macos.m) | macOS | CoreText 가 이모지 모양 (컬러 / 흑백) 을 어떻게 고르는지 앱 밖에서 잼 — `render-test` (M) 절 · VS16 · VS15 시퀀스 전부 · 이모지가 기본인 글자 전부 ([#771](https://github.com/ensky0/tildaz/issues/771)) | `# macOS — CoreText 가 이모지 모양을 …` |
 | [`emoji-presentation-table.py`](emoji-presentation-table.py) | 무관 | 선택자 없는 글자의 기본 모양 (Unicode `Emoji_Presentation`) 표 `src/font/emoji_presentation_table.zig` 를 ghostty 의 uucode 판에서 만듦 · `--check` 는 지금 pin 과 맞는지만 ([#771](https://github.com/ensky0/tildaz/issues/771)) | `# 의존성 관리` |
 | [`headless-check_linux.sh`](headless-check_linux.sh) | Linux | headless sway + 가상 키보드로 탭 · 다이얼로그 · 배율 · 첫 실행 · 키 바이트 (`key-bytes` · #684) · 공통 액션 (`actions` · #692) · seat 착탈 (`seat-replug`) · compositor 종료 (`compositor-exit`) · launcher 실패 (`launcher-fatal`) 를 자동 검증 | `# Linux — headless sway …` |
-| [`input_macos.m`](input_macos.m) | macOS | 합성 키 입력 (`check` · `focus` · `send return` · `keycode` · `ime-get` · `ime-ascii` · `ime-set`) | `# macOS — 합성 입력으로 …` |
+| [`input_macos.m`](input_macos.m) | macOS | 합성 키 입력 (`check` · `focus` · `send return` · `keycode` · `ime-get` · `ime-ascii` · `ime-set` · `mods` · `front` · `window` · `click` · `button` · `clip-save` · `clip-restore`) | `# macOS — 합성 입력으로 …` |
 | [`key-bytes.py`](key-bytes.py) | 무관 | 키 하나가 PTY 로 보낸 **바이트를 그대로** 찍음. `legacy` · `kitty` · `mok2` 세 모드 ([#648](https://github.com/ensky0/tildaz/issues/648) · [#650](https://github.com/ensky0/tildaz/issues/650)) | — (도구 머리 주석) |
 | [`key-bytes-cases.tsv`](key-bytes-cases.tsv) | 무관 | `Ctrl` + 기호 · 숫자 · Space 의 기대 바이트 표 — 아래 세 판정 도구가 함께 읽는다 ([#684](https://github.com/ensky0/tildaz/issues/684)) | — (표 머리 주석) |
 | [`key-bytes-check_macos.sh`](key-bytes-check_macos.sh) | macOS | `key-bytes.py` 를 띄우고 `input_macos` 로 키를 쳐 위 표의 바이트를 자동 판정 (legacy · mok2). 켜진 시스템 단축키는 건너뜀 | `# macOS — 합성 입력으로 …` |
+| [`key-tool-check_macos.sh`](key-tool-check_macos.sh) | macOS | Key Identifier Tool ([#869](https://github.com/ensky0/tildaz/issues/869)) 과 다이얼로그의 입력기 ([#870](https://github.com/ensky0/tildaz/issues/870)) 를 합성 키로 판정 — `--key` · 메뉴 · 새 인스턴스 창 · 한글 입력 소스 · `[keys]` 의 새 이름 | `# macOS — 합성 입력으로 …` |
+| [`dialog-shots/`](dialog-shots) | macOS | 다이얼로그를 같은 목록으로 찍어 그림으로 남김 ([#872](https://github.com/ensky0/tildaz/issues/872)) — `dialog-shots_macos.sh` · 배경 창 `backdrop_macos.m` · 그림 `macos/` | `# macOS — 합성 입력으로 …` |
 | [`key-bytes-check_windows.ps1`](key-bytes-check_windows.ps1) | Windows | 위 도구를 합성 입력으로 돌려 `Ctrl+[` · `Ctrl+Shift+<글자>` 등과 위 표의 바이트를 기대값과 자동 판정 (legacy · kitty · mok2) | `# Windows — 합성 입력으로 …` |
 | [`key-redraw-probe.patch`](key-redraw-probe.patch) | 무관 | 측정할 때만 얹는 진단 패치 — 키 입력 뒤 빈 프레임이 에코를 막는지 (Linux `wp_presentation` 화면 표시 시각 · macOS · Windows 출력 통보 계수) ([#763](https://github.com/ensky0/tildaz/issues/763)) | `# 키 입력 뒤 빈 프레임을 재는 법` |
 | [`key-redraw-check_linux.sh`](key-redraw-check_linux.sh) | Linux | 키가 화면을 바꾸는 장면 (스크롤백 · 붙여넣기 · dead key · 탭 · 메뉴 · 한글 조합) 을 기준판과 수정판에 똑같이 보내 캡처를 견줌 ([#763](https://github.com/ensky0/tildaz/issues/763)) | `# Linux — headless sway …` |
+| [`key-tool-check_linux.sh`](key-tool-check_linux.sh) | Linux | Key Identifier Tool ([#869](https://github.com/ensky0/tildaz/issues/869)) 과 다이얼로그의 입력기 ([#870](https://github.com/ensky0/tildaz/issues/870)) 를 headless sway 에서 합성 키로 판정 — `--key` · 메뉴 · 새 인스턴스 창 · 한글 모드 | `# Linux — headless sway …` |
 | [`key-redraw-check_windows.ps1`](key-redraw-check_windows.ps1) | Windows | 키가 화면을 바꾸는 장면 (스크롤백 · 붙여넣기 · IME 조합 · 탭 전환 · 메뉴) 이 키 뒤 150 ms 에 이미 그려졌는지 판정 ([#763](https://github.com/ensky0/tildaz/issues/763)) | `# Windows — 합성 입력으로 …` |
 | [`kitty-text-check_windows.ps1`](kitty-text-check_windows.ps1) | Windows | kitty keyboard protocol 의 글자 키 바이트 판정 | `# Windows — 합성 입력으로 …` |
 | [`launcher-fatal-check_windows.ps1`](launcher-fatal-check_windows.ps1) | Windows | launcher 기동 실패가 화면에 뜨는지 | `# Windows — 합성 입력으로 …` |

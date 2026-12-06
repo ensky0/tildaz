@@ -51,6 +51,7 @@ const search_bar = @import("../search_bar.zig");
 const search_input = @import("../search_input.zig");
 const about = @import("../about.zig");
 const log = @import("../log.zig");
+const key_tool = @import("../key_tool.zig");
 const perf = @import("../perf.zig");
 const frame_wake = @import("../frame_wake.zig");
 const instance_context = @import("../instance_context.zig");
@@ -62,6 +63,27 @@ pub fn showPanic(msg: []const u8, addr: usize, _: ?*std.lang.StackTrace) noretur
     const text = std.mem.print(&buf, messages.panic_format, .{ msg, addr }) catch messages.panic_fallback_msg;
     dialog.showError(g_rt, messages.crash_title, text);
     std.process.exit(1);
+}
+
+/// #869 — `tildaz --key`. 창 없이 캡처 다이얼로그 하나만 띄우고, 닫힐 때까지 돈다.
+///
+/// `run()` 의 앞부분과 같은 준비다 — `NSApplication` 을 얻고 Accessory 로 둔 뒤 다이얼로그
+/// backend 를 연다. 그 뒤로는 `run()` 을 거치지 않는다.
+pub fn runKeyTool(rt: Runtime, allocator: std.mem.Allocator) void {
+    const NSApplication = objc.getClass("NSApplication");
+    const sharedApp = objc.objcSend(fn (objc.Class, objc.SEL) callconv(.c) objc.id);
+    const app = sharedApp(NSApplication, objc.sel("sharedApplication")) orelse return;
+    const setActivationPolicy = objc.objcSend(fn (objc.id, objc.SEL, c_long) callconv(.c) bool);
+    _ = setActivationPolicy(app, objc.sel("setActivationPolicy:"), NSApplicationActivationPolicyAccessory);
+    @import("../dialog/macos.zig").markNSAppReady();
+    const Copy = struct {
+        fn copy(_: *anyopaque, text: [:0]const u8) void {
+            // 복사 경로는 host 인자를 쓰지 않는다 (`NSPasteboard.general` 에 바로 쓴다).
+            macHostClipboardCopy(undefined, text);
+        }
+    };
+    var ctx: u8 = 0;
+    key_tool.run(rt, allocator, .{ .copier = .{ .ctx = &ctx, .copy_fn = Copy.copy }, .echo = true });
 }
 
 pub fn showFatalRunError(rt: Runtime, allocator: std.mem.Allocator, err: anyerror) void {
@@ -1754,7 +1776,7 @@ fn tildazKeyDown(self_view: objc.id, _: objc.SEL, event: objc.id) callconv(.c) v
     // 세 platform 이 한 config 를 공유하는데 한 곳만 말없이 무시하는 것은 #208 이
     // 막으려던 종류의 실패다.
     //
-    // config 가 아래 macOS 고유 경로보다 **앞선다.** 그래서 사용자가 `alt+return` 을
+    // config 가 아래 macOS 고유 경로보다 **앞선다.** 그래서 사용자가 `alt+enter` 를
     // 바인딩하면 Option+Enter 한자 재변환이 가려진다. 의도한 우선순위다 — Linux ·
     // Windows 도 config 가 먼저이고, 무엇이 이겼는지 설명할 수 있어야 한다.
     // 기본 macOS config 는 전부 `cmd` 조합이라 기본 사용자에게는 변화가 없다.

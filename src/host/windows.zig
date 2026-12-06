@@ -12,6 +12,7 @@ const RendererBackend = @import("../renderer.zig").RendererBackend;
 const config_mod = @import("../config.zig");
 const Config = config_mod.Config;
 const log = @import("../log.zig");
+const key_tool = @import("../key_tool.zig");
 const perf = @import("../perf.zig");
 const dialog = @import("../dialog.zig");
 const messages = @import("../messages.zig");
@@ -47,6 +48,19 @@ var g_notice_window: ?*Window = null;
 
 fn yieldTopmostForNotice() void {
     if (g_notice_window) |w| w.yieldTopmostUntilNextShow();
+}
+
+/// #869 — `tildaz --key`. 창 없이 캡처 다이얼로그 하나만 띄우고, 닫힐 때까지 돈다.
+/// 다이얼로그는 자기 창을 스스로 만들어서 (`dialog/windows.zig`) 따로 준비할 것이 없다.
+pub fn runKeyTool(rt: Runtime, allocator: std.mem.Allocator) void {
+    const Copy = struct {
+        fn copy(_: *anyopaque, text: [:0]const u8) void {
+            // 창이 없는 프로세스다 — 클립보드를 창 없이 연다.
+            Window.copyTextToClipboard(null, text);
+        }
+    };
+    var ctx: u8 = 0;
+    key_tool.run(rt, allocator, .{ .copier = .{ .ctx = &ctx, .copy_fn = Copy.copy }, .echo = true });
 }
 
 pub fn showFatalRunError(rt: Runtime, allocator: std.mem.Allocator, err: anyerror) void {

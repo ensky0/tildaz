@@ -1070,6 +1070,7 @@ perf 덤프에 한 줄이 붙어요.
 | [`tool/deadkey-check/deadkey-check_macos.sh`](tool/deadkey-check/deadkey-check_macos.sh) | 입력 소스 ABC 에서 Option+e · e → `é` (c3 a9) 가 들어오는지 |
 | [`tool/selection-check/selection-check_macos.sh`](tool/selection-check/selection-check_macos.sh) | 마우스 선택 · 오른쪽 클릭 · 더블 클릭이 클립보드와 앱에 남기는 것 (`[input] copy_on_select` 의 두 값 · [#656](https://github.com/ensky0/tildaz/issues/656)). 좌표는 앱 로그의 `renderer init: … scale= cell= pad=` 에서 읽는다. **클립보드를 잠깐 바꾸므로 순수 글자 말고 다른 형식 (HTML · RTF · 이미지 · 파일) 이 함께 있으면 멈춘다** — `pbpaste` 는 글자 형식만 읽어 나머지를 되돌릴 수 없다 (2026-10-10 에 빈 글자로 한 번, HTML 서식을 한 번 잃었다) |
 | [`tool/key-bytes-check_macos.sh`](tool/key-bytes-check_macos.sh) | `Ctrl` + 기호 · 숫자 · Space 의 PTY 바이트를 세 OS 공용 표 [`tool/key-bytes-cases.tsv`](tool/key-bytes-cases.tsv) 와 견줌 (legacy · mok2). 키는 `tool/input_macos.m` 로 keyCode + flags 를 보낸다 |
+| [`tool/key-tool-check_macos.sh`](tool/key-tool-check_macos.sh) | Key Identifier Tool ([#869](https://github.com/ensky0/tildaz/issues/869)) 과 다이얼로그의 입력기 ([#870](https://github.com/ensky0/tildaz/issues/870)) 를 모드별로 판정 — `key` (`tildaz --key` · stdout · 클립보드) · `menu` (`⋯` 메뉴 → 도구 · 도구가 뜬 동안 전역 hotkey) · `newinst` (새 인스턴스 창) · `ime` (2벌식) · `keys` (`[keys]` 에 새 이름 `cmd+;` · `cmd+home` · `ctrl+menu` 를 적고 실제로 탭이 생기고 닫히는지, macOS 에 없는 `printscreen` · `scrolllock` · `pause` 는 시작 안내가 거부하는지 — [#873](https://github.com/ensky0/tildaz/issues/873)). Linux · Windows 판의 짝이에요. 판정은 앱의 자세한 로그 한 줄이에요 (`[dialog] prompt state …` — `log.logPromptState`). 격리 config 폴더에서 돌고 dev TildaZ 가 떠 있으면 시작하지 않아요 |
 
 - **`key-bytes-check_macos.sh` 는 켜진 시스템 단축키를 보내지 않고 SKIP 해요.** `⌃Space` 를 보내면 사용자의 입력 소스가
   바뀌어요. `com.apple.symbolichotkeys` 를 읽는데, **항목이 없으면 macOS 기본값이 적용돼요** — 60 번 (`⌃Space`) 은
@@ -1112,6 +1113,28 @@ perf 덤프에 한 줄이 붙어요.
 - **VS Code 같은 창이 화면을 다 덮고 있으면 새 tildaz 창이 그 뒤에 떠요.** 그러면 `mac-input focus` 의 가운데 클릭이 그 창으로
   가요. 덮는 창을 줄이고 재요. 키가 닿았는지는 창 순서가 아니라 **앱 로그**로 확인해요 — ScreenCaptureKit 창 목록의 순서는 키가
   닿은 회차에도 tildaz 를 뒤로 냈어요 (같은 회차).
+- **`key-tool-check_macos.sh` 를 만들며 알게 된 것** (2026-12-06 · MacBook Pro M5 Pro · macOS 27.2 · [#869](https://github.com/ensky0/tildaz/issues/869)).
+  - **합성 키는 그때 맨 앞에 있는 앱으로 가요.** `mac-input send … --pid <pid>` 는 키마다 맨 앞 앱이 그 pid 인지 보고, 아니면
+    보내지 않고 끝나요 (종료 코드 6). `click … --pid` · `button` 은 그 자리의 맨 위 창이 그 pid 것인지 봐요.
+  - **수식키만 누른 상태는 `mac-input mods ctrl+shift` 로 만들고 `mods none` 으로 떼요** (`flagsChanged` 이벤트). 포커스는
+    `mac-input front` 로 따로 확인해요. 보내자마자 도구가 끝나면 이벤트가 가끔 안 닿아서 (10 번 중 3 번) 도구가 50 ms 기다려요.
+  - **F 키 칸을 넣지 않아요.** 평소 쓰는 릴리즈 판의 전역 hotkey (`F1` …) 가 그 키를 먼저 가져가 창을 띄워요. 도구는 같은 판의
+    hotkey 만 멈춰요. 첫 회차에서 `F1` 칸이 릴리즈 창을 띄웠어요.
+  - **`screencapture` 를 처음 부르면 macOS 가 화면 접근 확인 창을 띄워요.** 그 창이 포커스를 가져가 뒤의 키가 엉뚱한 데로 갔어요.
+    캡처는 사용자가 허용한 뒤에 써요.
+  - **클립보드는 `mac-input clip-save` · `clip-restore` 로 형식 전부를 저장했다 되돌려요.** `pbpaste` · `pbcopy` 는 글자만 다뤄서,
+    만드는 중에 사용자의 HTML 서식을 한 번 잃었어요. 수식키 없는 숫자 패드 Enter 도 Copy 예요.
+  - **입력 소스를 도구가 직접 바꾼 직후의 첫 한글 조합은 가끔 풀려 들어가요** (`ㅎㅏㄴ`). `ime` 모드는 첫 줄을 버리는 줄로 써요.
+  - **`/bin/zsh` 를 다른 경로로 복사한 것은 뜨자마자 죽어요.** shell 경로를 바꿔야 하면 `exec /bin/zsh` 를 부르는 스크립트를 둬요.
+- **다이얼로그 그림은 [`tool/dialog-shots/dialog-shots_macos.sh`](tool/dialog-shots/dialog-shots_macos.sh) 로 찍어요**
+  ([#872](https://github.com/ensky0/tildaz/issues/872)). Windows 목록과 같은 번호로 20장을 `tool/dialog-shots/macos/` 에 써요.
+  모드는 `key` · `worker` · `notice` · `perm` 이고, 인자가 없으면 전부예요 (2분쯤).
+  - **화면 영역으로 찍어요** (`screencapture -R`). 창만 찍으면 (`-l`) 유리 재질이 회색으로 나와요. 뒤 내용이 비치지 않게
+    찍는 순간에만 밝은 회색 창을 `NSFloatingWindowLevel` 로 깔아요 — 다이얼로그는 그 위에 떠요.
+  - **시작 안내는 터미널 창과 함께 떠요.** 창 목록에서 터미널 창을 크기로 빼지 않으면 그것을 다이얼로그로 잡아요.
+  - **창 폭은 본문의 가장 긴 줄을 따라가요.** config 경로가 길면 창도 넓어져서, 작업 폴더가 다르면 크기가 달라져요.
+  - About 은 경로에 홈 폴더 이름이 나와서 앱 사본과 임시 `HOME` 으로 띄워요.
+  - Key Identifier Tool 의 Copy 칸이 클립보드를 써요. 도구가 형식째 저장했다 되돌려요.
 
 # macOS — 키보드 layout 조회 실측 방법
 
@@ -1256,6 +1279,7 @@ macOS 의 `deadkey-check_macos.sh` 에 대응하는 도구 둘이에요 ([#583](
 | [`tool/actions-check_windows.ps1`](tool/actions-check_windows.ps1) | 공통 처리부 (`app_actions.zig`, [#692](https://github.com/ensky0/tildaz/issues/692)) 의 액션을 모드별로 판정 — `actions` (단축키 · Linux `headless-check_linux.sh actions` 의 짝) · `mouse` (`⋯` 메뉴 · `+` · Alt+`+`) · `cursor` (배치가 바뀐 직후 커서 · 남의 창 위 `Ctrl`) · `ime` (MS-IME 조합 중 메뉴 · 단축키) · `worker` (`-e` 없이 — 전역 hotkey · `Alt+F4` · config · log 열기). 판정은 로그 줄 · **자식 PowerShell 이 PID 파일에 적는 `WindowSize`** (어느 pane · 탭이 받았는지와 격자) · 창 사각형 · 커서 |
 | [`tool/selection-check/selection-check_windows.ps1`](tool/selection-check/selection-check_windows.ps1) | macOS 판의 여섯 칸 — 마우스 선택 · 오른쪽 클릭 · 더블 클릭이 클립보드와 앱에 남기는 것 (`[input] copy_on_select` 의 두 값 · [#656](https://github.com/ensky0/tildaz/issues/656)). **같은 칸을 Windows Terminal 에서도 돌려 견줘요** (`-Target wt`, `-WtCopyOnSelect` 면 WT 의 `copyOnSelect` 를 잠깐 `true` 로). tildaz 는 Windows 전용 칸 ⑦~⑪ 도 봐요 — 메뉴가 열린 채 오른쪽 클릭 · `Ctrl+Shift+C` · 메뉴 *Copy* · 비활성 pane 오른쪽 클릭 (pane 판정은 로그의 `focus by click` 과 pane 마다의 수신 파일). 좌표는 tildaz 는 로그의 `window initialized: dpi= cell=` 와 여백 `round(6 × dpi/96)`, WT 는 캡처에서 찾은 0 행 글자 범위예요. 수신자는 python 이 아닌 PowerShell 자식이에요 (`ENABLE_VIRTUAL_TERMINAL_INPUT` + `ReadFile`). 클립보드에 순수 글자 말고 다른 형식 (`HTML Format` 등) 이 있으면 멈춰요 |
 | [`tool/key-redraw-check_windows.ps1`](tool/key-redraw-check_windows.ps1) | 키가 화면을 바꾸는 장면이 **키 뒤 150 ms 에 이미 그려졌는지** 판정 ([#763](https://github.com/ensky0/tildaz/issues/763)) — 스크롤백을 올린 채 글자 · 에코 없는 글자 · `Ctrl+C` · 붙여넣기, MS-IME 조합 → 방향키 · Enter, 탭 전환, 메뉴 `↓` · `Esc`. 키 메시지는 그리기 게이트를 열지 않아서, 그리기 요청이 빠진 자리는 화면이 아예 안 바뀌어요. 150 ms 와 800 ms 사진을 견줘요. `-STA` 로 불러요 (클립보드) |
+| [`tool/key-tool-check_windows.ps1`](tool/key-tool-check_windows.ps1) | Key Identifier Tool ([#869](https://github.com/ensky0/tildaz/issues/869)) 과 캡처 창의 입력기 ([#870](https://github.com/ensky0/tildaz/issues/870)) 를 모드별로 판정 — `key` (`tildaz --key` · stdout) · `menu` (`⋯` 메뉴 → 도구 · 도구가 뜬 동안 전역 hotkey 가 멈추는지) · `newinst` (새 인스턴스 창) · `ime` (한글 모드). 캡처 창이 표준 컨트롤이라 칸 · 상태 줄 · 버튼의 글자와 활성 여부를 밖에서 읽고, 상태 줄의 색은 그 자리 화면의 빨간 픽셀로 봐요. 수식키는 누름과 뗌을 따로 보내요. 격리 `APPDATA` 에서 돌고 TildaZ 가 떠 있으면 시작하지 않아요. `leak` 은 메뉴의 Enter 가 셸에 새지 않는지 ([#871](https://github.com/ensky0/tildaz/issues/871)) 를 봐요. `keys` 는 `[keys]` 에 새 이름 (`ctrl+;` · `ctrl+home`) 을 적고 실제로 탭이 생기고 닫히는지 ([#873](https://github.com/ensky0/tildaz/issues/873)) 를 봐요. 터미널 화면을 견줄 때는 처음 사진 전에 포인터를 `⋯` 위에 둬요 — 메뉴를 누른 포인터가 거기 남아 버튼이 강조돼요. `-STA` 로 불러요 (클립보드) |
 
 ```powershell
 tool\deadkey-check\deadkey-check_windows.ps1 -Bin zig-out\bin\tildaz.exe          # 창 1 회 · 합성 키 · layout 잠깐
@@ -1396,6 +1420,9 @@ powershell.exe -NoProfile -STA -File tool\key-redraw-check_windows.ps1   # 창 1
   커서 판정을 새로 만들면 수정 전 판을 대조군으로 함께 돌려요.
 - **초기화 (`Ctrl+Shift+R`) 는 셸에 `Ctrl+L` (`0x0c`) 을 보내요** (`SessionCore.resetActive` — 프롬프트를 다시 그리게).
   자식이 `Read-Host` 면 그 글자가 다음 줄 앞에 담겨 `line \x0c fz` 가 돼요. 줄을 `^line <글자>` 로 맞추면 놓쳐요.
+- **⚠️ `[IO.File]` 같은 .NET 호출은 `Set-Location` 을 따르지 않아요.** 상대 경로가 PowerShell 의 현재 폴더가 아니라 프로세스의 현재 폴더에서 풀려요.
+  2026-12-05 [#869](https://github.com/ensky0/tildaz/issues/869) 회차에서 대조군 worktree 로 `Set-Location` 한 뒤 `[IO.File]::WriteAllText('src\…')` 로 한 줄을 뺐는데,
+  작업 checkout 의 파일이 고쳐졌어요. 그 worktree 는 안 바뀐 채 빌드돼서 대조군이 수정판과 같았고, 한 회차의 결론이 틀렸어요. 절대 경로로 써요.
 - **PowerShell 이 .NET 문자열 인자로 넘기는 `$null` 은 빈 문자열이에요.** `FindWindowW($null, '제목')` 은
   `FindWindowW("", '제목')` 이 되어 아무것도 못 찾아요. `[NullString]::Value` 로 넘겨요.
 - **콘솔 창의 `GetWindowThreadProcessId` 는 그 콘솔에 붙은 프로세스 pid 를 돌려줘요.** 보조 창 (폼 등) 을 띄운
@@ -1904,6 +1931,7 @@ A5 · A7 · A8 · A2, 2026-09-03 미니PC Firebat ZY-A8). 핵심은 **사용자 
 | [`tool/headless-check_linux.sh`](tool/headless-check_linux.sh) | 위를 엮은 회차 — `tabs` (Alt+1~9) · `confirm` · `prompt` (SIGTERM 펌프) · `scale` (배율) · `seat-replug` (#347 착탈) · `compositor-exit` (#613) · `launcher-fatal gnome\|cinnamon` · `actions` (#692 — 공통 처리부로 옮긴 액션을 단축키로 눌러 로그 줄 · `stty size` 로 판정) · `key-bytes` (#684 — 공용 표 [`tool/key-bytes-cases.tsv`](tool/key-bytes-cases.tsv)) |
 | [`tool/selection-check/selection-check_linux.sh`](tool/selection-check/selection-check_linux.sh) | 마우스 선택 · 오른쪽 · 가운데 클릭이 CLIPBOARD · PRIMARY · 앱에 남기는 것 ([#656](https://github.com/ensky0/tildaz/issues/656) · [#657](https://github.com/ensky0/tildaz/issues/657)). 판정은 같은 sway 에 붙은 `wl-paste` · `wl-paste --primary` 와 수신자 바이트. headless sway 를 격리 경로에 띄우므로 **이 Mac 의 lima VM 에서도** 같은 명령으로 돈다 (`--bin` 으로 크로스빌드 바이너리를 준다) |
 | [`tool/key-redraw-check_linux.sh`](tool/key-redraw-check_linux.sh) | 키가 화면을 바꾸는 장면을 **두 앱 판에 똑같이 보내 캡처를 견줘요** ([#763](https://github.com/ensky0/tildaz/issues/763) — Windows `key-redraw-check_windows.ps1` 의 짝). 스크롤백을 올린 채 글자 · 에코 없는 글자 · `Ctrl+C` · 붙여넣기 · dead key · 탭 · 명령 메뉴 · 한글 조합. 판정은 장면마다 기준판과 0 px 인지와, **앞 장면과 달라졌는지** (거짓 통과 검사) 예요 |
+| [`tool/key-tool-check_linux.sh`](tool/key-tool-check_linux.sh) | Key Identifier Tool ([#869](https://github.com/ensky0/tildaz/issues/869)) 과 다이얼로그의 입력기 ([#870](https://github.com/ensky0/tildaz/issues/870)) 를 모드별로 판정 — `key` (`tildaz --key` · stdout) · `menu` (`⋯` 메뉴 → 도구 · 마우스 Copy · Close · 클립보드 · 도구가 뜬 동안 전역 hotkey) · `newinst` (새 인스턴스 창) · `ime` (한글 모드 — 격리 fcitx5). Windows 판 `key-tool-check_windows.ps1` 의 짝이에요. **판정은 앱의 자세한 로그 한 줄이에요** (`[dialog] prompt state field="…" kind=… status="…" tone=… accept=…` — `log.logPromptState`). Linux 는 다이얼로그를 직접 그려서 창 안의 글자를 밖에서 읽을 수 없어요 |
 | [`tool/real-session-check_linux.sh`](tool/real-session-check_linux.sh) | **실제 세션**에서만 갈리는 것 — `hypr-scale 1.25 …` (다른 TTY 에 뜬 실제 Hyprland 에 붙어 배율별 띠 + foot 대조) · `hypr-height 1.25 60 50 40` (**한 배율 안에서** 논리 높이만 바꿔 원인이 우리 산술인지 가려요 — #619 를 이걸로 확정했어요) · `gnome` (GNOME 세션 안에서 fractional-scale 지원 통보 · 앱의 scale 소스 · #577 다이얼로그 캡처) |
 
 ```sh
@@ -2151,6 +2179,18 @@ grim shot.png                                                          # sway �
 - **`-e` 회차도 `config_N.toml` 이 있으면 읽어요** (만들지 않을 뿐이에요). 사용자 config 를 복사해 쓰면
   `width_percent = 50` 같은 창 설정이 따라와 창이 화면 절반이 돼요. 좌표를 계산하기 전에 로그의
   `terminal resized cols= rows=` 로 실제 격자를 확인해요.
+- **`key-tool-check_linux.sh` 를 돌리며 알게 된 것** (2026-12-05 · 노트북 Ryzen AI 7 350 · headless sway 1.12 · [#869](https://github.com/ensky0/tildaz/issues/869)).
+  - **sway 에서는 다이얼로그도 toplevel 이에요.** layer-shell 을 일부러 안 써서 (#454) `get_tree` 에 창이 하나 보여요.
+    "터미널 창이 안 떴다" 를 트리로 가르면 틀려요. 터미널을 만든 로그 (`terminal session created`) 가 없는지로 봐요.
+  - **자세한 로그는 `host.run` 이 켜요.** 그것을 거치지 않는 길 (`tildaz --key`) 은 `main.zig` 가 따로 켜요. 그 줄이 없던
+    동안은 도구가 상태 줄을 하나도 못 읽어 14 칸이 실패했어요 — 앱은 멀쩡했어요 (stdout 칸은 통과).
+  - **launcher 를 돌린 뒤의 worker 는 "TildaZ Autostart" 안내를 한 번 띄워요.** launcher 가 sway config 에 자동 실행
+    줄을 넣기 때문이에요. 안내가 키보드를 독점해서 뒤의 키가 다 거기로 가요. 도구는 시작할 때 안내가 떠 있으면 닫아요.
+  - **격리는 `HOME` · `XDG_DATA_HOME` 까지 해요.** `XDG_CONFIG_HOME` · `XDG_STATE_HOME` 만 돌리고 launcher 를 띄웠더니
+    실제 `~/.local/share/applications/tildaz-dev.instance0.desktop` 이 다시 써졌어요 (2026-12-03 회차).
+  - **입력기 결함 (#870) 은 compositor 마다 증상이 달라요.** 수정을 뺀 대조군이 KWin 에서는 다이얼로그에서 친 한글을
+    터미널에 넣었고, sway 에서는 다이얼로그를 한 번 띄운 뒤로 한글 입력이 아예 안 됐어요 (`ime` 모드 13/15 — 닫은 뒤의
+    한글 · 검색바 조합 두 칸). 그래서 headless sway 로는 KWin 의 증상 자체를 못 봐요. 수정판은 15/15 예요.
 - **`WAYLAND_DEBUG=1` 은 tildaz 에 안 먹어요** — 우리 Linux host 는 libwayland 가 아니라 소켓에 직접 쓰는 자체 client
   (`wayland_minimal.zig`) 라 그 환경변수를 보는 코드가 없어요. 보낸 요청을 봐야 하면 그 자리에 임시 로그를 심어요.
 - 끝나면 `echo quit > $R/vkbd.fifo` · 앱 `kill -TERM` · `swaymsg exit` · `rm -rf $R` 순서로 치우고 `pgrep -a tildaz` 로

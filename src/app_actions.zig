@@ -60,6 +60,7 @@ const pane_layout = @import("pane_layout.zig");
 const paths = @import("paths.zig");
 const perf = @import("perf.zig");
 const shell_validate = @import("shell_validate.zig");
+const key_tool = @import("key_tool.zig");
 const system_open = @import("system_open.zig");
 const tab_actions = @import("tab_actions.zig");
 const terminal_size = @import("font/terminal_size.zig");
@@ -110,6 +111,8 @@ pub fn run(host: anytype, action: config.ActionInput) bool {
         .open_config => openConfig(host),
         .open_log => openLog(host),
         .open_shortcuts => openShortcuts(host),
+        // 메뉴 전용이다 — `[keys]` 액션이 없어 이 자리로 오는 단축키는 없다 (#869).
+        .open_key_tool => keyTool(host),
         .dump_perf => perf.dumpAndReset(host.rt(), "snapshot"),
         .quit => host.quit(),
         .toggle_visibility => host.toggleVisibility(),
@@ -150,6 +153,7 @@ pub fn runMenuCommand(host: anytype, command: command_menu.Command) void {
         .open_config => openConfig(host),
         .open_log => openLog(host),
         .keyboard_shortcuts => openShortcuts(host),
+        .key_tool => keyTool(host),
         .about => host.showAbout(),
     }
 }
@@ -170,6 +174,7 @@ pub fn menuCommandShortcut(command: command_menu.Command) ?input_policy.Shortcut
         .open_config => .open_config,
         .open_log => .open_log,
         .keyboard_shortcuts => .open_shortcuts,
+        .key_tool => .open_key_tool,
         .about => .show_about,
     };
 }
@@ -290,6 +295,17 @@ pub fn openLog(host: anytype) void {
 pub fn openShortcuts(host: anytype) void {
     host.yieldTopmost();
     system_open.openInDefaultApp(host.rt(), host.allocator(), app_version.keyboard_shortcuts_url);
+}
+
+/// #869 — `Key Identifier Tool`. 캡처 창의 `Copy` 는 떠 있는 창의 복사 경로로 클립보드에 넣는다.
+pub fn keyTool(host: anytype) void {
+    const Copy = struct {
+        fn copy(ctx: *anyopaque, text: [:0]const u8) void {
+            const tabs: *tab_actions.Host = @ptrCast(@alignCast(ctx));
+            tabs.clipboard_copy(tabs, text);
+        }
+    };
+    key_tool.run(host.rt(), host.allocator(), .{ .copier = .{ .ctx = host.tabs(), .copy_fn = Copy.copy } });
 }
 
 // === pane ===

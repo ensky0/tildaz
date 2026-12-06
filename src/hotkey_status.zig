@@ -19,7 +19,95 @@ pub const HotkeyValidation = union(enum) {
     available,
     duplicate: u32,
     check_failed,
+    /// #869 — 키 이름 도구. config 에 적을 이름이 없는 키다 (볼륨 · 밝기 같은 미디어 키).
+    unsupported_key,
+    /// #869 — 키 이름 도구. 수식키만 누르고 있다. 키를 하나 더 눌러야 이름이 된다. 그 키가
+    /// 창까지 오지 않으면 (데스크톱 · 입력기가 먼저 가져가면) 이 문구가 그대로 남아 이유가 된다.
+    modifiers_held,
+    /// #869 — 키 이름 도구. 방금 이름을 복사했다. 창은 닫히지 않는다.
+    copied,
 };
+
+/// #869 — 캡처 창을 무엇에 쓰는가. 받는 키 · 상태 문구 후보 · 버튼 글자가 이것으로 갈린다.
+pub const Purpose = enum {
+    /// 새 인스턴스의 전역 hotkey 를 고른다. 전역 hotkey 로 쓸 수 있는 키만 받는다.
+    new_instance,
+    /// 누른 키의 config 이름을 알려 준다 (`Key Identifier Tool`). 이름이 있는 키는 다 받는다.
+    identify,
+};
+
+/// 이 결과에서 primary 버튼 (`Create` · `Copy`) 을 누를 수 있는가. 세 OS 가 같은 판정을 쓴다.
+pub fn accepts(result: HotkeyValidation) bool {
+    return switch (result) {
+        .available => true,
+        .duplicate, .check_failed, .unsupported_key, .modifiers_held => false,
+        // 복사한 이름은 그대로 남아 있다 — 다시 눌러도 된다.
+        .copied => true,
+    };
+}
+
+/// 상태 문구의 어조. 색이 이것으로 갈린다 — 문제는 빨강, 안내는 본문 색이다 (#869).
+/// 예전에는 문구가 모두 문제 (중복 · 확인 실패) 라 늘 빨강이었다. 키 이름 도구는 "복사했다" ·
+/// "키를 하나 더 누르라" 같은 안내도 같은 칸에 보여서, 빨강이면 오류로 읽힌다.
+pub const Tone = enum { notice, problem };
+
+pub fn tone(result: HotkeyValidation) Tone {
+    return switch (result) {
+        .available, .copied, .modifiers_held => .notice,
+        .duplicate, .check_failed, .unsupported_key => .problem,
+    };
+}
+
+/// #869 — 캡처 칸에 지금 보이는 것.
+pub const FieldKind = enum {
+    empty,
+    /// config 에 적을 이름. primary 버튼으로 고를 수 있는 것은 이것뿐이다.
+    name,
+    /// 쓸 수 없는 키의 이름. 보여 주기만 한다.
+    unusable,
+    /// 누르고 있는 수식키 (`ctrl+alt`). 키를 하나 더 눌러야 이름이 된다.
+    modifiers,
+};
+
+pub const ModifierChange = enum { keep, show, clear };
+
+/// #869 — 수식키 상태가 바뀌었을 때 캡처 칸을 어떻게 할지. 세 OS 가 같은 규칙을 쓴다.
+/// `old` · `new` 는 `config.CAPTURE_MOD_*` 비트다.
+///
+/// - 수식키를 **더 눌렀으면** 새 조합의 시작이다 — 칸에 수식키를 보인다. 누르자마자 보여야
+///   다음 키를 이어서 누른다 (2026-12-05 사용자 지시).
+/// - 뗐을 때: 칸에 이름이 잡혀 있으면 그대로 둔다. `ctrl+shift+t` 를 잡은 뒤 Shift 를 먼저
+///   떼도 이름이 `ctrl` 로 바뀌면 안 된다. 수식키만 보이던 칸은 뗀 만큼 줄이고, 다 떼면 비운다.
+pub fn onModifiers(kind: FieldKind, old: u32, new: u32) ModifierChange {
+    if (new & ~old != 0) return .show;
+    if (kind != .modifiers) return .keep;
+    return if (new == 0) .clear else .show;
+}
+
+/// #869 — Enter · Esc · Backspace 를 **창을 조작하는 키** (primary · 닫기 · 지우기) 로 볼 것인가.
+/// 세 OS 의 캡처 창이 같은 규칙을 쓴다. `modifiers` 는 `config.CAPTURE_MOD_*` 비트다.
+///
+/// 키 이름 도구는 수식키 없이 누를 때만 조작으로 본다. 수식키와 함께면 이름으로 잡는다 —
+/// `alt+enter` (전체화면) · `ctrl+shift+backspace` (글자 크기 되돌리기) 처럼 기본 단축키가 그
+/// 조합을 쓰는데, 늘 조작으로 보면 도구로 그 이름을 알 수 없다 (2026-12-06 사용자 지적). 새
+/// 인스턴스 창은 예전대로 수식키와 무관하게 조작으로 본다.
+pub fn isControlKey(purpose: Purpose, modifiers: u32) bool {
+    return purpose == .new_instance or modifiers == 0;
+}
+
+pub fn primaryLabel(purpose: Purpose) []const u8 {
+    return switch (purpose) {
+        .new_instance => messages.button_create,
+        .identify => messages.button_copy,
+    };
+}
+
+pub fn secondaryLabel(purpose: Purpose) []const u8 {
+    return switch (purpose) {
+        .new_instance => messages.button_cancel,
+        .identify => messages.button_close,
+    };
+}
 
 /// 다른 인스턴스 번호의 상한. `instances.max_config_index` 와 같아야 한다 — 그쪽 테스트가
 /// 대조한다 (이 모듈이 `instances.zig` 를 끌어오면 순수 모듈이 아니게 된다).
@@ -30,6 +118,9 @@ pub fn message(buf: []u8, result: HotkeyValidation) []const u8 {
         .available => "",
         .duplicate => |index| std.mem.print(buf, messages.new_instance_hotkey_duplicate_format, .{index}) catch messages.new_instance_hotkey_duplicate_fallback,
         .check_failed => messages.new_instance_hotkey_check_failed_msg,
+        .unsupported_key => messages.key_tool_unsupported_msg,
+        .modifiers_held => messages.key_tool_modifiers_held_msg,
+        .copied => messages.key_tool_copied_msg,
     };
 }
 
@@ -45,6 +136,20 @@ pub const candidates: [2 + max_index + 1][]const u8 = blk: {
     const final = list;
     break :blk final;
 };
+
+/// #869 — 키 이름 도구의 상태 문구 전부.
+pub const identify_candidates = [_][]const u8{
+    messages.key_tool_unsupported_msg,
+    messages.key_tool_modifiers_held_msg,
+    messages.key_tool_copied_msg,
+};
+
+pub fn candidatesFor(purpose: Purpose) []const []const u8 {
+    return switch (purpose) {
+        .new_instance => &candidates,
+        .identify => &identify_candidates,
+    };
+}
 
 pub fn Fit(comptime T: type) type {
     return struct {
@@ -64,12 +169,13 @@ pub fn Fit(comptime T: type) type {
 ///
 /// `measurer` 는 두 메서드를 가진다 — `naturalWidth(text) T` (한 줄로 둔 폭) 와
 /// `wrappedHeight(text, width: T) T` (그 폭에서 줄바꿈한 높이).
-pub fn fit(comptime T: type, measurer: anytype, cap: T) Fit(T) {
+pub fn fit(comptime T: type, measurer: anytype, cap: T, purpose: Purpose) Fit(T) {
+    const texts = candidatesFor(purpose);
     var longest: T = 0;
-    for (candidates) |text| longest = @max(longest, measurer.naturalWidth(text));
+    for (texts) |text| longest = @max(longest, measurer.naturalWidth(text));
     const width = @min(longest, cap);
     var height: T = 0;
-    for (candidates) |text| height = @max(height, measurer.wrappedHeight(text, width));
+    for (texts) |text| height = @max(height, measurer.wrappedHeight(text, width));
     return .{ .width = width, .height = height };
 }
 
@@ -95,6 +201,54 @@ test "#721 candidates cover every status message that can appear" {
     try std.testing.expect(has(message(&tiny, .{ .duplicate = 3 })));
 }
 
+test "#869 identify candidates cover every status message the key tool can show" {
+    var buf: [128]u8 = undefined;
+    // 이름이 잡힌 키에는 문구가 없다 — 도구는 이름만 알려 준다. 어디에 쓸지는 사용자가 정한다.
+    try std.testing.expectEqualStrings("", message(&buf, .available));
+    for ([_]HotkeyValidation{ .unsupported_key, .modifiers_held, .copied }) |result| {
+        var found = false;
+        for (candidatesFor(.identify)) |c| found = found or std.mem.eql(u8, c, message(&buf, result));
+        try std.testing.expect(found);
+    }
+    try std.testing.expect(!accepts(.unsupported_key));
+    try std.testing.expect(accepts(.copied));
+    // 안내는 본문 색, 문제만 빨강이다. primary 를 누를 수 없는 문구는 모두 문제다.
+    try std.testing.expect(!accepts(.modifiers_held));
+    try std.testing.expectEqual(Tone.notice, tone(.modifiers_held));
+    try std.testing.expectEqual(Tone.notice, tone(.copied));
+    try std.testing.expectEqual(Tone.problem, tone(.unsupported_key));
+    try std.testing.expectEqual(Tone.problem, tone(.{ .duplicate = 0 }));
+    try std.testing.expectEqual(Tone.problem, tone(.check_failed));
+    try std.testing.expect(accepts(.available));
+    try std.testing.expect(!accepts(.check_failed));
+    try std.testing.expectEqualStrings("Copy", primaryLabel(.identify));
+    try std.testing.expectEqualStrings("Create", primaryLabel(.new_instance));
+}
+
+test "#869 Enter · Esc · Backspace operate the tool only without a modifier" {
+    try std.testing.expect(isControlKey(.identify, 0));
+    try std.testing.expect(!isControlKey(.identify, 0x1));
+    try std.testing.expect(!isControlKey(.identify, 0x4));
+    // 새 인스턴스 창은 예전대로다.
+    try std.testing.expect(isControlKey(.new_instance, 0));
+    try std.testing.expect(isControlKey(.new_instance, 0x2));
+}
+
+test "#869 modifiers show the moment they go down, and a captured name survives their release" {
+    // 빈 칸에서 Ctrl 을 누른다 → 보인다. Alt 를 더 누른다 → 다시 보인다.
+    try std.testing.expectEqual(ModifierChange.show, onModifiers(.empty, 0, 0x2));
+    try std.testing.expectEqual(ModifierChange.show, onModifiers(.modifiers, 0x2, 0x3));
+    // 수식키만 보이던 칸: 하나 떼면 남은 것으로 줄고, 다 떼면 비운다.
+    try std.testing.expectEqual(ModifierChange.show, onModifiers(.modifiers, 0x3, 0x2));
+    try std.testing.expectEqual(ModifierChange.clear, onModifiers(.modifiers, 0x2, 0));
+    // 이름이 잡힌 뒤 수식키를 떼는 것은 건드리지 않는다 (`ctrl+shift+t` → Shift 를 먼저 뗀다).
+    try std.testing.expectEqual(ModifierChange.keep, onModifiers(.name, 0x6, 0x2));
+    try std.testing.expectEqual(ModifierChange.keep, onModifiers(.name, 0x2, 0));
+    try std.testing.expectEqual(ModifierChange.keep, onModifiers(.unusable, 0x2, 0));
+    // 이름이 잡힌 뒤 수식키를 다시 누르면 새 조합이다.
+    try std.testing.expectEqual(ModifierChange.show, onModifiers(.name, 0, 0x2));
+}
+
 /// 글자 하나가 폭 1 · 줄 높이 10 인 측정기. 줄바꿈은 낱말 경계 없이 폭으로만 나눈다 —
 /// 규칙 함수만 보는 테스트라 그것으로 충분하다.
 const FixedMeasurer = struct {
@@ -110,7 +264,7 @@ const FixedMeasurer = struct {
 test "#721 fit keeps every candidate on one line when the longest fits the cap" {
     var longest: usize = 0;
     for (candidates) |c| longest = @max(longest, c.len);
-    const got = fit(i32, FixedMeasurer{}, 1000);
+    const got = fit(i32, FixedMeasurer{}, 1000, .new_instance);
     try std.testing.expectEqual(@as(i32, @intCast(longest)), got.width);
     try std.testing.expectEqual(@as(i32, 10), got.height);
 }
@@ -120,7 +274,7 @@ test "#721 fit wraps at the cap and reserves the tallest candidate" {
     for (candidates) |c| longest = @max(longest, c.len);
     // 가장 긴 후보보다 좁은 폭 — 그 폭에서 줄바꿈하고, 가장 긴 후보의 줄 수만큼 잡는다.
     const cap: i32 = @intCast(longest - 1);
-    const got = fit(i32, FixedMeasurer{}, cap);
+    const got = fit(i32, FixedMeasurer{}, cap, .new_instance);
     try std.testing.expectEqual(cap, got.width);
     const rows: i32 = @intCast((longest + longest - 2) / (longest - 1));
     try std.testing.expectEqual(10 * rows, got.height);

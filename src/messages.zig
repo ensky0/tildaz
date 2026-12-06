@@ -70,6 +70,9 @@ comptime {
 pub const button_ok = "OK";
 pub const button_cancel = "Cancel";
 pub const button_create = "Create";
+/// #869 — 키 이름 도구의 두 버튼.
+pub const button_copy = "Copy";
+pub const button_close = "Close";
 
 pub const config_error_title = "TildaZ Config Error";
 pub const about_title = "About TildaZ";
@@ -99,6 +102,8 @@ pub const command_full_screen = "Toggle Full Screen";
 pub const command_open_config = "Open Config";
 pub const command_open_log = "Open Log";
 pub const command_keyboard_shortcuts = "Keyboard Shortcuts";
+/// #869 — 누른 키의 config 이름을 알려 주는 창을 연다. 다이얼로그 제목과 같은 글자다.
+pub const command_key_tool = "Key Identifier Tool";
 pub const command_about = "About TildaZ";
 
 /// #646 — 검색바 입력칸이 비어 있을 때의 안내문. **앱 UI 라 영어다** (AGENTS.md 의
@@ -279,6 +284,8 @@ pub const help_text =
     \\                   Add, remove, or tidy up what TildaZ puts in your desktop's
     \\                   shortcut and startup settings, then exit. Linux only.
     \\  --autostart      Start the way the desktop session starts TildaZ.
+    \\  --key            Open the Key Identifier Tool, then exit. It shows the config
+    \\                   name of the key you press.
     \\  -v, --version    Print the version, then exit.
     \\  -h, --help       Print this help, then exit.
     \\
@@ -700,8 +707,12 @@ pub const config_notice_font_replaced_format = "  font.family" ++ config_notice_
 pub const config_notice_font_dropped_format = "  font.glyph_fallback" ++ config_notice_item_sep ++ "\"{s}\" is not installed, dropped";
 pub const config_notice_key_reason_unknown = "unknown key";
 pub const config_notice_key_reason_needs_modifier = "needs a modifier";
-pub const config_notice_key_reason_position_aliased = "left/right is not distinguished on macOS";
-pub const config_notice_key_reason_position_absent = "needs left or right on macOS";
+/// macOS 에서만 나오는 두 이유다 (`physical_key.zig` 머리 주석의 "겹침" · "부재").
+/// 겹침 — PrintScreen · ScrollLock · Pause 는 macOS 에 F13 · F14 · F15 로 온다.
+/// 부재 — F21~F24 와 일본어 전환 키는 macOS 에 없다.
+/// 예전 문구는 좌우 구별을 말해서 뜻과 달랐다 (#875).
+pub const config_notice_key_reason_position_aliased = "macOS sends this key as F13, F14 or F15";
+pub const config_notice_key_reason_position_absent = "macOS has no such key";
 pub const config_notice_key_reason_not_text = "not a text value";
 pub const config_notice_key_reason_too_many = "too many key bindings";
 
@@ -926,6 +937,19 @@ pub const new_instance_hotkey_duplicate_fallback =
     "Already used by another TildaZ instance.";
 pub const new_instance_hotkey_check_failed_msg =
     "Could not check existing TildaZ hotkeys.";
+/// #869 — 키 이름 도구 (`Key Identifier Tool`). 메뉴 항목과 `tildaz --key` 가 띄운다.
+pub const key_tool_title = command_key_tool;
+pub const key_tool_prompt_msg =
+    "Press a key or a key combination.\n\nIts name for the config file appears below.";
+pub const key_tool_unsupported_msg = "This key cannot be used as a shortcut.";
+/// 쓸 수 없는 키를 칸에 보여 줄 때, OS 가 키 이름을 주지 않으면 키 코드를 적는다.
+pub const key_tool_unnamed_key_format = "key code {d}";
+/// 수식키만 누르고 있을 때. 뒤 문장은 남이 가져가는 조합 (`Ctrl+Space` 등) 의 이유다 — 그런
+/// 키는 창까지 오지 않아서 따로 알릴 시점이 없다.
+pub const key_tool_modifiers_held_msg =
+    "Now press another key. If nothing appears, your desktop or input method is using that combination.";
+pub const key_tool_copied_msg = "Copied.";
+
 pub const new_instance_create_failed_format = "The new TildaZ instance could not be created.\n\n{s}";
 pub const new_instance_create_failed_fallback_msg = "The new TildaZ instance could not be created.";
 

@@ -11,7 +11,7 @@
 | Close tab (all its panes) | Ctrl+Shift+W | Cmd+W |
 | Go to tab 1–9 | Alt+1–9 | Cmd+1–9 |
 | Previous / next tab | Ctrl+Shift+[ / ] | Shift+Cmd+[ / ] |
-| Split pane (new pane on that side) | Ctrl+Shift+←/→/↑/↓ | Option+Cmd+←/→/↑/↓ |
+| Split pane (new pane on that side) | Ctrl+Shift+←/→/↑/↓ | Opt+Cmd+←/→/↑/↓ |
 | Move focus to a pane | Alt+←/→/↑/↓ | Cmd+←/→/↑/↓ |
 | Resize pane by one cell | Shift+Alt+←/→/↑/↓ | Shift+Cmd+←/→/↑/↓ |
 | Equalize panes | Shift+Alt+0 | Shift+Cmd+0 |

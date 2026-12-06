@@ -27,6 +27,7 @@
 const std = @import("std");
 const Runtime = @import("../runtime.zig").Runtime;
 const config = @import("../config.zig");
+const physical_key = @import("../physical_key.zig");
 const objc = @import("../macos_objc.zig");
 const dialog = @import("../dialog.zig");
 const hotkey_status = @import("../hotkey_status.zig");
@@ -105,8 +106,12 @@ const DismissMonitorBlock = extern struct {
 };
 extern const _NSConcreteGlobalBlock: anyopaque;
 extern const NSFontWeightMedium: f64;
+extern const NSFontWeightSemibold: f64;
 const BLOCK_IS_GLOBAL: c_int = 1 << 28;
 const NSEventMaskKeyDown: u64 = 1 << 10;
+/// 수식키 변화 (`flagsChanged`) 의 마스크와 이벤트 종류 (#869).
+const NSEventMaskFlagsChanged: u64 = 1 << 12;
+const NSEventTypeFlagsChanged: c_ulong = 12;
 const kVK_Return: u16 = 36;
 const kVK_Escape: u16 = 53;
 const kVK_KeypadEnter: u16 = 76;
@@ -169,68 +174,192 @@ var prompt_status: objc.id = null;
 var prompt_create_button: objc.id = null;
 var prompt_capture_buf: [64]u8 = undefined;
 var prompt_capture_len: usize = 0;
+/// #869 — 캡처 칸에 지금 보이는 것과 마지막으로 본 수식키 상태. 수식키를 눌렀는지 뗐는지,
+/// 뗄 때 칸을 건드려도 되는지를 가른다 (`hotkey_status.onModifiers`).
+var prompt_field_kind: hotkey_status.FieldKind = .empty;
+var prompt_modifiers: u32 = 0;
 var prompt_validator: ?dialog.HotkeyValidator = null;
+/// #869 — 창에 지금 보이는 글자의 사본. 검사 도구가 읽는 로그 줄 (`logPromptState`) 에만 쓴다.
+/// 창을 직접 그려서 밖에서는 칸의 글자를 읽을 수 없다.
+var prompt_shown_field_buf: [64]u8 = undefined;
+var prompt_shown_field_len: usize = 0;
+var prompt_shown_status_buf: [256]u8 = undefined;
+var prompt_shown_status_len: usize = 0;
+var prompt_shown_tone: hotkey_status.Tone = .notice;
+var prompt_shown_accept: bool = false;
+
+/// 캡처 창에 지금 보이는 것을 자세한 로그에 남긴다 (`log.logPromptState` — 검사 도구가 읽는다).
+fn logPromptState() void {
+    log.logPromptState(
+        prompt_shown_field_buf[0..prompt_shown_field_len],
+        @tagName(prompt_field_kind),
+        prompt_shown_status_buf[0..prompt_shown_status_len],
+        @tagName(prompt_shown_tone),
+        prompt_shown_accept,
+    );
+}
+
+/// 상태 줄을 비우고 primary 버튼을 막는다 — 고를 것이 없는 상태다.
+fn clearPromptStatus() void {
+    setPromptCreateEnabled(false);
+    setPromptStatusText("");
+    logPromptState();
+}
 
 fn updatePromptValidation() bool {
     if (prompt_capture_len == 0) {
-        setPromptCreateEnabled(false);
-        setPromptStatusText("");
+        clearPromptStatus();
         return false;
     }
     const result = if (prompt_validator) |validator|
         validator.validate(prompt_capture_buf[0..prompt_capture_len])
     else
         dialog.HotkeyValidation.check_failed;
-    const available = switch (result) {
-        .available => true,
-        else => false,
-    };
+    return setPromptStatus(result);
+}
+
+/// 캡처 창의 상태 칸과 primary 버튼을 한 결과로 맞춘다. 반환 = primary 를 누를 수 있는가.
+fn setPromptStatus(result: dialog.HotkeyValidation) bool {
+    const available = hotkey_status.accepts(result);
     setPromptCreateEnabled(available);
     var status_buf: [256]u8 = undefined;
     const status = dialog.hotkeyValidationMessage(&status_buf, result);
+    setPromptStatusTone(hotkey_status.tone(result));
     setPromptStatusText(status);
+    logPromptState();
     return available;
+}
+
+/// #869 — 상태 문구의 색. 문제는 빨강, 안내는 본문 색 (`labelColor`) 이다.
+fn setPromptStatusTone(status_tone: hotkey_status.Tone) void {
+    prompt_shown_tone = status_tone;
+    if (prompt_status == null) return;
+    const NSColor = objc.getClass("NSColor");
+    const getColor = objc.objcSend(fn (objc.Class, objc.SEL) callconv(.c) objc.id);
+    const name: [*:0]const u8 = switch (status_tone) {
+        .problem => "systemRedColor",
+        .notice => "labelColor",
+    };
+    const color = getColor(NSColor, objc.sel(name)) orelse return;
+    const setColor = objc.objcSend(fn (objc.id, objc.SEL, objc.id) callconv(.c) void);
+    setColor(prompt_status, objc.sel("setTextColor:"), color);
+}
+
+/// #869 — 캡처 창의 primary (버튼 · Return) 를 **창을 닫지 않고** 처리했는가. 키 이름 도구가
+/// 이 길이다: 그 자리에서 복사하고 다음 키를 기다린다. false 면 호출자가 예전대로 창을 닫는다.
+fn promptAcceptedInPlace() bool {
+    const validator = prompt_validator orelse return false;
+    if (validator.accept_fn == null) return false;
+    // 잡힌 키가 없으면 아무 일도 하지 않는다 — 상태 칸의 안내 ("쓸 수 없는 키") 를 지우지 않는다.
+    if (prompt_capture_len == 0) return true;
+    if (!updatePromptValidation()) return true; // 누를 수 없는 상태 — 닫지도 않는다.
+    _ = validator.acceptInPlace(prompt_capture_buf[0..prompt_capture_len]);
+    _ = setPromptStatus(.copied);
+    return true;
 }
 
 fn promptMonitorInvoke(_: *DismissMonitorBlock, event: objc.id) callconv(.c) objc.id {
     if (event == null) return null;
+    // #869 — 수식키 변화 (`flagsChanged`). 키 이름 도구만 쓴다: 누른 순간 칸에 수식키를 보인다.
+    // 규칙은 `hotkey_status.onModifiers` 가 정한다. 이벤트는 그대로 흘려보낸다.
+    const typeOf = objc.objcSend(fn (objc.id, objc.SEL) callconv(.c) c_ulong);
+    if (typeOf(event, objc.sel("type")) == NSEventTypeFlagsChanged) {
+        const purpose_now: hotkey_status.Purpose = if (prompt_validator) |v| v.purpose else .new_instance;
+        if (purpose_now == .identify) {
+            const flagsNow = objc.objcSend(fn (objc.id, objc.SEL) callconv(.c) c_ulong);
+            const now = captureModifiers(flagsNow(event, objc.sel("modifierFlags")));
+            const old = prompt_modifiers;
+            prompt_modifiers = now;
+            switch (hotkey_status.onModifiers(prompt_field_kind, old, now)) {
+                .keep => {},
+                .show => {
+                    var buf: [32]u8 = undefined;
+                    prompt_capture_len = 0;
+                    setPromptFieldText(config.modifiersText(&buf, now));
+                    prompt_field_kind = .modifiers;
+                    _ = setPromptStatus(.modifiers_held);
+                },
+                .clear => {
+                    prompt_capture_len = 0;
+                    setPromptFieldText("");
+                    prompt_field_kind = .empty;
+                    clearPromptStatus();
+                },
+            }
+        }
+        return event;
+    }
     const keyCodeOf = objc.objcSend(fn (objc.id, objc.SEL) callconv(.c) u16);
     const keycode = keyCodeOf(event, objc.sel("keyCode"));
     const app = sharedApp();
-    if (keycode == kVK_Escape) {
-        if (app != null) {
-            const stopModal = objc.objcSend(fn (objc.id, objc.SEL, c_long) callconv(.c) void);
-            stopModal(app, objc.sel("stopModalWithCode:"), 1001);
-        }
-        return null;
-    }
-    if (keycode == kVK_Return or keycode == kVK_KeypadEnter) {
-        if (updatePromptValidation() and app != null) {
-            const stopModal = objc.objcSend(fn (objc.id, objc.SEL, c_long) callconv(.c) void);
-            stopModal(app, objc.sel("stopModalWithCode:"), 1000);
-        }
-        return null;
-    }
-    if (keycode == 51) { // kVK_Delete
-        prompt_capture_len = 0;
-        setPromptFieldText("");
-        _ = updatePromptValidation();
-        return null;
-    }
-
     const flagsOf = objc.objcSend(fn (objc.id, objc.SEL) callconv(.c) c_ulong);
-    const flags = flagsOf(event, objc.sel("modifierFlags"));
+    const modifiers = captureModifiers(flagsOf(event, objc.sel("modifierFlags")));
+    // #869 — Enter · Esc · Delete 는 창을 조작한다. 키 이름 도구는 수식키 없이 누를 때만 그렇고,
+    // 수식키와 함께면 아래에서 이름으로 잡는다 (`hotkey_status.isControlKey`).
+    const control_purpose: hotkey_status.Purpose = if (prompt_validator) |v| v.purpose else .new_instance;
+    if (hotkey_status.isControlKey(control_purpose, modifiers)) {
+        if (keycode == kVK_Escape) {
+            if (app != null) {
+                const stopModal = objc.objcSend(fn (objc.id, objc.SEL, c_long) callconv(.c) void);
+                stopModal(app, objc.sel("stopModalWithCode:"), 1001);
+            }
+            return null;
+        }
+        if (keycode == kVK_Return or keycode == kVK_KeypadEnter) {
+            if (promptAcceptedInPlace()) return null;
+            if (updatePromptValidation() and app != null) {
+                const stopModal = objc.objcSend(fn (objc.id, objc.SEL, c_long) callconv(.c) void);
+                stopModal(app, objc.sel("stopModalWithCode:"), 1000);
+            }
+            return null;
+        }
+        if (keycode == 51) { // kVK_Delete
+            prompt_capture_len = 0;
+            prompt_field_kind = .empty;
+            setPromptFieldText("");
+            _ = updatePromptValidation();
+            return null;
+        }
+    }
+    // #869 — 받는 키는 창의 쓰임새가 정한다 (새 인스턴스 · 키 이름 도구).
+    const purpose: hotkey_status.Purpose = if (prompt_validator) |v| v.purpose else .new_instance;
+    // macOS 의 keyCode 는 자리다 — 라벨 이름이 없는 키는 그 자리로 이름을 낸다.
+    switch (config.captureKey(&prompt_capture_buf, keycode, modifiers, physical_key.fromMacKeyCode(keycode), purpose)) {
+        .name => |captured| {
+            prompt_capture_len = captured.len;
+            prompt_field_kind = .name;
+            setPromptFieldText(captured);
+            _ = updatePromptValidation();
+        },
+        // 수식키는 keyDown 으로 오지 않는다 — `flagsChanged` 가 따로 알린다 (위).
+        .ignore, .modifier => {},
+        .unsupported => {
+            // 무슨 키였는지는 보여 준다 — 칸이 비면 눌린 것인지조차 알 수 없다. 음량 키는
+            // Linux · Windows 와 같은 이름으로 보인다 (`config.macUnnamedKeyLabel`). macOS 는 키
+            // 이름을 주는 API 가 없어 나머지는 키 코드를 적는다. `prompt_capture_len` 은 0 으로
+            // 둔다 — 칸의 글자는 config 이름이 아니라서 고를 수 없다.
+            prompt_capture_len = 0;
+            prompt_field_kind = .unusable;
+            var name_buf: [32]u8 = undefined;
+            const key_name = config.macUnnamedKeyLabel(keycode) orelse
+                (std.mem.print(&name_buf, messages.key_tool_unnamed_key_format, .{keycode}) catch "");
+            // 누르고 있는 수식키를 앞에 붙인다 (`ctrl+key code 10`) — `config.unusableKeyText`.
+            var shown_buf: [96]u8 = undefined;
+            setPromptFieldText(config.unusableKeyText(&shown_buf, modifiers, key_name));
+            _ = setPromptStatus(.unsupported_key);
+        },
+    }
+    return null;
+}
+
+/// `NSEvent.modifierFlags` → `config.CAPTURE_MOD_*`.
+fn captureModifiers(flags: c_ulong) u32 {
     var modifiers: u32 = 0;
     if ((flags & (1 << 19)) != 0) modifiers |= config.CAPTURE_MOD_ALT;
     if ((flags & (1 << 18)) != 0) modifiers |= config.CAPTURE_MOD_CTRL;
     if ((flags & (1 << 17)) != 0) modifiers |= config.CAPTURE_MOD_SHIFT;
     if ((flags & (1 << 20)) != 0) modifiers |= config.CAPTURE_MOD_PRIMARY;
-    if (config.capturedHotkeyText(&prompt_capture_buf, keycode, modifiers)) |captured| {
-        prompt_capture_len = captured.len;
-        setPromptFieldText(captured);
-        _ = updatePromptValidation();
-    }
-    return null;
+    return modifiers;
 }
 
 var prompt_monitor_descriptor: BlockDescriptor = .{ .reserved = 0, .size = @sizeOf(DismissMonitorBlock) };
@@ -246,16 +375,21 @@ fn addPromptMonitor() objc.id {
     prompt_monitor_block.isa = &_NSConcreteGlobalBlock;
     const NSEvent = objc.getClass("NSEvent");
     const add = objc.objcSend(fn (objc.Class, objc.SEL, u64, *DismissMonitorBlock) callconv(.c) objc.id);
-    return add(NSEvent, objc.sel("addLocalMonitorForEventsMatchingMask:handler:"), NSEventMaskKeyDown, &prompt_monitor_block);
+    // #869 — 수식키 변화도 받는다. 키 이름 도구가 "수식키만 누르고 있다" 를 알리는 데 쓴다.
+    return add(NSEvent, objc.sel("addLocalMonitorForEventsMatchingMask:handler:"), NSEventMaskKeyDown | NSEventMaskFlagsChanged, &prompt_monitor_block);
 }
 
 fn setPromptFieldText(text: []const u8) void {
+    prompt_shown_field_len = @min(text.len, prompt_shown_field_buf.len);
+    @memcpy(prompt_shown_field_buf[0..prompt_shown_field_len], text[0..prompt_shown_field_len]);
     if (prompt_field == null) return;
     const set = objc.objcSend(fn (objc.id, objc.SEL, objc.id) callconv(.c) void);
     set(prompt_field, objc.sel("setStringValue:"), nsStringFromSlice(text));
 }
 
 fn setPromptStatusText(text: []const u8) void {
+    prompt_shown_status_len = @min(text.len, prompt_shown_status_buf.len);
+    @memcpy(prompt_shown_status_buf[0..prompt_shown_status_len], text[0..prompt_shown_status_len]);
     if (prompt_status == null) return;
     const set = objc.objcSend(fn (objc.id, objc.SEL, objc.id) callconv(.c) void);
     set(prompt_status, objc.sel("setStringValue:"), nsStringFromSlice(text));
@@ -444,6 +578,9 @@ fn dialogActionPressed(_: objc.id, _: objc.SEL, sender: objc.id) callconv(.c) vo
         if (dialog_inline_action) |run| run();
         return;
     }
+
+    // #869 — 키 이름 도구의 `Copy`. 복사하고 창을 그대로 둔다.
+    if (response == 1000 and promptAcceptedInPlace()) return;
 
     const app = sharedApp();
     if (app == null) return;
@@ -1453,8 +1590,8 @@ pub fn promptHotkey(rt: Runtime, allocator: std.mem.Allocator, title: []const u8
     };
     setMessage(alert, title);
     setStyle(alert, 1);
-    _ = addButton(alert, messages.button_create);
-    _ = addButton(alert, messages.button_cancel);
+    _ = addButton(alert, hotkey_status.primaryLabel(validator.purpose));
+    _ = addButton(alert, hotkey_status.secondaryLabel(validator.purpose));
     setButtonEsc(alert, 1);
 
     const NSTextField = objc.getClass("NSTextField");
@@ -1471,6 +1608,21 @@ pub fn promptHotkey(rt: Runtime, allocator: std.mem.Allocator, title: []const u8
         setBool(label, objc.sel("setSelectable:"), false);
         setBool(label, objc.sel("setBezeled:"), false);
         setBool(label, objc.sel("setDrawsBackground:"), false);
+    }
+    // 글꼴은 Windows 와 같은 크기 · 굵기다 — 키 이름 칸은 조금 크고 약간 굵게, 상태 줄은 본문
+    // 크기. 정하지 않으면 AppKit 기본 (13pt) 이라 본문 (15pt) 보다 작게 나온다 (#869). 상태 줄의
+    // 글꼴은 아래 `hotkey_status.fit` 이 재기 **전에** 정한다 — 잰 글꼴과 그릴 글꼴이 같아야 한다.
+    {
+        const NSFont = objc.getClass("NSFont");
+        const weighted = objc.objcSend(fn (objc.Class, objc.SEL, f64, f64) callconv(.c) objc.id);
+        const plain = objc.objcSend(fn (objc.Class, objc.SEL, f64) callconv(.c) objc.id);
+        const setFont = objc.objcSend(fn (objc.id, objc.SEL, objc.id) callconv(.c) void);
+        if (weighted(NSFont, objc.sel("systemFontOfSize:weight:"), @floatFromInt(ui_metrics.DIALOG_CAPTURE_FONT_PT), NSFontWeightSemibold)) |font| {
+            setFont(field, objc.sel("setFont:"), font);
+        }
+        if (plain(NSFont, objc.sel("systemFontOfSize:"), @floatFromInt(ui_metrics.DIALOG_BODY_FONT_PT))) |font| {
+            setFont(status, objc.sel("setFont:"), font);
+        }
     }
     const setAlignment = objc.objcSend(fn (objc.id, objc.SEL, c_long) callconv(.c) void);
     setAlignment(field, objc.sel("setAlignment:"), 1); // NSTextAlignmentCenter
@@ -1494,7 +1646,7 @@ pub fn promptHotkey(rt: Runtime, allocator: std.mem.Allocator, title: []const u8
     // 세 OS 공통 규칙으로 자리를 정한다 — 짧으면 한 줄로 두고 창을 그만큼 넓히되 본문 기본
     // 폭까지, 넘으면 그 폭에서 줄바꿈. 높이는 후보 중 최대라 키를 눌러도 창이 안 바뀐다.
     const status_cap = dialogPreferredAccessoryWidth(dialogVisibleFrame().w);
-    const status_fit = hotkey_status.fit(f64, StatusFieldMeasurer{ .field = status }, status_cap);
+    const status_fit = hotkey_status.fit(f64, StatusFieldMeasurer{ .field = status }, status_cap, validator.purpose);
     // 재느라 바꾼 글자를 비워 둔다 — 첫 키를 누르기 전에는 상태 문구가 없다.
     const setStr = objc.objcSend(fn (objc.id, objc.SEL, objc.id) callconv(.c) void);
     setStr(status, objc.sel("setStringValue:"), nsStringFromSlice(""));
@@ -1505,8 +1657,8 @@ pub fn promptHotkey(rt: Runtime, allocator: std.mem.Allocator, title: []const u8
     const prompt_controls_h = status_h + field_gap + field_h;
     const prompt_body_gap = 16.0;
     const actions = [_]DialogAction{
-        .{ .title = messages.button_cancel, .response = 1001, .key_equivalent = "\x1b" },
-        .{ .title = messages.button_create, .response = 1000, .key_equivalent = "\r" },
+        .{ .title = hotkey_status.secondaryLabel(validator.purpose), .response = 1001, .key_equivalent = "\x1b" },
+        .{ .title = hotkey_status.primaryLabel(validator.purpose), .response = 1000, .key_equivalent = "\r" },
     };
     const attached = attachBrandedContent(
         alert,
@@ -1532,9 +1684,18 @@ pub fn promptHotkey(rt: Runtime, allocator: std.mem.Allocator, title: []const u8
     prompt_status = status;
     prompt_create_button = attached.primary_button;
     prompt_capture_len = 0;
+    prompt_field_kind = .empty;
+    prompt_modifiers = 0;
     prompt_validator = validator;
     defer prompt_validator = null;
+    prompt_shown_field_len = 0;
+    prompt_shown_status_len = 0;
+    prompt_shown_tone = .notice;
     setPromptCreateEnabled(false);
+
+    // #869 — 검사 도구가 창이 뜨고 닫힌 때를 안다. Linux 캡처 창이 남기는 줄과 같은 글자다.
+    log.appendLineVerbose("dialog", "open prompt title={s}", .{title});
+    defer log.appendLineVerbose("dialog", "dismiss kind=prompt", .{});
 
     const monitor = addPromptMonitor();
     defer removeDismissMonitor(monitor);
@@ -1551,6 +1712,7 @@ pub fn promptHotkey(rt: Runtime, allocator: std.mem.Allocator, title: []const u8
 }
 
 fn setPromptCreateEnabled(enabled: bool) void {
+    prompt_shown_accept = enabled;
     if (prompt_create_button == null) return;
     const setEnabled = objc.objcSend(fn (objc.id, objc.SEL, bool) callconv(.c) void);
     setDialogPrimaryAccent(prompt_create_button, enabled);

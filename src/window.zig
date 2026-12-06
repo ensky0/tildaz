@@ -701,8 +701,7 @@ pub const Window = struct {
     /// 둔다. 콜백은 이 값들을 **읽기만** 한다.
     var g_hook: ?*anyopaque = null;
     var g_hook_hwnd: ?HWND = null;
-    var g_hook_scan: u16 = 0;
-    var g_hook_extended: bool = false;
+    var g_hook_code: physical_key.PhysicalCode = .key_a;
     var g_hook_modifiers: UINT = 0;
 
     const CLASS_NAME = std.unicode.utf8ToUtf16LeStringLiteral(@import("instances.zig").window_class_name);
@@ -964,8 +963,7 @@ pub const Window = struct {
     fn installPositionHotkey(self: *Window, hwnd: HWND, code: physical_key.PhysicalCode) bool {
         if (g_hook != null) _ = removePositionHotkey();
         const sc = physical_key.scanCode(code);
-        g_hook_scan = sc.value;
-        g_hook_extended = sc.extended;
+        g_hook_code = code;
         g_hook_modifiers = self.hotkey_modifiers;
         g_hook_hwnd = hwnd;
         g_hook = SetWindowsHookExW(WH_KEYBOARD_LL, &lowLevelKeyboardProc, null, 0);
@@ -1010,8 +1008,9 @@ pub const Window = struct {
             if (wParam != WM_KEYDOWN and wParam != WM_SYSKEYDOWN) break :match;
             const hwnd = g_hook_hwnd orelse break :match;
             const kb: *const KBDLLHOOKSTRUCT = @ptrFromInt(@as(usize, @bitCast(lParam)));
-            if (@as(u16, @truncate(kb.scanCode)) != g_hook_scan) break :match;
-            if (((kb.flags & LLKHF_EXTENDED) != 0) != g_hook_extended) break :match;
+            // 표로 자리를 찾아 견준다 — Ctrl+Pause 처럼 scan 값이 바뀌어 오는 키도 같은 자리로 읽힌다 (#869).
+            const pressed = physical_key.fromScanCode(kb.scanCode & 0xFF, (kb.flags & LLKHF_EXTENDED) != 0) orelse break :match;
+            if (pressed != g_hook_code) break :match;
             if (!modifiersExactlyHeld(g_hook_modifiers)) break :match;
             _ = PostMessageW(hwnd, WM_HOTKEY, @intCast(HOTKEY_ID), 0);
             return 1;
@@ -2447,16 +2446,22 @@ pub const Window = struct {
                     return 0;
                 }
                 if (maybe_key) |key| {
-                    if (self.dispatchAppEvent(.{ .key_input = key })) {
-                        // Enter / Escape / Backspace 는 TranslateMessage 가
-                        // 짝꿍 WM_CHAR 를 큐에 넣는다 — 소비된 keydown 의 의도가
-                        // PTY 로 새지 않도록 다음 WM_CHAR 1 회 swallow.
-                        switch (wParam) {
-                            0x0D, 0x1B, 0x08, 0x09 => self.swallow_next_wm_char = true,
-                            else => {},
-                        }
-                        return 0;
-                    }
+                    // Enter / Escape / Backspace / Tab 은 TranslateMessage 가 짝꿍 WM_CHAR 를 이미
+                    // 큐에 넣어 두었다 — 소비된 keydown 의 의도가 PTY 로 새지 않도록 다음 WM_CHAR
+                    // 1 회를 삼킨다.
+                    //
+                    // #871 — **표시를 `dispatchAppEvent` 보다 먼저 세운다.** 메뉴에서 Enter 로 고른
+                    // 항목이 다이얼로그 (About · Key Identifier Tool) 를 열면 그 안의 메시지 루프가
+                    // 큐의 WM_CHAR 를 이 창에 넘긴다. 돌아온 뒤에 세우면 이미 늦어서 셸에 빈 줄이
+                    // 들어갔다. 그 루프가 삼켰으면 표시는 내려가 있고, 아니면 다음 WM_CHAR 가 내린다.
+                    const has_char_pair = switch (wParam) {
+                        0x0D, 0x1B, 0x08, 0x09 => true,
+                        else => false,
+                    };
+                    if (has_char_pair) self.swallow_next_wm_char = true;
+                    if (self.dispatchAppEvent(.{ .key_input = key })) return 0;
+                    // 소비되지 않았다 — 이 키는 아래 PTY 경로가 처리하고, 삼킬지도 그쪽이 정한다.
+                    if (has_char_pair) self.swallow_next_wm_char = false;
                 }
 
                 const vk_prior: WPARAM = 0x21; // Page Up
@@ -3509,8 +3514,14 @@ pub const Window = struct {
     }
 
     pub fn copyToClipboard(self: *Window, text: [:0]const u8) void {
+        copyTextToClipboard(self.hwnd, text);
+    }
+
+    /// 클립보드에 글자를 넣는다. `hwnd` 가 null 이면 창 없이 연다 — `tildaz --key` 처럼 터미널
+    /// 창이 없는 프로세스가 쓴다 (#869).
+    pub fn copyTextToClipboard(hwnd: HWND, text: [:0]const u8) void {
         if (text.len == 0) return;
-        if (!OpenClipboard(self.hwnd).toBool()) return;
+        if (!OpenClipboard(hwnd).toBool()) return;
         defer _ = CloseClipboard();
 
         _ = EmptyClipboard();

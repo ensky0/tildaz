@@ -28,6 +28,7 @@ const font_constants = @import("font/constants.zig");
 const font_spec = @import("font/spec.zig");
 const terminal_size = @import("font/terminal_size.zig");
 const physical_key = @import("physical_key.zig");
+const hotkey_status = @import("hotkey_status.zig");
 const command_menu = @import("command_menu.zig");
 const input_policy = @import("input_policy.zig");
 const pane_layout = @import("pane_layout.zig");
@@ -164,6 +165,14 @@ const HotkeyNamedKey = enum {
     /// #831 — `shift+insert` (붙여넣기) 의 키. 글자를 내지 않지만 PTY 로 `ESC[2~` 를 보내므로
     /// 맨 키는 받지 않고, Shift 하나만 있어도 받는다 (`parseHotkeyString`).
     insert,
+    /// #873 — 나머지 기호 다섯. `` ` [ ] / = - `` 는 글자로 적을 수 있는데 이 다섯은 위치 표기
+    /// (`[Semicolon]`) 로만 적을 수 있었다. 기존 기호와 같은 라벨 키다 — 자판마다 그 글자의 자리가
+    /// 달라서 위치의 별칭으로 둘 수 없다. `[keys]` 전용으로 시작한다.
+    semicolon,
+    apostrophe,
+    comma,
+    period,
+    backslash,
 };
 
 const HotkeyKeyToken = union(enum) {
@@ -266,6 +275,8 @@ fn parseHotkeyString(s: []const u8, scope: HotkeyScope) HotkeyParse {
     // #693 — 글자 크기 키 넷도 같은 이유로 `[keys]` 전용이다.
     if (scope == .global_hotkey and resolved == .named) switch (resolved.named) {
         .slash, .equal, .minus, .plus, .backspace, .insert => return .unknown_key,
+        // #873 — 새 기호 다섯도 `[keys]` 전용이다 (데스크톱 등록 이름표를 확인하지 않았다).
+        .semicolon, .apostrophe, .comma, .period, .backslash => return .unknown_key,
         else => {},
     };
     // #496 — 이 platform 에서 값이 없는 자리는 거부한다. 조용히 미동작으로 두면
@@ -325,6 +336,7 @@ fn parseHotkeyString(s: []const u8, scope: HotkeyScope) HotkeyParse {
                 // 글자를 내는 키 — modifier 없이 바인딩하면 터미널에 그 글자를 칠 수
                 // 없게 된다.
                 .grave, .bracket_left, .bracket_right, .slash => true,
+                .semicolon, .apostrophe, .comma, .period, .backslash => true,
                 // #693 — `=` · `-` · `+` 는 글자를 내고, Backspace 는 PTY 로 DEL 을 보낸다.
                 // 넷 다 modifier 없이 바인딩하면 그 키를 터미널에 칠 수 없다.
                 .equal, .minus, .plus, .backspace => true,
@@ -368,7 +380,7 @@ fn parseHotkeyString(s: []const u8, scope: HotkeyScope) HotkeyParse {
 
 /// 키 이름 토큰 → 정규화된 key. 두 표기 모두 받음 (사용자 친화):
 ///   - 이름: `f1`, `grave` / `backquote`, `space`, `tab`, `escape` / `esc`,
-///     `return` / `enter`, `bracketleft` · `bracketright` · `slash` · `equal` · `minus` ·
+///     `enter` / `return`, `bracketleft` · `bracketright` · `slash` · `equal` · `minus` ·
 ///     `plus` · `backspace` · `insert`
 ///   - literal: `` ` `` `[` `]` `/` `=` `-`, ASCII letter (a-z / A-Z), digit (0-9)
 ///
@@ -380,6 +392,90 @@ fn parseHotkeyString(s: []const u8, scope: HotkeyScope) HotkeyParse {
 /// 막는다. 키를 더하려면 세 표와 표시 이름을 함께 채운다 (AGENTS.md `# 새 단축키 기본값
 /// 고르기` 의 라벨 키 절). `/` · `=` · `-` · `+` · `backspace` · `insert` 는 `[keys]` 전용이다 — 전역
 /// hotkey 로는 데스크톱 등록 이름을 확인하지 않았다 (`parseHotkeyString`).
+/// #873 — 위치 표기의 **낱말 별칭**. `home` 은 `[Home]` 과 같은 키로 읽는다.
+///
+/// 이 키들은 자리와 글자가 같다 — 어느 자판에서나 그 자리가 그 키다. 그래서 라벨 키로 따로
+/// 등록하지 않고 위치 표기에 낱말만 붙인다. 세 OS 의 키 값은 `physical_key.zig` 표 하나가 이미
+/// 갖고 있어서 여기에 다시 적지 않는다. 규칙도 위치 표기의 것을 그대로 따른다 — 전역 hotkey 에
+/// 쓸 수 있고, macOS 에 없는 자리 (`f21`~`f24`) 는 같은 오류로 거부된다.
+///
+/// 처음에는 `pageup` · 방향키 · `insert` 만 낱말이 있고 `home` · `end` · `delete` 와 `f13` 부터는
+/// 위치 표기 (`[Home]` · `[F13]`) 로만 적을 수 있었다 (2026-12-06 사용자 지적: *"pageup pagedown 은
+/// 그냥 단어인데 [Home] [End] 같은 건 왜 위치 기반이야?"*). 이름은 kitty · Ghostty 와 같다.
+///
+/// lock 키 · `printscreen` · `pause` · `menu` 는 나중에 더했다 (2026-12-06 사용자 결정). 이름은 kitty 의
+/// 것에서 밑줄을 뺀 것이다 (`CAPS_LOCK` → `capslock` — `page_up` → `pageup` 과 같은 규칙, #760).
+/// 화면에 보일 글자는 따로 적지 않는다 — `writeDisplayKeyName` 이 이 이름에서 만든다 (#874).
+const position_words = [_]struct { name: []const u8, code: PhysicalCode }{
+    .{ .name = "home", .code = .home },
+    .{ .name = "end", .code = .end },
+    .{ .name = "delete", .code = .delete },
+    .{ .name = "f13", .code = .f13 },
+    .{ .name = "f14", .code = .f14 },
+    .{ .name = "f15", .code = .f15 },
+    .{ .name = "f16", .code = .f16 },
+    .{ .name = "f17", .code = .f17 },
+    .{ .name = "f18", .code = .f18 },
+    .{ .name = "f19", .code = .f19 },
+    .{ .name = "f20", .code = .f20 },
+    .{ .name = "f21", .code = .f21 },
+    .{ .name = "f22", .code = .f22 },
+    .{ .name = "f23", .code = .f23 },
+    .{ .name = "f24", .code = .f24 },
+    .{ .name = "capslock", .code = .caps_lock },
+    .{ .name = "numlock", .code = .num_lock },
+    .{ .name = "scrolllock", .code = .scroll_lock },
+    .{ .name = "printscreen", .code = .print_screen },
+    .{ .name = "pause", .code = .pause },
+    .{ .name = "menu", .code = .context_menu },
+};
+
+/// 읽기만 받는 다른 철자. kitty 식 밑줄 이름과 위치 표기의 이름이다. 쓰는 쪽은 `position_words` 의
+/// 대표 이름 하나만 쓴다 (#873 A 안).
+const position_word_aliases = [_]struct { name: []const u8, code: PhysicalCode }{
+    .{ .name = "caps_lock", .code = .caps_lock },
+    .{ .name = "num_lock", .code = .num_lock },
+    .{ .name = "scroll_lock", .code = .scroll_lock },
+    .{ .name = "print_screen", .code = .print_screen },
+    .{ .name = "contextmenu", .code = .context_menu },
+};
+
+/// #874 — 화면에 보일 키 이름을 **config 이름에서** 만든다. 첫 글자만 대문자로 바꾼다
+/// (`home` → `Home` · `f13` → `F13` · `backspace` → `Backspace`). 기호는 그대로다.
+///
+/// 표에 따로 적는 이름은 두 부류다.
+/// - 낱말 둘이 붙은 이름 — 첫 글자만 올리면 `Capslock` · `Scrolllock` 이 되어 읽기 나쁘다.
+/// - **짧게 적는 이름** (`Esc` · `PgUp` · `←` · `\` · `+`). 메뉴 폭 (`command_menu.WIDTH_PT`) 이 이
+///   짧은 이름에 맞춰져 있다. 낱말로 풀었더니 (`Ctrl+Shift+Left/Right`) 기본 메뉴의 분할 단축키가
+///   폭을 넘어 사라졌다 (2026-12-06 실기 · 사용자 결정으로 되돌렸다).
+fn writeDisplayKeyName(w: *std.Io.Writer, name: []const u8) !void {
+    const special = [_][2][]const u8{
+        .{ "capslock", "CapsLock" },     .{ "numlock", "NumLock" },
+        .{ "scrolllock", "ScrollLock" }, .{ "printscreen", "PrintScreen" },
+        .{ "escape", "Esc" },            .{ "pageup", "PgUp" },
+        .{ "pagedown", "PgDn" },
+        .{ "left", "←" },
+        .{ "right", "→" },
+        .{ "up", "↑" },
+        .{ "down", "↓" },
+        .{ "backslash", "\\" },          .{ "plus", "+" },
+    };
+    for (special) |pair| {
+        if (std.mem.eql(u8, name, pair[0])) return w.writeAll(pair[1]);
+    }
+    if (name.len == 0) return;
+    try w.writeByte(std.ascii.toUpper(name[0]));
+    try w.writeAll(name[1..]);
+}
+
+/// 그 자리에 낱말 별칭이 있으면 그 항목. config 에 적을 때 · 화면에 보일 때 낱말을 쓴다.
+fn positionWord(code: PhysicalCode) ?@TypeOf(position_words[0]) {
+    for (position_words) |entry| {
+        if (entry.code == code) return entry;
+    }
+    return null;
+}
+
 fn hotkeyKeyFromName(name: []const u8) ?HotkeyKeyToken {
     const map = [_]struct { name: []const u8, key: HotkeyNamedKey }{
         .{ .name = "f1", .key = .f1 },                    .{ .name = "f2", .key = .f2 },
@@ -391,7 +487,7 @@ fn hotkeyKeyFromName(name: []const u8) ?HotkeyKeyToken {
         .{ .name = "space", .key = .space },              .{ .name = "grave", .key = .grave },
         .{ .name = "backquote", .key = .grave },          .{ .name = "tab", .key = .tab },
         .{ .name = "escape", .key = .escape },            .{ .name = "esc", .key = .escape },
-        .{ .name = "return", .key = .@"return" },         .{ .name = "enter", .key = .@"return" },
+        .{ .name = "enter", .key = .@"return" },          .{ .name = "return", .key = .@"return" },
         // #493 — `[keys]` 의 기본 bindings 가 쓴다 (`prev_tab` · `next_tab` 의
         // `ctrl+pageup` / `ctrl+pagedown`). 어느 layout 에나 있는 단일 물리 키라
         // layout 종속 문제가 없다 (#482).
@@ -410,12 +506,24 @@ fn hotkeyKeyFromName(name: []const u8) ?HotkeyKeyToken {
         // #693 — **기호 키는 글자와 이름을 둘 다 받는다** (`` ` `` · `[` · `]` 이 이미 그랬다). 이름은
         // kitty 와 같다 (`kitty/options/definition.py`). `+` 만 구분자라 이름으로만 적는다.
         .{ .name = "slash", .key = .slash },              .{ .name = "equal", .key = .equal },
-        .{ .name = "minus", .key = .minus },              .{ .name = "plus", .key = .plus },
+        // #873 — 나머지 기호. 이름은 kitty 와 같다 (xkb 이름).
+        .{ .name = "semicolon", .key = .semicolon },      .{ .name = "apostrophe", .key = .apostrophe },
+        .{ .name = "comma", .key = .comma },              .{ .name = "period", .key = .period },
+        .{ .name = "backslash", .key = .backslash },      .{ .name = "minus", .key = .minus },
+        .{ .name = "plus", .key = .plus },
         // #831 — `insert` 는 `shift+insert` 붙여넣기의 키다. 이름은 kitty · ghostty 와 같다.
-        .{ .name = "backspace", .key = .backspace },      .{ .name = "insert", .key = .insert },
+                       .{ .name = "backspace", .key = .backspace },
+        .{ .name = "insert", .key = .insert },
     };
     for (map) |entry| {
         if (eqIc(name, entry.name)) return .{ .named = entry.key };
+    }
+    // #873 — 위치 표기의 낱말 별칭 (`home` = `[Home]`).
+    for (position_words) |entry| {
+        if (eqIc(name, entry.name)) return .{ .code = entry.code };
+    }
+    for (position_word_aliases) |entry| {
+        if (eqIc(name, entry.name)) return .{ .code = entry.code };
     }
     // #496 — 위치 표기 `[KeyW]`. VS Code 와 같은 대괄호이고 안의 이름은 W3C
     // `KeyboardEvent.code` 값이다 (`physical_key.zig`).
@@ -437,6 +545,11 @@ fn hotkeyKeyFromName(name: []const u8) ?HotkeyKeyToken {
         if (c == '[') return .{ .named = .bracket_left };
         if (c == ']') return .{ .named = .bracket_right };
         if (c == '/') return .{ .named = .slash };
+        if (c == ';') return .{ .named = .semicolon };
+        if (c == '\'') return .{ .named = .apostrophe };
+        if (c == ',') return .{ .named = .comma };
+        if (c == '.') return .{ .named = .period };
+        if (c == '\\') return .{ .named = .backslash };
         if (c == '=') return .{ .named = .equal };
         if (c == '-') return .{ .named = .minus };
     }
@@ -447,7 +560,7 @@ test "#693 — 전역 hotkey 가 받는 키는 Linux 등록 이름 · 확장 JS 
     // 파서가 받는데 표 하나에 없으면 그 데스크톱에서 조용히 `F1` 이 되거나 (GNOME · Cinnamon ·
     // sway) 오류로 끝나거나 (Hyprland · COSMIC) 캡처한 값이 다시 읽히지 않는다 — 방향키가 그랬다.
     const keys = [_][]const u8{
-        "f1",     "f12",      "a",    "z",     "0",  "9",    "space", "tab", "escape", "return",
+        "f1",     "f12",      "a",    "z",     "0",  "9",    "space", "tab", "escape", "enter",
         "pageup", "pagedown", "left", "right", "up", "down", "grave", "[",   "]",
     };
     const gnome_js = @embedFile("gnome_extension_js");
@@ -510,22 +623,82 @@ pub fn hotkeyConfigText(buf: []u8, parsed: ParsedHotkey) ?[]const u8 {
     // 가 그 자리이고, 쓴 만큼은 `getWritten()` 대신 `buffered()` 로 얻는다.
     var fbs: std.Io.Writer = .fixed(buf);
     const w = &fbs;
-    const Part = struct { on: bool, text: []const u8 };
-    const parts = [_]Part{
-        .{ .on = parsed.ctrl, .text = "ctrl+" },
-        .{ .on = parsed.shift, .text = "shift+" },
-        .{ .on = parsed.alt, .text = if (is_macos) "opt+" else "alt+" },
-        .{ .on = parsed.super, .text = if (is_macos) "cmd+" else "super+" },
-    };
-    for (parts) |part| {
-        if (part.on) w.writeAll(part.text) catch return null;
-    }
+    writeModifierPrefix(w, parsed.ctrl, parsed.shift, parsed.alt, parsed.super) catch return null;
     switch (parsed.key) {
         .char => |c| w.writeByte(c) catch return null,
         .named => |n| w.writeAll(configKeyName(n)) catch return null,
-        .code => |code| w.print("[{s}]", .{physical_key.name(code)}) catch return null,
+        // 위치 표기의 이름은 소문자로 적는다 (`[home]`) — 낱말 이름 · 수식키와 같은 모양이다
+        // (2026-12-06 사용자 결정). 표의 이름 (`Home` · `KeyW`) 은 W3C 의 것이라 대문자가 섞여
+        // 있는데, 파서는 대소문자를 가리지 않는다 (`physical_key.fromName`).
+        // 낱말 별칭이 있는 자리 (`home` · `f13`) 는 낱말로 적는다 (#873). 나머지 위치 표기는 표의
+        // 이름 그대로다 (`[NumpadMultiply]`) — 낱말 첫 글자가 대문자라 긴 이름도 읽힌다. 소문자로
+        // 붙여 보였더니 (`[numpadmultiply]`) 낱말이 어디서 끊기는지 안 보였다 (2026-12-06 사용자
+        // 결정). 외우는 이름이 아니라 도구에서 복사하는 이름이라 읽기 쉬운 쪽을 골랐다.
+        .code => |code| if (positionWord(code)) |word| {
+            w.writeAll(word.name) catch return null;
+        } else {
+            w.print("[{s}]", .{physical_key.name(code)}) catch return null;
+        },
     }
     return fbs.buffered();
+}
+
+/// 수식키를 config 글자로 적는다 (`ctrl+shift+`). 순서와 이름은 `hotkeyConfigText` 의 것이다.
+fn writeModifierPrefix(w: *std.Io.Writer, ctrl: bool, shift: bool, alt: bool, super: bool) !void {
+    const Part = struct { on: bool, text: []const u8 };
+    const parts = [_]Part{
+        .{ .on = ctrl, .text = "ctrl+" },
+        .{ .on = shift, .text = "shift+" },
+        .{ .on = alt, .text = if (is_macos) "opt+" else "alt+" },
+        .{ .on = super, .text = if (is_macos) "cmd+" else "super+" },
+    };
+    for (parts) |part| {
+        if (part.on) try w.writeAll(part.text);
+    }
+}
+
+/// #869 — 누르고 있는 수식키만 적는다 (`ctrl+alt`). 키 이름 도구가 수식키를 누른 순간 칸에
+/// 보여 준다. 이름과 순서는 config 글자와 같아서, 키를 하나 더 누르면 그 뒤에 이어진다.
+pub fn modifiersText(buf: []u8, modifiers: u32) []const u8 {
+    var fbs: std.Io.Writer = .fixed(buf);
+    writeModifierPrefix(
+        &fbs,
+        (modifiers & CAPTURE_MOD_CTRL) != 0,
+        (modifiers & CAPTURE_MOD_SHIFT) != 0,
+        (modifiers & CAPTURE_MOD_ALT) != 0,
+        (modifiers & CAPTURE_MOD_PRIMARY) != 0,
+    ) catch return "";
+    const text = fbs.buffered();
+    // 마지막 `+` 는 뗀다 — 뒤에 올 키가 아직 없다.
+    return if (text.len > 0) text[0 .. text.len - 1] else text;
+}
+
+test "#869 modifiersText writes the held modifiers the way the config does" {
+    var buf: [32]u8 = undefined;
+    try std.testing.expectEqualStrings("", modifiersText(&buf, 0));
+    try std.testing.expectEqualStrings("ctrl", modifiersText(&buf, CAPTURE_MOD_CTRL));
+    try std.testing.expectEqualStrings(if (is_macos) "ctrl+shift+opt+cmd" else "ctrl+shift+alt+super", modifiersText(&buf, CAPTURE_MOD_CTRL | CAPTURE_MOD_SHIFT | CAPTURE_MOD_ALT | CAPTURE_MOD_PRIMARY));
+}
+
+/// #869 — 쓸 수 없는 키를 칸에 보일 글자. 누르고 있는 수식키를 앞에 붙인다 (`ctrl+VolumeMute`).
+/// 세 OS 의 캡처 창이 이것 하나를 부른다. 처음에는 키 이름만 보였는데, `Ctrl` 을 누른 채 음소거를
+/// 누르면 칸의 `ctrl` 이 사라져서 조합이 안 먹는 것으로 읽혔다 (2026-12-06 Windows 실기 · 사용자
+/// 지적). config 에 적는 이름이 아닌 것은 그대로다 — 부르는 쪽이 고를 수 없게 표시한다.
+pub fn unusableKeyText(buf: []u8, modifiers: u32, key_name: []const u8) []const u8 {
+    if (key_name.len == 0) return "";
+    var mod_buf: [32]u8 = undefined;
+    const mods = modifiersText(&mod_buf, modifiers);
+    if (mods.len == 0) return std.mem.print(buf, "{s}", .{key_name}) catch "";
+    return std.mem.print(buf, "{s}+{s}", .{ mods, key_name }) catch "";
+}
+
+test "#869 unusableKeyText keeps the held modifiers in front of the key name" {
+    var buf: [96]u8 = undefined;
+    try std.testing.expectEqualStrings("VolumeMute", unusableKeyText(&buf, 0, "VolumeMute"));
+    try std.testing.expectEqualStrings("ctrl+VolumeMute", unusableKeyText(&buf, CAPTURE_MOD_CTRL, "VolumeMute"));
+    try std.testing.expectEqualStrings("ctrl+shift+key code 168", unusableKeyText(&buf, CAPTURE_MOD_CTRL | CAPTURE_MOD_SHIFT, "key code 168"));
+    // 이름을 못 얻은 키는 수식키만 남기지 않는다 — 칸을 비운다.
+    try std.testing.expectEqualStrings("", unusableKeyText(&buf, CAPTURE_MOD_CTRL, ""));
 }
 
 /// `hotkeyConfigText` 의 키 이름. 이름마다 파서가 받는 대표 이름이다 (`hotkeyKeyFromName`).
@@ -547,7 +720,7 @@ fn configKeyName(key: HotkeyNamedKey) []const u8 {
         .grave => "`",
         .tab => "tab",
         .escape => "escape",
-        .@"return" => "return",
+        .@"return" => "enter",
         .page_up => "pageup",
         .page_down => "pagedown",
         .arrow_left => "left",
@@ -557,6 +730,13 @@ fn configKeyName(key: HotkeyNamedKey) []const u8 {
         .bracket_left => "[",
         .bracket_right => "]",
         .slash => "/",
+        .semicolon => ";",
+        .apostrophe => "'",
+        .comma => ",",
+        .period => ".",
+        // 글자로 적으면 TOML 문자열에 붙여 넣을 때 `"ctrl+\"` 가 되어 config 가 깨진다 — `plus` 처럼
+        // 낱말로 적는다. 읽기는 글자도 받는다.
+        .backslash => "backslash",
         .equal => "=",
         .minus => "-",
         .plus => "plus",
@@ -616,6 +796,409 @@ pub fn capturedHotkeyText(buf: []u8, key_code: u32, modifiers: u32) ?[]const u8 
     };
 }
 
+/// #869 — 캡처 창이 키 하나를 읽은 결과. 세 OS 의 캡처 창이 이 셋으로만 갈린다.
+pub const CapturedKey = union(enum) {
+    /// config 에 적을 이름.
+    name: []const u8,
+    /// 모르는 척한다 — 이 창이 받지 않는 키다.
+    ignore,
+    /// 수식키만 눌렀다. 키 이름 도구만 낸다. 칸에 보이는 것은 수식키 **상태**가 바뀔 때 따로
+    /// 정한다 (`hotkey_status.onModifiers`) — 뗄 때도 알아야 해서 키 누름만으로는 모자란다.
+    modifier,
+    /// 적을 이름이 없는 키다. 키 이름 도구만 낸다.
+    unsupported,
+};
+
+/// #869 — config 에 적을 이름이 없는 키 가운데 **실제 키보드에서 눌리는 키**. 키 이름 도구가
+/// "쓸 수 없는 키" 를 보여 줄 때 쓴다.
+///
+/// 이름 글자는 여기 한 곳에만 있다 (`unnamedKeyLabel`). OS 마다 갖는 것은 "자기 키 코드 → 이
+/// 뜻" 뿐이다 (`windowsUnnamedKey` · `linuxUnnamedKey` · `macUnnamedKey`). 처음에는 Windows 만 이름 표를 갖고
+/// Linux 는 xkb 이름을 그대로 보였는데 (`XF86AudioMute`), 같은 키가 OS 마다 다른 글자로 보였다
+/// (2026-12-05 사용자 지시: *"리눅스도 윈도우랑 같은 이름으로 맞추자"*).
+///
+/// **표는 작게 둔다** (2026-12-06 사용자 결정 — 15 개). 처음에는 Microsoft 의 가상 키 표를 옮겨
+/// 서른아홉 개였는데, 대부분 실제 키보드에 없는 키였고 (`Junja` · `Final` · 브라우저 전용 버튼)
+/// 일부는 config 의 위치 표기 이름이 이미 있어 이 표로 오지도 않았다 (`[CapsLock]` ·
+/// `[PrintScreen]`). 뺀 키는 OS 가 주는 이름으로 보인다. 줄이기 전의 전체 목록은 이슈 #869 에
+/// 있다 — 복원할 때 그 표를 쓴다.
+pub const UnnamedKey = enum {
+    hangul,
+    hanja,
+    kana,
+    kanji,
+    volume_mute,
+    volume_down,
+    volume_up,
+    next_track,
+    previous_track,
+    media_stop,
+    play_pause,
+    sleep,
+    /// 화면 밝기 · 마이크 음소거. Windows 에는 이 키들의 가상 키 코드가 없다 — 키 입력이 아니라
+    /// 화면 · 소리 쪽으로 가서 앱에 오지 않는다. 그래서 `windowsUnnamedKey` 에는 없고 Linux 만 낸다.
+    brightness_up,
+    brightness_down,
+    microphone_mute,
+};
+
+/// **이름에 띄어쓰기를 두지 않고 낱말마다 첫 글자를 대문자로 붙인다** (2026-12-06 사용자
+/// 결정). 위치 표기의 이름 (`[CapsLock]` · `[NumpadMultiply]`) 과 같은 모양이다. 한때 전부
+/// 소문자로 했는데 (`microphonemute`) 낱말이 어디서 끊기는지 안 보였다. 읽기만 하는 이름이라
+/// 읽기 쉬운 쪽을 골랐다 — config 에 적는 낱말 (`pageup` · `home`) 은 소문자 그대로다.
+pub fn unnamedKeyLabel(key: UnnamedKey) []const u8 {
+    return switch (key) {
+        .hangul => "Hangul",
+        .hanja => "Hanja",
+        .kana => "Kana",
+        .kanji => "Kanji",
+        .volume_mute => "VolumeMute",
+        .volume_down => "VolumeDown",
+        .volume_up => "VolumeUp",
+        .next_track => "NextTrack",
+        .previous_track => "PreviousTrack",
+        .media_stop => "MediaStop",
+        .play_pause => "PlayPause",
+        .sleep => "Sleep",
+        .brightness_up => "BrightnessUp",
+        .brightness_down => "BrightnessDown",
+        .microphone_mute => "MicrophoneMute",
+    };
+}
+
+/// Windows 가상 키 코드 → 뜻. 가상 키 코드는 Windows 가 정한 표라 기기가 달라도 같다
+/// (https://learn.microsoft.com/en-us/windows/win32/inputdev/virtual-key-codes). 표에 없으면
+/// null — 부르는 쪽이 OS 가 주는 이름이나 키 코드로 물러선다.
+///
+/// `0x15` · `0x19` 는 한국어와 일본어가 같은 값을 쓴다 (`VK_HANGUL` = `VK_KANA`,
+/// `VK_HANJA` = `VK_KANJI`). `japanese` 는 지금 자판이 일본어인가다.
+pub fn windowsUnnamedKey(vkey: u32, japanese: bool) ?UnnamedKey {
+    return switch (vkey) {
+        0x15 => if (japanese) .kana else .hangul,
+        0x19 => if (japanese) .kanji else .hanja,
+        0x5F => .sleep,
+        0xAD => .volume_mute,
+        0xAE => .volume_down,
+        0xAF => .volume_up,
+        0xB0 => .next_track,
+        0xB1 => .previous_track,
+        0xB2 => .media_stop,
+        0xB3 => .play_pause,
+        else => null,
+    };
+}
+
+pub fn windowsUnnamedKeyLabel(vkey: u32, japanese: bool) ?[]const u8 {
+    return if (windowsUnnamedKey(vkey, japanese)) |key| unnamedKeyLabel(key) else null;
+}
+
+/// Linux keysym → 뜻. 값은 `xkbcommon-keysyms.h` 의 것이다 (libxkbcommon 1.x 헤더로 확인 —
+/// 2026-12-05). 표에 없으면 null — 부르는 쪽이 xkb 가 주는 이름 (`XF86Calculator`) 으로
+/// 물러선다.
+pub fn linuxUnnamedKey(keysym: u32) ?UnnamedKey {
+    return switch (keysym) {
+        0xff31 => .hangul, // Hangul
+        0xff34 => .hanja, // Hangul_Hanja
+        0xff27 => .kana, // Hiragana_Katakana
+        0xff21 => .kanji, // Kanji
+        0x1008ff12 => .volume_mute, // XF86AudioMute
+        0x1008ff11 => .volume_down, // XF86AudioLowerVolume
+        0x1008ff13 => .volume_up, // XF86AudioRaiseVolume
+        0x1008ff17 => .next_track, // XF86AudioNext
+        0x1008ff16 => .previous_track, // XF86AudioPrev
+        0x1008ff15 => .media_stop, // XF86AudioStop
+        0x1008ff14 => .play_pause, // XF86AudioPlay
+        0x1008ff2f => .sleep, // XF86Sleep
+        0x1008ff02 => .brightness_up, // XF86MonBrightnessUp
+        0x1008ff03 => .brightness_down, // XF86MonBrightnessDown
+        0x1008ffb2 => .microphone_mute, // XF86AudioMicMute
+        else => null,
+    };
+}
+
+pub fn linuxUnnamedKeyLabel(keysym: u32) ?[]const u8 {
+    return if (linuxUnnamedKey(keysym)) |key| unnamedKeyLabel(key) else null;
+}
+
+/// macOS 키 코드 → 뜻. 값은 SDK 의 `HIToolbox/Events.h` 것이다 (`kVK_VolumeUp` `0x48` ·
+/// `kVK_VolumeDown` `0x49` · `kVK_Mute` `0x4A` — 2026-12-06 확인). 표에 없으면 null — 부르는 쪽이
+/// 키 코드 (`key code N`) 로 물러선다.
+///
+/// 셋뿐이다. macOS 에서 위치 이름이 없는 키 코드 가운데 실제 키는 음량 셋과 일본어 숫자 패드의
+/// `,` 다 (#869 의 2026-12-06 질문과 답). 한/영 자리는 `[Lang1]` · `[Lang2]` 로 잡히고, 재생 ·
+/// 밝기 키는 키 이벤트로 오지 않는다.
+pub fn macUnnamedKey(keycode: u16) ?UnnamedKey {
+    return switch (keycode) {
+        0x48 => .volume_up, // kVK_VolumeUp
+        0x49 => .volume_down, // kVK_VolumeDown
+        0x4A => .volume_mute, // kVK_Mute
+        else => null,
+    };
+}
+
+pub fn macUnnamedKeyLabel(keycode: u16) ?[]const u8 {
+    return if (macUnnamedKey(keycode)) |key| unnamedKeyLabel(key) else null;
+}
+
+test "#869 macOS 의 음량 키는 Linux · Windows 와 같은 이름으로 보인다" {
+    // (macOS 키 코드, Windows 가상 키, Linux keysym)
+    const rows = [_][3]u32{
+        .{ 0x48, 0xAF, 0x1008ff13 }, // 소리 크게
+        .{ 0x49, 0xAE, 0x1008ff11 }, // 소리 작게
+        .{ 0x4A, 0xAD, 0x1008ff12 }, // 음소거
+    };
+    for (rows) |row| {
+        const mac = macUnnamedKeyLabel(@intCast(row[0])).?;
+        try std.testing.expectEqualStrings(windowsUnnamedKeyLabel(row[1], false).?, mac);
+        try std.testing.expectEqualStrings(linuxUnnamedKeyLabel(row[2]).?, mac);
+    }
+    // 표에 없는 키 (일본어 숫자 패드의 `,` · 글자 키) 는 null — 키 코드로 보인다.
+    try std.testing.expect(macUnnamedKeyLabel(0x5F) == null);
+    try std.testing.expect(macUnnamedKeyLabel(0x00) == null);
+}
+
+test "windowsUnnamedKeyLabel — 표의 키는 이름, 나머지는 null (#869)" {
+    try std.testing.expectEqualStrings("Hangul", windowsUnnamedKeyLabel(0x15, false).?);
+    try std.testing.expectEqualStrings("Kana", windowsUnnamedKeyLabel(0x15, true).?);
+    try std.testing.expectEqualStrings("Hanja", windowsUnnamedKeyLabel(0x19, false).?);
+    try std.testing.expectEqualStrings("Kanji", windowsUnnamedKeyLabel(0x19, true).?);
+    try std.testing.expectEqualStrings("VolumeMute", windowsUnnamedKeyLabel(0xAD, false).?);
+    try std.testing.expectEqualStrings("PlayPause", windowsUnnamedKeyLabel(0xB3, false).?);
+    // 표에서 뺀 키 (브라우저 새로 고침 · Caps Lock) 와 글자 키는 null — 부르는 쪽이 Windows 의
+    // 이름이나 키 코드를 보인다.
+    try std.testing.expect(windowsUnnamedKeyLabel(0xA8, false) == null);
+    try std.testing.expect(windowsUnnamedKeyLabel(0x14, false) == null);
+    try std.testing.expect(windowsUnnamedKeyLabel(0xFF, false) == null);
+    try std.testing.expect(windowsUnnamedKeyLabel(0x41, false) == null);
+}
+
+test "#869 같은 키는 Linux 와 Windows 에서 같은 이름으로 보인다" {
+    // (Windows 가상 키, Linux keysym) — 같은 뜻의 키다. Windows 에 번호가 있는 것은 전부 넣었다.
+    const pairs = [_][2]u32{
+        .{ 0x15, 0xff31 }, // 한/영
+        .{ 0x19, 0xff34 }, // 한자
+        .{ 0x5F, 0x1008ff2f }, // 절전
+        .{ 0xAD, 0x1008ff12 }, // 음소거
+        .{ 0xAE, 0x1008ff11 }, // 소리 작게
+        .{ 0xAF, 0x1008ff13 }, // 소리 크게
+        .{ 0xB0, 0x1008ff17 }, // 다음 곡
+        .{ 0xB1, 0x1008ff16 }, // 이전 곡
+        .{ 0xB2, 0x1008ff15 }, // 정지
+        .{ 0xB3, 0x1008ff14 }, // 재생 · 일시 정지
+    };
+    for (pairs) |pair| {
+        try std.testing.expectEqualStrings(windowsUnnamedKeyLabel(pair[0], false).?, linuxUnnamedKeyLabel(pair[1]).?);
+    }
+    // 일본어 자판의 두 키는 Windows 가 한국어와 같은 번호를 쓴다.
+    try std.testing.expectEqualStrings(windowsUnnamedKeyLabel(0x15, true).?, linuxUnnamedKeyLabel(0xff27).?);
+    try std.testing.expectEqualStrings(windowsUnnamedKeyLabel(0x19, true).?, linuxUnnamedKeyLabel(0xff21).?);
+    // 밝기 · 마이크 음소거는 Linux 만 낸다.
+    try std.testing.expectEqualStrings("BrightnessUp", linuxUnnamedKeyLabel(0x1008ff02).?);
+    try std.testing.expectEqualStrings("BrightnessDown", linuxUnnamedKeyLabel(0x1008ff03).?);
+    try std.testing.expectEqualStrings("MicrophoneMute", linuxUnnamedKeyLabel(0x1008ffb2).?);
+    // 표에 없는 키 (계산기 · 브라우저 뒤로) 는 null — 부르는 쪽이 xkb 이름을 보인다.
+    try std.testing.expect(linuxUnnamedKeyLabel(0x1008ff1d) == null);
+    try std.testing.expect(linuxUnnamedKeyLabel(0x1008ff26) == null);
+    try std.testing.expect(linuxUnnamedKeyLabel('a') == null);
+    const keys = std.enums.values(UnnamedKey);
+    for (keys, 0..) |a, i| {
+        // 띄어쓰기가 없고 대문자로 시작한다.
+        try std.testing.expect(std.mem.findScalar(u8, unnamedKeyLabel(a), ' ') == null);
+        try std.testing.expect(std.ascii.isUpper(unnamedKeyLabel(a)[0]));
+        // 이름이 서로 겹치지 않는다 — 두 키가 같은 글자로 보이면 구별할 수 없다.
+        for (keys[i + 1 ..]) |b| try std.testing.expect(!std.mem.eql(u8, unnamedKeyLabel(a), unnamedKeyLabel(b)));
+    }
+}
+
+/// #869 — 캡처 창의 쓰임새에 맞게 키를 읽는다. 세 OS 의 캡처 창이 이것 하나를 부른다.
+/// `position` 은 그 키의 자리 (`physical_key.fromEvdev` · `fromScanCode` · `fromMacKeyCode`) 다.
+pub fn captureKey(buf: []u8, key_code: u32, modifiers: u32, position: ?physical_key.PhysicalCode, purpose: hotkey_status.Purpose) CapturedKey {
+    return switch (purpose) {
+        // 새 인스턴스는 전역 hotkey 로 쓸 수 있는 키만 받는다. 나머지는 예전대로 무반응이다.
+        .new_instance => if (capturedHotkeyText(buf, key_code, modifiers)) |text| .{ .name = text } else .ignore,
+        .identify => identifyKey(buf, key_code, modifiers, position),
+    };
+}
+
+/// #869 — 키 이름 도구의 캡처. `capturedHotkeyText` 와 달리 전역 hotkey 로 못 쓰는 키도 이름을
+/// 낸다. 그 이름을 어디에 쓸 수 있는지는 판정하지 않는다 — 도구는 이름만 알려 준다.
+///
+/// 이름은 **라벨이 먼저, 없으면 위치**다. 라벨 (`ctrl+shift+t`) 이 읽기 쉽고 기본 config 도 그
+/// 모양이다. 라벨 표에 없는 키 (`Home` · `Delete` · 숫자 패드 · 비라틴 자판의 글자) 는 위치
+/// 표기 (`[Home]`) 로 낸다 — `hotkey` 와 `[keys]` 가 둘 다 받는 표기다. 자리 표에도 없으면
+/// (볼륨 · 밝기 같은 미디어 키) 적을 이름이 없다.
+pub fn identifyKey(buf: []u8, key_code: u32, modifiers: u32, position: ?physical_key.PhysicalCode) CapturedKey {
+    const token: HotkeyKeyToken = tokenFromNativeKey(key_code) orelse blk: {
+        const code = position orelse return .unsupported;
+        // 수식키 자리는 표에 있지만 바인딩할 수 없다 (`fromName` 이 거른다).
+        if (physical_key.fromName(physical_key.name(code)) == null) {
+            // 그 자리가 **지금 수식키로 눌렸을 때만** 조합의 일부다. 자판 설정이 그 자리를 다른
+            // 키로 바꿔 쓰면 (한국어 자판의 오른쪽 Alt = 한/영, 오른쪽 Ctrl = 한자) 수식키가
+            // 아니고, 적을 이름도 없다.
+            return if (nativeKeyIsModifier(key_code)) .modifier else .unsupported;
+        }
+        if (!physical_key.availableOnThisPlatform(code)) return .unsupported;
+        break :blk .{ .code = code };
+    };
+    const parsed: ParsedHotkey = .{
+        .ctrl = (modifiers & CAPTURE_MOD_CTRL) != 0,
+        .shift = (modifiers & CAPTURE_MOD_SHIFT) != 0,
+        .alt = (modifiers & CAPTURE_MOD_ALT) != 0,
+        .super = (modifiers & CAPTURE_MOD_PRIMARY) != 0,
+        .key = token,
+    };
+    return if (hotkeyConfigText(buf, parsed)) |text| .{ .name = text } else .unsupported;
+}
+
+/// 이 OS 의 키 코드가 수식키 (Shift · Ctrl · Alt · Super) 인가. 자리가 아니라 **지금 그 키가
+/// 내는 값**으로 본다 — 자판 설정이 수식키 자리를 다른 키로 바꿔 쓸 수 있다.
+fn nativeKeyIsModifier(native_key: u32) bool {
+    return switch (builtin.target.os.tag) {
+        // keysym: Shift_L/R · Control_L/R · Meta_L/R · Alt_L/R · Super_L/R · Hyper_L/R, 그리고
+        // AltGr (ISO_Level3_Shift). Caps_Lock · Shift_Lock (0xffe5 · 0xffe6) 은 뺀다.
+        .linux => switch (native_key) {
+            0xffe1...0xffe4, 0xffe7...0xffee, 0xfe03 => true,
+            else => false,
+        },
+        // VK_SHIFT · VK_CONTROL · VK_MENU · VK_LWIN · VK_RWIN 과 좌우를 가른 값 (VK_LSHIFT … VK_RMENU).
+        .windows => switch (native_key) {
+            0x10, 0x11, 0x12, 0x5B, 0x5C, 0xA0...0xA5 => true,
+            else => false,
+        },
+        // kVK_RightCommand · Command · Shift · Option · Control · RightShift · RightOption ·
+        // RightControl · Function. (`kVK_CapsLock` 0x39 는 뺀다.)
+        .macos => switch (native_key) {
+            0x36, 0x37, 0x38, 0x3A...0x3F => true,
+            else => false,
+        },
+        else => false,
+    };
+}
+
+test "#869 the key tool names keys the hotkey capture refuses" {
+    var buf: [64]u8 = undefined;
+    const Case = struct { text: []const u8, hotkey: bool };
+    const cases = [_]Case{
+        .{ .text = "f1", .hotkey = true },
+        .{ .text = "ctrl+shift+t", .hotkey = true },
+        // `[keys]` 전용 키 — 전역 hotkey 캡처는 거부하지만 도구는 이름을 낸다.
+        .{ .text = "ctrl+shift+=", .hotkey = false },
+        .{ .text = "ctrl+/", .hotkey = false },
+        .{ .text = "shift+pageup", .hotkey = false },
+        // 수식키 없는 글자 · Shift 만 — 단축키로는 못 쓰지만 이름은 있다. 도구는 판정하지 않는다.
+        .{ .text = "t", .hotkey = false },
+        .{ .text = "shift+t", .hotkey = false },
+    };
+    for (cases) |case| {
+        const parsed = switch (parseHotkeyString(case.text, .app_binding)) {
+            .ok => |p| p,
+            // 파서가 거부하는 글자는 값을 안 준다 — 손으로 만든다.
+            else => ParsedHotkey{ .ctrl = false, .shift = std.mem.startsWith(u8, case.text, "shift+"), .alt = false, .super = false, .key = .{ .char = 't' } },
+        };
+        var mods: u32 = 0;
+        if (parsed.ctrl) mods |= CAPTURE_MOD_CTRL;
+        if (parsed.shift) mods |= CAPTURE_MOD_SHIFT;
+        if (parsed.alt) mods |= CAPTURE_MOD_ALT;
+        if (parsed.super) mods |= CAPTURE_MOD_PRIMARY;
+        const got = captureKey(&buf, nativeKeyOf(parsed.key), mods, null, .identify);
+        try std.testing.expectEqualStrings(case.text, got.name);
+        // 전역 hotkey 캡처는 hotkey 로 쓸 수 있는 키만 낸다 — 두 캡처가 그 점에서만 다르다.
+        const for_new_instance = captureKey(&buf, nativeKeyOf(parsed.key), mods, null, .new_instance);
+        try std.testing.expectEqual(case.hotkey, for_new_instance == .name);
+    }
+}
+
+test "#873 낱말 별칭은 위치 표기와 같은 키로 읽히고, 낱말로 다시 적힌다" {
+    var buf: [64]u8 = undefined;
+    for (position_words) |entry| {
+        var word_buf: [32]u8 = undefined;
+        var pos_buf: [32]u8 = undefined;
+        const word = try std.mem.print(&word_buf, "ctrl+{s}", .{entry.name});
+        const pos = try std.mem.print(&pos_buf, "ctrl+[{s}]", .{physical_key.name(entry.code)});
+        const from_word = parseHotkeyString(word, .app_binding);
+        const from_pos = parseHotkeyString(pos, .app_binding);
+        // 규칙도 위치 표기의 것이다 — macOS 에 없는 자리 (`f21`~`f24`) 는 둘 다 같은 오류다.
+        try std.testing.expectEqual(std.meta.activeTag(from_pos), std.meta.activeTag(from_word));
+        if (from_word != .ok) continue;
+        try std.testing.expect(std.meta.eql(from_pos.ok, from_word.ok));
+        // 전역 hotkey 도 위치 표기와 같다.
+        try std.testing.expectEqual(
+            std.meta.activeTag(parseHotkeyString(pos, .global_hotkey)),
+            std.meta.activeTag(parseHotkeyString(word, .global_hotkey)),
+        );
+        // config 에 적을 때 · 화면에 보일 때는 낱말이다.
+        try std.testing.expectEqualStrings(word, hotkeyConfigText(&buf, from_word.ok).?);
+        // 화면 글자는 config 글자와 대소문자만 다르다 (#874) — 낱말 별칭에는 짧게 적는 이름이 없다.
+        var shown_buf: [48]u8 = undefined;
+        const shown = bindingDisplay(&shown_buf, from_word.ok, is_macos);
+        try std.testing.expect(std.ascii.eqlIgnoreCase(word, shown));
+        try std.testing.expect(std.ascii.isUpper(shown[0]));
+    }
+    // 대문자로 적어도 읽힌다.
+    try std.testing.expect(parseHotkeyString("ctrl+Home", .app_binding) == .ok);
+    // 맨 키는 예전 규칙 그대로다 — 이동 키는 셸의 것이고 (`[Home]` 과 같다), F 키는 글자를 내지 않는다.
+    try std.testing.expectEqual(HotkeyParse.modifier_required, parseHotkeyString("home", .app_binding));
+    if (!is_macos or physical_key.availableOnThisPlatform(.f13)) {
+        try std.testing.expect(parseHotkeyString("f13", .app_binding) == .ok);
+    }
+}
+
+test "#873 나머지 기호 다섯은 글자와 낱말 둘 다 받고, 대표 이름으로 다시 적힌다" {
+    var buf: [64]u8 = undefined;
+    const Case = struct { letter: []const u8, word: []const u8, written: []const u8 };
+    const cases = [_]Case{
+        .{ .letter = "ctrl+;", .word = "ctrl+semicolon", .written = "ctrl+;" },
+        .{ .letter = "ctrl+'", .word = "ctrl+apostrophe", .written = "ctrl+'" },
+        .{ .letter = "ctrl+,", .word = "ctrl+comma", .written = "ctrl+," },
+        .{ .letter = "ctrl+.", .word = "ctrl+period", .written = "ctrl+." },
+        // `\` 만 낱말로 적는다 — 글자로 적으면 TOML 문자열이 깨진다.
+        .{ .letter = "ctrl+\\", .word = "ctrl+backslash", .written = "ctrl+backslash" },
+    };
+    for (cases) |case| {
+        const from_letter = parseHotkeyString(case.letter, .app_binding);
+        const from_word = parseHotkeyString(case.word, .app_binding);
+        try std.testing.expect(from_letter == .ok and from_word == .ok);
+        try std.testing.expect(std.meta.eql(from_letter.ok, from_word.ok));
+        try std.testing.expectEqualStrings(case.written, hotkeyConfigText(&buf, from_word.ok).?);
+        // 글자를 내는 키라 수식키가 필요하다. 전역 hotkey 로는 아직 받지 않는다.
+        try std.testing.expectEqual(HotkeyParse.modifier_required, parseHotkeyString(case.letter["ctrl+".len..], .app_binding));
+        try std.testing.expectEqual(HotkeyParse.unknown_key, parseHotkeyString(case.word, .global_hotkey));
+        // 키 이름 도구는 그 키를 누르면 대표 이름을 낸다.
+        const got = captureKey(&buf, nativeKeyOf(from_word.ok.key), CAPTURE_MOD_CTRL, null, .identify);
+        try std.testing.expectEqualStrings(case.written, got.name);
+    }
+}
+
+test "#869 a key without a label falls back to its position, and a key with neither is unsupported" {
+    var buf: [64]u8 = undefined;
+    const no_label: u32 = 0xfffffff;
+    // 라벨 표에 없는 키 — 자리가 있으면 그 자리로 낸다. 낱말 별칭이 있는 자리는 낱말이고
+    // (`home` — #873), 없으면 위치 표기다 (`[Numpad1]`). 둘 다 `[keys]` 가 받는 이름이다.
+    const home = captureKey(&buf, no_label, CAPTURE_MOD_CTRL, .home, .identify);
+    try std.testing.expectEqualStrings("ctrl+home", home.name);
+    try std.testing.expect(parseHotkeyString(home.name, .app_binding) == .ok);
+    const numpad = captureKey(&buf, no_label, CAPTURE_MOD_CTRL, .numpad1, .identify);
+    try std.testing.expectEqualStrings("ctrl+[Numpad1]", numpad.name);
+    // 그 글자는 파서가 그대로 읽는다 — 대소문자를 가리지 않는다.
+    try std.testing.expect(parseHotkeyString(numpad.name, .app_binding) == .ok);
+    // 수식키만 누른 것은 조합의 일부다 — 키를 하나 더 누르라고 알린다.
+    const shift_native: u32 = switch (builtin.target.os.tag) {
+        .linux => 0xffe1, // Shift_L
+        .windows => 0x10, // VK_SHIFT
+        .macos => 0x38, // kVK_Shift
+        else => return,
+    };
+    try std.testing.expect(captureKey(&buf, shift_native, 0, .shift_left, .identify) == .modifier);
+    try std.testing.expect(captureKey(&buf, shift_native, 0, .shift_left, .new_instance) == .ignore);
+    // 수식키 **자리**여도 지금 수식키가 아니면 조합의 일부가 아니다 — 한국어 자판의 오른쪽 Alt 는
+    // 한/영 키다 (`korean:ralt_hangul`). 적을 이름이 없다.
+    try std.testing.expect(captureKey(&buf, no_label, 0, .alt_right, .identify) == .unsupported);
+    // 라벨도 자리도 없으면 적을 이름이 없다.
+    try std.testing.expect(captureKey(&buf, no_label, 0, null, .identify) == .unsupported);
+    // 새 인스턴스 창은 그런 키에 예전대로 반응하지 않는다.
+    try std.testing.expect(captureKey(&buf, no_label, 0, .home, .new_instance) == .ignore);
+}
+
 /// Parsed platform-native hotkey 를 화면에 보일 글자로 되돌린다 (메뉴 · 시작 안내 · 오류 문구).
 /// config 가 source of truth 이며 F1 을 별도로 hardcode 하지 않는다. 모양은 `[keys]` 의 메뉴
 /// 글자와 같다 (`bindingDisplay` — 글자는 대문자, macOS 는 `Control` `Option` `Shift` `Cmd`).
@@ -641,12 +1224,12 @@ pub fn hotkeyDisplay(buf: []u8, hotkey: Hotkey) []const u8 {
 test "configured hotkey display is derived from the parsed native value" {
     var buf: [64]u8 = undefined;
     const parsed = Hotkey.fromString("ctrl+shift+t").?;
-    const expected = if (builtin.target.os.tag == .macos) "Control+Shift+T" else "Ctrl+Shift+T";
+    const expected = "Ctrl+Shift+T";
     try std.testing.expectEqualStrings(expected, hotkeyDisplay(&buf, parsed));
     // #760 — 화면 글자는 `[keys]` 메뉴와 같은 모양이다. 예전에는 캡처 글자를 그대로 써서
     // Linux 가 `Ctrl+Page_Up`, macOS 가 `Command+` 로 보였다.
     try std.testing.expectEqualStrings(
-        if (is_macos) "Control+PgUp" else "Ctrl+PgUp",
+        "Ctrl+PgUp",
         hotkeyDisplay(&buf, Hotkey.fromString("ctrl+Page_Up").?),
     );
     try std.testing.expectEqualStrings(
@@ -656,7 +1239,7 @@ test "configured hotkey display is derived from the parsed native value" {
     try std.testing.expectEqualStrings("F1", hotkeyDisplay(&buf, Hotkey.fromString("f1").?));
     // 위치 표기는 적은 이름 그대로다. 예전에는 `?` 였다 (라벨 쪽 값이 sentinel 이라).
     try std.testing.expectEqualStrings(
-        if (is_macos) "Control+[Backquote]" else "Ctrl+[Backquote]",
+        "Ctrl+[Backquote]",
         hotkeyDisplay(&buf, Hotkey.fromString("ctrl+[Backquote]").?),
     );
 }
@@ -748,6 +1331,13 @@ const LinuxHotkey = struct {
                 .bracket_right => 0x5d,
                 // #682 — `XKB_KEY_slash`. `⇧+/` 는 `question` 으로 오고 무시프트 `slash` 로 맞는다.
                 .slash => 0x2f,
+                // #873 — `XKB_KEY_semicolon` · `apostrophe` · `comma` · `period` · `backslash` (Latin-1 —
+                // keysym 값이 글자의 코드와 같다).
+                .semicolon => 0x3b,
+                .apostrophe => 0x27,
+                .comma => 0x2c,
+                .period => 0x2e,
+                .backslash => 0x5c,
                 // #693 — `XKB_KEY_equal` · `minus` · `plus` · `BackSpace`. US 의 `⇧+=` 는 `plus` 로
                 // 오고 무시프트 `equal` 로도 맞는다.
                 .equal => 0x3d,
@@ -820,7 +1410,7 @@ test "#760 — 캡처는 세 OS 가 같은 글자로 적는다" {
         .{ .key = .{ .named = .grave }, .mods = CAPTURE_MOD_PRIMARY, .pc = "super+`", .mac = "cmd+`" },
         .{ .key = .{ .named = .space }, .mods = ctrl, .pc = "ctrl+space", .mac = "ctrl+space" },
         .{ .key = .{ .named = .tab }, .mods = ctrl, .pc = "ctrl+tab", .mac = "ctrl+tab" },
-        .{ .key = .{ .named = .@"return" }, .mods = ctrl, .pc = "ctrl+return", .mac = "ctrl+return" },
+        .{ .key = .{ .named = .@"return" }, .mods = ctrl, .pc = "ctrl+enter", .mac = "ctrl+enter" },
         .{ .key = .{ .named = .escape }, .mods = ctrl, .pc = "ctrl+escape", .mac = "ctrl+escape" },
     };
     for (cases) |c| {
@@ -851,7 +1441,8 @@ test "#760 — 예전 별칭도 같은 키로 읽힌다" {
         .{ "ctrl+]", "Ctrl+BracketRight" },
         .{ "ctrl+`", "Ctrl+grave" },
         .{ "ctrl+`", "ctrl+backquote" },
-        .{ "ctrl+return", "Ctrl+Enter" },
+        .{ "ctrl+enter", "Ctrl+Enter" },
+        .{ "ctrl+enter", "Ctrl+Return" },
         .{ "ctrl+escape", "Ctrl+Esc" },
         .{ "ctrl+t", "Ctrl+T" },
         .{ "f1", "F1" },
@@ -939,8 +1530,8 @@ test "#493 lookup is exact — no shift-insensitive fallback" {
             count.* += 1;
         }
     }.f;
-    try add(&buf, &n, "alt+return", .fullscreen);
-    try add(&buf, &n, "shift+alt+return", .fullscreen_workarea);
+    try add(&buf, &n, "alt+enter", .fullscreen);
+    try add(&buf, &n, "shift+alt+enter", .fullscreen_workarea);
     try add(&buf, &n, "alt+1", .switch_tab1);
     const bindings = buf[0..n];
 
@@ -953,14 +1544,14 @@ test "#493 lookup is exact — no shift-insensitive fallback" {
         }
     }.f;
 
-    try std.testing.expectEqual(KeyAction.fullscreen, lookupAction(bindings, try hk("alt+return"), null).?);
-    try std.testing.expectEqual(KeyAction.fullscreen_workarea, lookupAction(bindings, try hk("shift+alt+return"), null).?);
+    try std.testing.expectEqual(KeyAction.fullscreen, lookupAction(bindings, try hk("alt+enter"), null).?);
+    try std.testing.expectEqual(KeyAction.fullscreen_workarea, lookupAction(bindings, try hk("shift+alt+enter"), null).?);
     try std.testing.expectEqual(KeyAction.switch_tab1, lookupAction(bindings, try hk("alt+1"), null).?);
 
     // Shift 가 더 붙은 조합은 **일치하지 않는다.** 완화 조회를 뺀 결과이고 의도된
     // 동작이다 — `shift+alt+f4` 가 `alt+f4` 를 발동시키는 일이 없다.
-    try std.testing.expect(lookupAction(bindings, try hk("ctrl+alt+return"), null) == null);
-    try std.testing.expect(lookupAction(bindings, try hk("shift+alt+return"), null).? == .fullscreen_workarea);
+    try std.testing.expect(lookupAction(bindings, try hk("ctrl+alt+enter"), null) == null);
+    try std.testing.expect(lookupAction(bindings, try hk("shift+alt+enter"), null).? == .fullscreen_workarea);
 
     // **숫자만 예외다** (#482). AZERTY 에서 숫자열은 Shift 를 눌러야 숫자가 나오므로
     // `Alt+1` 이 항상 `Alt+Shift+1` 로 도착한다. 이 예외가 없으면 세 platform 모두
@@ -1170,7 +1761,7 @@ test "#496 physical_key 의 macOS 열이 keycodeFromKey 와 같다" {
         .{ .named = .f11, .code = .f11 },                     .{ .named = .f12, .code = .f12 },
         .{ .named = .space, .code = .space },                 .{ .named = .tab, .code = .tab },
         .{ .named = .escape, .code = .escape },
-        // 라벨은 `return`, W3C 이름은 `Enter` 다 — 같은 키다.
+        // 라벨 `enter` 와 W3C 이름 `Enter` 는 같은 키다.
                       .{ .named = .@"return", .code = .enter },
         .{ .named = .grave, .code = .backquote },             .{ .named = .page_up, .code = .page_up },
         .{ .named = .page_down, .code = .page_down },         .{ .named = .arrow_left, .code = .arrow_left },
@@ -1181,7 +1772,9 @@ test "#496 physical_key 의 macOS 열이 keycodeFromKey 와 같다" {
         // `+` 는 자기 자리가 없다 — US 에서 `=` 자리의 Shift 값이라 그 자리로 둔다 (`grave` 가
         // `backquote` 인 것과 같은 방식). macOS 매칭은 라벨 `+` 로 하므로 독일어 배열도 맞는다.
         .{ .named = .plus, .code = .equal },                  .{ .named = .backspace, .code = .backspace },
-        .{ .named = .insert, .code = .insert },
+        .{ .named = .insert, .code = .insert },               .{ .named = .semicolon, .code = .semicolon },
+        .{ .named = .apostrophe, .code = .quote },            .{ .named = .comma, .code = .comma },
+        .{ .named = .period, .code = .period },               .{ .named = .backslash, .code = .backslash },
     };
     for (pairs) |pair| {
         try std.testing.expectEqual(
@@ -1230,8 +1823,10 @@ test "#496 위치 표기 파싱" {
     try std.testing.expect(parseHotkeyString("ctrl+[IntlBackslash]", .app_binding) == .ok);
     try std.testing.expect(parseHotkeyString("ctrl+minus", .app_binding) == .ok);
     try std.testing.expect(parseHotkeyString("ctrl+slash", .app_binding) == .ok);
-    // 라벨이 받지 않는 기호는 이름으로도 거부한다 — 그 자리는 위치로 적는다.
-    try std.testing.expectEqual(HotkeyParse.unknown_key, parseHotkeyString("ctrl+semicolon", .app_binding));
+    // `;` 은 #873 부터 라벨로 받는다. 라벨이 받지 않는 기호 (`:` — Shift 가 필요한 글자) 는
+    // 이름으로도 거부한다 — 그 자리는 위치로 적는다.
+    try std.testing.expect(parseHotkeyString("ctrl+semicolon", .app_binding) == .ok);
+    try std.testing.expectEqual(HotkeyParse.unknown_key, parseHotkeyString("ctrl+colon", .app_binding));
     // 표에 없는 이름은 여전히 거부한다.
     try std.testing.expectEqual(HotkeyParse.unknown_key, parseHotkeyString("ctrl+[NotAKey]", .app_binding));
     try std.testing.expectEqual(HotkeyParse.unknown_key, parseHotkeyString("ctrl+[]", .app_binding));
@@ -1360,7 +1955,8 @@ test "hotkey rejection reports the cause, not one blanket message" {
     try std.testing.expectEqual(HotkeyFailure.unknown_key, hotkeyFailure("twosuperior").?);
     try std.testing.expectEqual(HotkeyFailure.unknown_key, hotkeyFailure("ctrl+twosuperior").?);
     try std.testing.expectEqual(HotkeyFailure.unknown_key, hotkeyFailure("ctrl+minus").?);
-    try std.testing.expectEqual(HotkeyFailure.unknown_key, hotkeyFailure("ctrl+shift+f13").?);
+    // `f13`~`f24` 는 #873 부터 받는다 (위치 표기의 낱말 별칭). 없는 키는 그 뒤부터다.
+    try std.testing.expectEqual(HotkeyFailure.unknown_key, hotkeyFailure("ctrl+shift+f25").?);
     // key 토큰이 아예 없는 경우도 같은 안내를 받아야 한다 (받는 key 목록).
     try std.testing.expectEqual(HotkeyFailure.unknown_key, hotkeyFailure("ctrl").?);
     try std.testing.expectEqual(HotkeyFailure.unknown_key, hotkeyFailure("ctrl+shift").?);
@@ -1373,7 +1969,7 @@ test "hotkey rejection reports the cause, not one blanket message" {
     try std.testing.expectEqual(HotkeyFailure.modifier_required, hotkeyFailure("5").?);
 
     // 통과하는 값은 실패 이유가 없다 — `fromString` 과 판정이 갈리지 않는지 함께 본다.
-    const accepted = [_][]const u8{ "f1", "f12", "ctrl+space", "shift+cmd+t", "super+grave", "alt+3" };
+    const accepted = [_][]const u8{ "f1", "f12", "ctrl+space", "shift+cmd+t", "super+grave", "alt+3", "f13", "ctrl+shift+f13", "ctrl+home" };
     for (accepted) |text| {
         try std.testing.expect(hotkeyFailure(text) == null);
         try std.testing.expect(Hotkey.fromString(text) != null);
@@ -1407,7 +2003,7 @@ test "hotkey 문법·alias 는 세 OS 파서가 동일 수용 (#294 G1)" {
     const rejected = [_][]const u8{
         "",        "t",           "3",         "space",      "grave",  "`",
         "shift+t", "shift+space", "ctrl",      "ctrl+shift", "ctrl+~", "ctrl+=",
-        "ctrl+-",  "ctrl+f13",    "ctrl+nope",
+        "ctrl+-",  "ctrl+f25",    "ctrl+nope",
     };
     for (rejected) |s| {
         try std.testing.expect(LinuxHotkey.fromString(s) == null);
@@ -1534,6 +2130,13 @@ const WindowsHotkey = struct {
                 .bracket_right => 0xDD,
                 // #682 — `VK_OEM_2`. `[` 의 `VK_OEM_4` 처럼 US 자리 값이다.
                 .slash => 0xBF,
+                // #873 — `VK_OEM_1` · `VK_OEM_7` · `VK_OEM_COMMA` · `VK_OEM_PERIOD` · `VK_OEM_5`. US 자리
+                // 값이다 (https://learn.microsoft.com/en-us/windows/win32/inputdev/virtual-key-codes).
+                .semicolon => 0xBA,
+                .apostrophe => 0xDE,
+                .comma => 0xBC,
+                .period => 0xBE,
+                .backslash => 0xDC,
                 // #693 — `VK_OEM_PLUS` 는 US 의 `=+` 키이고 독일어의 `+` 키다 (VK 는 layout DLL 이
                 // 배정한다). 그래서 `=` · `plus` 가 같은 값이다. `VK_OEM_MINUS` · `VK_BACK`.
                 .equal, .plus => 0xBB,
@@ -1620,6 +2223,12 @@ const MacHotkey = struct {
                 .bracket_right => 0x5D,
                 // #682 — `⇧⌘/` 는 라벨 `?` · 무시프트 `/` 로 와서 후자로 맞는다.
                 .slash => 0x2F,
+                // #873 — 라벨 (글자의 코드) 로 맞춘다.
+                .semicolon => 0x3B,
+                .apostrophe => 0x27,
+                .comma => 0x2C,
+                .period => 0x2E,
+                .backslash => 0x5C,
                 // #693 — `⇧⌘=` 는 라벨 `+` · 무시프트 `=` 로 와서 `shift+cmd+=` 에 맞는다.
                 .equal => 0x3D,
                 .minus => 0x2D,
@@ -1679,6 +2288,13 @@ const MacHotkey = struct {
                 .bracket_right => 0x1E,
                 // #682 — `kVK_ANSI_Slash`.
                 .slash => 0x2C,
+                // #873 — `kVK_ANSI_Semicolon` · `..Quote` · `..Comma` · `..Period` · `..Backslash`
+                // (`physical_key.zig` 표와 같은 값).
+                .semicolon => 0x29,
+                .apostrophe => 0x27,
+                .comma => 0x2B,
+                .period => 0x2F,
+                .backslash => 0x2A,
                 // #693 — `kVK_ANSI_Equal` · `..Minus` · `kVK_Delete`. `plus` 는 라벨로 맞으므로 이
                 // 값은 named↔code 테스트용이다.
                 .equal, .plus => 0x18,
@@ -2161,8 +2777,8 @@ fn macDefaultBindings(action: KeyAction) []const []const u8 {
         .paste => &.{"cmd+v"},
         // #831 — Mac 키보드에는 Insert 키가 없다 (ghostty 도 macOS 에는 두지 않는다).
         .paste_selection => &.{},
-        .fullscreen => &.{"cmd+return"},
-        .fullscreen_workarea => &.{"shift+cmd+return"},
+        .fullscreen => &.{"cmd+enter"},
+        .fullscreen_workarea => &.{"shift+cmd+enter"},
         .quit => &.{"cmd+q"},
         .reset_terminal => &.{"shift+cmd+r"},
         .show_about => &.{"shift+cmd+i"},
@@ -2231,8 +2847,8 @@ fn pcDefaultBindings(action: KeyAction) []const []const u8 {
         // #831 — Linux 는 선택 영역 (xterm · kitty · foot · VTE), Windows 는 클립보드 (Windows
         // Terminal) 를 붙여넣는다. 둘 다 그 OS 터미널들의 Shift+Insert 와 같다.
         .paste_selection => &.{"shift+insert"},
-        .fullscreen => &.{"alt+return"},
-        .fullscreen_workarea => &.{"shift+alt+return"},
+        .fullscreen => &.{"alt+enter"},
+        .fullscreen_workarea => &.{"shift+alt+enter"},
         .quit => &.{"alt+f4"},
         .reset_terminal => &.{"ctrl+shift+r"},
         .show_about => &.{"ctrl+shift+i"},
@@ -2627,6 +3243,11 @@ fn usPositionForKeysym(keysym: u32) ?PhysicalCode {
         0x5b => .bracket_left,
         0x5d => .bracket_right,
         0x2f => .slash,
+        0x3b => .semicolon,
+        0x27 => .quote,
+        0x2c => .comma,
+        0x2e => .period,
+        0x5c => .backslash,
         // #693 — `plus` 는 넣지 않는다. US 에서 Shift 가 필요한 값이라 자리만으로는 같은 키가 아니다.
         0x3d => .equal,
         0x2d => .minus,
@@ -2959,64 +3580,34 @@ pub const KeyBinding = struct {
 /// #682 — binding 하나의 메뉴 표기. 규칙:
 /// - 수식키 순서 — macOS 는 Apple HIG 순 (`Control` `Option` `Shift` `Cmd`),
 ///   Linux · Windows 는 `Ctrl` `Shift` `Alt` `Super` (KEYBINDINGS.md 표기와 같다).
-/// - 글자는 대문자, `return` 은 `Enter`, 방향키는 기호 (`←`) — 두 방향을 한 줄에 담아야
+/// - 글자는 대문자, `enter` 는 `Enter`, 방향키는 기호 (`←`) — 두 방향을 한 줄에 담아야
 ///   해서 폭이 빠듯하고, 키캡 모양 그대로라 빨리 읽힌다.
 /// - 키만 적는다. 마우스 경로 (`Drag /`) 는 붙이지 않는다 (2026-09-16 사용자 결정).
 pub fn bindingDisplay(buf: []u8, parsed: ParsedHotkey, macos: bool) []const u8 {
     var fbs: std.Io.Writer = .fixed(buf);
     const w = &fbs;
+    // #874 — 이름과 순서가 config 글자와 같다 (`writeModifierPrefix`). 첫 글자만 대문자다.
     const Part = struct { on: bool, text: []const u8 };
-    const parts = if (macos)
-        [_]Part{
-            .{ .on = parsed.ctrl, .text = "Control+" }, .{ .on = parsed.alt, .text = "Option+" },
-            .{ .on = parsed.shift, .text = "Shift+" },  .{ .on = parsed.super, .text = "Cmd+" },
-        }
-    else
-        [_]Part{
-            .{ .on = parsed.ctrl, .text = "Ctrl+" }, .{ .on = parsed.shift, .text = "Shift+" },
-            .{ .on = parsed.alt, .text = "Alt+" },   .{ .on = parsed.super, .text = "Super+" },
-        };
+    const parts = [_]Part{
+        .{ .on = parsed.ctrl, .text = "Ctrl+" },
+        .{ .on = parsed.shift, .text = "Shift+" },
+        .{ .on = parsed.alt, .text = if (macos) "Opt+" else "Alt+" },
+        .{ .on = parsed.super, .text = if (macos) "Cmd+" else "Super+" },
+    };
     for (parts) |part| {
         if (part.on) w.writeAll(part.text) catch return "";
     }
     switch (parsed.key) {
         .char => |c| w.writeByte(std.ascii.toUpper(c)) catch return "",
-        .named => |n| w.writeAll(switch (n) {
-            .f1 => "F1",
-            .f2 => "F2",
-            .f3 => "F3",
-            .f4 => "F4",
-            .f5 => "F5",
-            .f6 => "F6",
-            .f7 => "F7",
-            .f8 => "F8",
-            .f9 => "F9",
-            .f10 => "F10",
-            .f11 => "F11",
-            .f12 => "F12",
-            .space => "Space",
-            .grave => "`",
-            .tab => "Tab",
-            .escape => "Esc",
-            .@"return" => "Enter",
-            .page_up => "PgUp",
-            .page_down => "PgDn",
-            .arrow_left => "←",
-            .arrow_right => "→",
-            .arrow_up => "↑",
-            .arrow_down => "↓",
-            .bracket_left => "[",
-            .bracket_right => "]",
-            .slash => "/",
-            .equal => "=",
-            .minus => "-",
-            .plus => "+",
-            .backspace => "Backspace",
-            .insert => "Insert",
-        }) catch return "",
+        .named => |n| writeDisplayKeyName(w, configKeyName(n)) catch return "",
         // 위치 표기는 사용자가 적은 이름 그대로 (`[KeyW]`) — 무엇을 눌러야 하는지가
         // layout 에 달려 있어 글자 하나로 줄이면 틀린 안내가 될 수 있다.
-        .code => |code| w.print("[{s}]", .{physical_key.name(code)}) catch return "",
+        // 낱말 별칭이 있는 자리는 낱말로 보인다 (`Home` · `F13` — #873).
+        .code => |code| if (positionWord(code)) |word| {
+            writeDisplayKeyName(w, word.name) catch return "";
+        } else {
+            w.print("[{s}]", .{physical_key.name(code)}) catch return "";
+        },
     }
     return w.buffered();
 }
@@ -3042,6 +3633,8 @@ pub fn commandMenuHints(bindings: []const KeyBinding, toggle_hotkey: []const u8)
             .open_config => firstBindingDisplay(&buf, bindings, .open_config),
             .open_log => firstBindingDisplay(&buf, bindings, .open_log),
             .keyboard_shortcuts => firstBindingDisplay(&buf, bindings, .open_shortcuts),
+            // #869 — 메뉴 전용 항목이다. `[keys]` 액션이 없어 안내할 단축키도 없다.
+            .key_tool => "",
             .about => firstBindingDisplay(&buf, bindings, .show_about),
         };
         hints.setCommand(command, text);
@@ -3089,8 +3682,8 @@ test "#682 — 메뉴 글자는 실제 바인딩에서 나온다 · 기본값은
     const expected = [_]E{
         .{ .command = .toggle_visibility, .mac = "F1", .pc = "F1" },
         .{ .command = .new_tab, .mac = "Cmd+T", .pc = "Ctrl+Shift+T" },
-        .{ .command = .split_right, .mac = "Option+Cmd+←/→", .pc = "Ctrl+Shift+←/→" },
-        .{ .command = .split_down, .mac = "Option+Cmd+↑/↓", .pc = "Ctrl+Shift+↑/↓" },
+        .{ .command = .split_right, .mac = "Opt+Cmd+←/→", .pc = "Ctrl+Shift+←/→" },
+        .{ .command = .split_down, .mac = "Opt+Cmd+↑/↓", .pc = "Ctrl+Shift+↑/↓" },
         .{ .command = .close_active_tab, .mac = "Cmd+W", .pc = "Ctrl+Shift+W" },
         .{ .command = .copy, .mac = "Cmd+C", .pc = "Ctrl+Shift+C" },
         .{ .command = .paste, .mac = "Cmd+V", .pc = "Ctrl+Shift+V" },
@@ -3100,6 +3693,8 @@ test "#682 — 메뉴 글자는 실제 바인딩에서 나온다 · 기본값은
         .{ .command = .open_log, .mac = "Shift+Cmd+L", .pc = "Ctrl+Shift+L" },
         // 새로 채운 두 칸.
         .{ .command = .keyboard_shortcuts, .mac = "Shift+Cmd+/", .pc = "Ctrl+Shift+/" },
+        // #869 — 메뉴 전용 항목이라 단축키 글자가 없다.
+        .{ .command = .key_tool, .mac = "", .pc = "" },
         .{ .command = .about, .mac = "Shift+Cmd+I", .pc = "Ctrl+Shift+I" },
     };
     try std.testing.expectEqual(@typeInfo(command_menu.Command).@"enum".field_names.len, expected.len);
@@ -3116,9 +3711,66 @@ test "#682 — 메뉴 글자는 실제 바인딩에서 나온다 · 기본값은
         buf[i] = .{ .hotkey = Hotkey.fromParsed(parsed), .action = .show_about, .parsed = parsed };
     }
     const custom = commandMenuHints(buf[0..2], "F1");
-    try std.testing.expectEqualStrings(if (is_macos) "Control+Option+A" else "Ctrl+Alt+A", custom.get(.about, false));
+    try std.testing.expectEqualStrings(if (is_macos) "Ctrl+Opt+A" else "Ctrl+Alt+A", custom.get(.about, false));
     // binding 이 없는 항목은 비운다 — 없는 단축키를 안내하지 않는다.
     try std.testing.expectEqualStrings("", custom.get(.new_tab, false));
+}
+
+test "#873 · #874 — lock · 시스템 키는 낱말로 적히고, 화면 글자는 config 글자에서 나온다" {
+    const E = struct { word: []const u8, shown: []const u8, others: []const []const u8 };
+    const cases = [_]E{
+        .{ .word = "capslock", .shown = "CapsLock", .others = &.{ "caps_lock", "[CapsLock]", "CapsLock" } },
+        .{ .word = "numlock", .shown = "NumLock", .others = &.{ "num_lock", "[NumLock]" } },
+        .{ .word = "scrolllock", .shown = "ScrollLock", .others = &.{ "scroll_lock", "[ScrollLock]" } },
+        .{ .word = "printscreen", .shown = "PrintScreen", .others = &.{ "print_screen", "[PrintScreen]" } },
+        .{ .word = "pause", .shown = "Pause", .others = &.{"[Pause]"} },
+        .{ .word = "menu", .shown = "Menu", .others = &.{ "contextmenu", "[ContextMenu]" } },
+    };
+    var buf: [48]u8 = undefined;
+    for (cases) |c| {
+        var text_buf: [48]u8 = undefined;
+        const text = try std.mem.print(&text_buf, "ctrl+{s}", .{c.word});
+        const parsed = parseHotkeyString(text, .app_binding);
+        // macOS 에는 PrintScreen · ScrollLock · Pause 자리가 없다 — 위치 표기와 같은 오류다.
+        if (parsed != .ok) {
+            try std.testing.expect(is_macos);
+            continue;
+        }
+        try std.testing.expectEqualStrings(text, hotkeyConfigText(&buf, parsed.ok).?);
+        var want_buf: [48]u8 = undefined;
+        const want = try std.mem.print(&want_buf, "Ctrl+{s}", .{c.shown});
+        try std.testing.expectEqualStrings(want, bindingDisplay(&buf, parsed.ok, is_macos));
+        // 다른 철자는 같은 키로 읽히고, 다시 적으면 대표 이름이 된다.
+        for (c.others) |other| {
+            var other_buf: [48]u8 = undefined;
+            const other_text = try std.mem.print(&other_buf, "ctrl+{s}", .{other});
+            const again = parseHotkeyString(other_text, .app_binding);
+            try std.testing.expect(again == .ok);
+            try std.testing.expect(std.meta.eql(parsed.ok, again.ok));
+        }
+        // 글자를 내지 않는 키라 수식키 없이도 받는다 (위치 표기와 같은 규칙).
+        try std.testing.expect(parseHotkeyString(c.word, .app_binding) == .ok);
+    }
+
+    // 화면 글자 = config 글자의 첫 글자 대문자. 아홉 키만 짧게 적는다 — 메뉴 폭에 맞춘 이름이다.
+    const pairs = [_][2][]const u8{
+        .{ "ctrl+escape", "Ctrl+Esc" },    .{ "ctrl+pageup", "Ctrl+PgUp" },
+        .{ "ctrl+pagedown", "Ctrl+PgDn" },
+        .{ "ctrl+left", "Ctrl+←" },
+        .{ "ctrl+right", "Ctrl+→" },
+        .{ "ctrl+up", "Ctrl+↑" },
+        .{ "ctrl+down", "Ctrl+↓" },
+        .{ "ctrl+backslash", "Ctrl+\\" },  .{ "ctrl+plus", "Ctrl++" },
+        .{ "ctrl+;", "Ctrl+;" },           .{ "ctrl+backspace", "Ctrl+Backspace" },
+        .{ "ctrl+home", "Ctrl+Home" },     .{ "ctrl+enter", "Ctrl+Enter" },
+    };
+    for (pairs) |p| {
+        const parsed = parseHotkeyString(p[0], .app_binding).ok;
+        try std.testing.expectEqualStrings(p[1], bindingDisplay(&buf, parsed, false));
+    }
+    const all = parseHotkeyString("ctrl+shift+alt+super+t", .app_binding).ok;
+    try std.testing.expectEqualStrings("Ctrl+Shift+Alt+Super+T", bindingDisplay(&buf, all, false));
+    try std.testing.expectEqualStrings("Ctrl+Shift+Opt+Cmd+T", bindingDisplay(&buf, all, true));
 }
 
 test "#682 — 위치 표기는 적은 이름 그대로 · 수식키가 다른 짝은 둘 다 적는다" {
@@ -3131,7 +3783,7 @@ test "#682 — 위치 표기는 적은 이름 그대로 · 수식키가 다른 �
     bindings[0] = .{ .hotkey = Hotkey.fromParsed(a), .action = .split_left, .parsed = a };
     bindings[1] = .{ .hotkey = Hotkey.fromParsed(b), .action = .split_right, .parsed = b };
     const hints = commandMenuHints(&bindings, "");
-    try std.testing.expectEqualStrings(if (is_macos) "Option+← / Control+→" else "Alt+← / Ctrl+→", hints.get(.split_right, false));
+    try std.testing.expectEqualStrings(if (is_macos) "Opt+← / Ctrl+→" else "Alt+← / Ctrl+→", hints.get(.split_right, false));
 }
 
 fn firstBindingDisplay(buf: []u8, bindings: []const KeyBinding, action: KeyAction) []const u8 {
@@ -3143,7 +3795,7 @@ fn firstBindingDisplay(buf: []u8, bindings: []const KeyBinding, action: KeyActio
     return "";
 }
 
-/// 두 액션을 한 칸에 — 수식키가 같으면 `Option+Cmd+←/→`, 다르면 `A / B`. 한쪽만 있으면 그쪽.
+/// 두 액션을 한 칸에 — 수식키가 같으면 `Opt+Cmd+←/→`, 다르면 `A / B`. 한쪽만 있으면 그쪽.
 fn pairBindingDisplay(buf: []u8, bindings: []const KeyBinding, a: KeyAction, b: KeyAction) []const u8 {
     var a_buf: [command_menu.Hints.MAX_LEN]u8 = undefined;
     var b_buf: [command_menu.Hints.MAX_LEN]u8 = undefined;

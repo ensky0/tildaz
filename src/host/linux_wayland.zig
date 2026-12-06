@@ -53,6 +53,11 @@ pub fn showPanic(msg: []const u8, addr: usize, _: ?*std.lang.StackTrace) noretur
     std.debug.defaultPanic(msg, addr);
 }
 
+/// #869 — `tildaz --key`. 캡처 창 하나만 띄우고, 닫힐 때까지 돈다.
+pub fn runKeyTool(rt: Runtime, allocator: std.mem.Allocator) void {
+    wayland.runKeyToolStandalone(rt, allocator);
+}
+
 pub fn showFatalRunError(rt: Runtime, allocator: std.mem.Allocator, err: anyerror) void {
     // #197 — 사용자 메시지를 stderr + 로그에 동일하게 (log.userFacing). 로그와
     // 화면 내용이 갈리지 않는다.

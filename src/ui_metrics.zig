@@ -499,6 +499,10 @@ pub const TAB_LABEL_FONT_PT: u32 = 13;
 /// from terminal font settings.
 pub const DIALOG_BODY_FONT_PT: u32 = 15;
 pub const DIALOG_TITLE_FONT_PT: u32 = 18;
+/// 키를 잡는 다이얼로그 (새 인스턴스 · Key Identifier Tool) 의 키 이름 칸. 본문보다 조금 크고
+/// 약간 굵다 (semibold) — 이 창에서 읽을 것이 그 칸이다. 그 아래 상태 줄은 본문 크기다.
+/// Windows 가 먼저 이 값이었고 macOS 를 맞췄다 (#869 — macOS 는 글꼴을 안 정해 13pt 로 나왔다).
+pub const DIALOG_CAPTURE_FONT_PT: u32 = 16;
 /// Dialog action controls use logical points. Native backends convert this
 /// through their current screen scale (AppKit does so automatically).
 pub const DIALOG_ACTION_BUTTON_HEIGHT_PT: u32 = 48;
