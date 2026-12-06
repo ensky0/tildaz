@@ -1126,8 +1126,15 @@ perf 덤프에 한 줄이 붙어요.
     만드는 중에 사용자의 HTML 서식을 한 번 잃었어요. 수식키 없는 숫자 패드 Enter 도 Copy 예요.
   - **입력 소스를 도구가 직접 바꾼 직후의 첫 한글 조합은 가끔 풀려 들어가요** (`ㅎㅏㄴ`). `ime` 모드는 첫 줄을 버리는 줄로 써요.
   - **`/bin/zsh` 를 다른 경로로 복사한 것은 뜨자마자 죽어요.** shell 경로를 바꿔야 하면 `exec /bin/zsh` 를 부르는 스크립트를 둬요.
-  - **다이얼로그를 그림으로 남길 때는 화면 영역으로 찍어요** (`screencapture -R`). 창만 찍으면 (`-l`) 유리 재질이 회색으로 나와요.
-    뒤 내용이 비치지 않게 밝은 회색 창을 `NSFloatingWindowLevel` 로 깔아요 — 다이얼로그는 그 위에 떠요 ([#872](https://github.com/ensky0/tildaz/issues/872)).
+- **다이얼로그 그림은 [`tool/dialog-shots/dialog-shots_macos.sh`](tool/dialog-shots/dialog-shots_macos.sh) 로 찍어요**
+  ([#872](https://github.com/ensky0/tildaz/issues/872)). Windows 목록과 같은 번호로 20장을 `tool/dialog-shots/macos/` 에 써요.
+  모드는 `key` · `worker` · `notice` · `perm` 이고, 인자가 없으면 전부예요 (2분쯤).
+  - **화면 영역으로 찍어요** (`screencapture -R`). 창만 찍으면 (`-l`) 유리 재질이 회색으로 나와요. 뒤 내용이 비치지 않게
+    찍는 순간에만 밝은 회색 창을 `NSFloatingWindowLevel` 로 깔아요 — 다이얼로그는 그 위에 떠요.
+  - **시작 안내는 터미널 창과 함께 떠요.** 창 목록에서 터미널 창을 크기로 빼지 않으면 그것을 다이얼로그로 잡아요.
+  - **창 폭은 본문의 가장 긴 줄을 따라가요.** config 경로가 길면 창도 넓어져서, 작업 폴더가 다르면 크기가 달라져요.
+  - About 은 경로에 홈 폴더 이름이 나와서 앱 사본과 임시 `HOME` 으로 띄워요.
+  - Key Identifier Tool 의 Copy 칸이 클립보드를 써요. 도구가 형식째 저장했다 되돌려요.
 
 # macOS — 키보드 layout 조회 실측 방법
 
