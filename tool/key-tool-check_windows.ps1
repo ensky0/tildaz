@@ -319,13 +319,15 @@ function Run-ToolCases([IntPtr]$d) {
     Tap @($VK.Ctrl, $VK.Slash); $a = Dlg $d; Tap @($VK.Ctrl, $VK.Shift, $VK.Plus); $b = Dlg $d
     Record 'A10' 'Ctrl+/ · Ctrl+Shift+=' 'ctrl+/ · ctrl+shift+=' "$($a.field) · $($b.field)" ($a.field -eq 'ctrl+/' -and $b.field -eq 'ctrl+shift+=')
     Tap @($VK.Ctrl, $VK.Home); $s = Dlg $d
-    Record 'A11' 'Ctrl+Home' 'ctrl+[Home]' $s.field ($s.field -eq 'ctrl+[Home]' -and $s.okOn)
+    Record 'A11' 'Ctrl+Home' 'ctrl+home' $s.field ($s.field -eq 'ctrl+home' -and $s.okOn)
     Tap @($VK.F13); $s = Dlg $d
-    Record 'A12' 'F13' '[F13]' $s.field ($s.field -eq '[F13]' -and $s.okOn)
+    Record 'A12' 'F13' 'f13' $s.field ($s.field -eq 'f13' -and $s.okOn)
 
     # 쓸 수 없는 키 — 칸에 그 키의 이름, 빨간 안내, Copy 비활성. Enter 를 눌러도 그대로다.
-    # 유명한 키는 번호가 아니라 이름으로 보인다 (`config.windowsUnnamedKeyLabel`).
-    foreach ($u in @(@{ id = 'A13a'; what = '브라우저 새로 고침 키 (미디어 키 부류)'; vk = $VK.BrowserRefresh; name = 'Browser Refresh' },
+    # 이름 표의 키 (한/영 · 한자 · 볼륨 · 미디어 — `config.windowsUnnamedKeyLabel`) 는 이름으로 보인다. 표에 없는
+    # 키는 Windows 가 주는 이름, 합성 키처럼 그것도 없으면 키 코드다 (브라우저 새로 고침 `key code 168` —
+    # 2026-12-06 에 표를 줄이며 브라우저 계열을 뺐다. 이 칸은 Windows 에서 다시 돌려 확인해야 한다).
+    foreach ($u in @(@{ id = 'A13a'; what = '브라우저 새로 고침 키 (이름 표에 없는 키 — 키 코드로 보인다)'; vk = $VK.BrowserRefresh; name = 'key code 168' },
                      @{ id = 'A13b'; what = '한/영 키'; vk = $VK.Hangul; name = 'Hangul' }, @{ id = 'A13c'; what = '한자 키'; vk = $VK.Hanja; name = 'Hanja' })) {
         Tap @($u.vk); $s = Dlg $d
         Tap @($VK.Enter); $e = Dlg $d

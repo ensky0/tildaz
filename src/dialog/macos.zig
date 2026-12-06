@@ -265,31 +265,35 @@ fn promptMonitorInvoke(_: *DismissMonitorBlock, event: objc.id) callconv(.c) obj
     const keyCodeOf = objc.objcSend(fn (objc.id, objc.SEL) callconv(.c) u16);
     const keycode = keyCodeOf(event, objc.sel("keyCode"));
     const app = sharedApp();
-    if (keycode == kVK_Escape) {
-        if (app != null) {
-            const stopModal = objc.objcSend(fn (objc.id, objc.SEL, c_long) callconv(.c) void);
-            stopModal(app, objc.sel("stopModalWithCode:"), 1001);
-        }
-        return null;
-    }
-    if (keycode == kVK_Return or keycode == kVK_KeypadEnter) {
-        if (promptAcceptedInPlace()) return null;
-        if (updatePromptValidation() and app != null) {
-            const stopModal = objc.objcSend(fn (objc.id, objc.SEL, c_long) callconv(.c) void);
-            stopModal(app, objc.sel("stopModalWithCode:"), 1000);
-        }
-        return null;
-    }
-    if (keycode == 51) { // kVK_Delete
-        prompt_capture_len = 0;
-        prompt_field_kind = .empty;
-        setPromptFieldText("");
-        _ = updatePromptValidation();
-        return null;
-    }
-
     const flagsOf = objc.objcSend(fn (objc.id, objc.SEL) callconv(.c) c_ulong);
     const modifiers = captureModifiers(flagsOf(event, objc.sel("modifierFlags")));
+    // #869 — Enter · Esc · Delete 는 창을 조작한다. 키 이름 도구는 수식키 없이 누를 때만 그렇고,
+    // 수식키와 함께면 아래에서 이름으로 잡는다 (`hotkey_status.isControlKey`).
+    const control_purpose: hotkey_status.Purpose = if (prompt_validator) |v| v.purpose else .new_instance;
+    if (hotkey_status.isControlKey(control_purpose, modifiers)) {
+        if (keycode == kVK_Escape) {
+            if (app != null) {
+                const stopModal = objc.objcSend(fn (objc.id, objc.SEL, c_long) callconv(.c) void);
+                stopModal(app, objc.sel("stopModalWithCode:"), 1001);
+            }
+            return null;
+        }
+        if (keycode == kVK_Return or keycode == kVK_KeypadEnter) {
+            if (promptAcceptedInPlace()) return null;
+            if (updatePromptValidation() and app != null) {
+                const stopModal = objc.objcSend(fn (objc.id, objc.SEL, c_long) callconv(.c) void);
+                stopModal(app, objc.sel("stopModalWithCode:"), 1000);
+            }
+            return null;
+        }
+        if (keycode == 51) { // kVK_Delete
+            prompt_capture_len = 0;
+            prompt_field_kind = .empty;
+            setPromptFieldText("");
+            _ = updatePromptValidation();
+            return null;
+        }
+    }
     // #869 — 받는 키는 창의 쓰임새가 정한다 (새 인스턴스 · 키 이름 도구).
     const purpose: hotkey_status.Purpose = if (prompt_validator) |v| v.purpose else .new_instance;
     // macOS 의 keyCode 는 자리다 — 라벨 이름이 없는 키는 그 자리로 이름을 낸다.

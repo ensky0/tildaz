@@ -1654,23 +1654,28 @@ fn promptModifiersChanged() void {
 /// `lparam` 은 키 메시지의 것이다 — bit 16~23 이 scan code, bit 24 가 `0xE0` prefix 다.
 fn handlePromptKey(vkey: usize, lparam: LPARAM) bool {
     const capture = promptControls().capture;
-    if (vkey == VK_ESCAPE) {
-        prompt_ok = false;
-        prompt_done = true;
-        return true;
-    }
-    if (vkey == VK_RETURN) {
-        if (promptAccept()) {
-            prompt_ok = true;
+    const modifiers = heldModifiers();
+    // #869 — Enter · Esc · Backspace 는 창을 조작한다. 키 이름 도구는 수식키 없이 누를 때만 그렇고,
+    // 수식키와 함께면 아래에서 이름으로 잡는다 (`hotkey_status.isControlKey`).
+    if (hotkey_status.isControlKey(promptPurpose(), modifiers)) {
+        if (vkey == VK_ESCAPE) {
+            prompt_ok = false;
             prompt_done = true;
+            return true;
         }
-        return true;
-    }
-    if (vkey == VK_BACK) {
-        prompt_capture_kind = .empty;
-        _ = SetWindowTextW(capture, std.unicode.utf8ToUtf16LeStringLiteral(""));
-        _ = updatePromptValidation();
-        return true;
+        if (vkey == VK_RETURN) {
+            if (promptAccept()) {
+                prompt_ok = true;
+                prompt_done = true;
+            }
+            return true;
+        }
+        if (vkey == VK_BACK) {
+            prompt_capture_kind = .empty;
+            _ = SetWindowTextW(capture, std.unicode.utf8ToUtf16LeStringLiteral(""));
+            _ = updatePromptValidation();
+            return true;
+        }
     }
     if (isModifierVkey(vkey)) {
         // #869 — 키 이름 도구는 누른 순간 칸에 수식키를 보인다.
@@ -1678,7 +1683,6 @@ fn handlePromptKey(vkey: usize, lparam: LPARAM) bool {
         return true;
     }
 
-    const modifiers = heldModifiers();
     var text_buf: [64]u8 = undefined;
     // #869 — 라벨 이름이 없는 키는 그 자리 (scan code) 로 이름을 낸다.
     const bits: usize = @bitCast(lparam);
@@ -1692,7 +1696,7 @@ fn handlePromptKey(vkey: usize, lparam: LPARAM) bool {
             // 준다 (`GetKeyNameTextW` — 자판 배열의 키 이름). config 에 적는 이름이 아니라서
             // 고를 수 없게 표시해 둔다 (`promptAccept`).
             //
-            // 유명한 키는 우리 표의 이름을 먼저 쓴다 (`Hangul` · `Volume Mute`). Windows 는 그런 키에
+            // 유명한 키는 우리 표의 이름을 먼저 쓴다 (`Hangul` · `VolumeMute`). Windows 는 그런 키에
             // 이름을 안 주거나 자판 언어로 준다. 표에 없으면 Windows 의 이름, 그것도 없으면 키 코드다.
             var name_w: [64:0]WCHAR = undefined;
             // 자판의 언어 — HKL 의 아래 word 가 LANGID 이고 그 아래 10 비트가 주 언어다 (일본어 0x11).

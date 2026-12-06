@@ -10177,26 +10177,30 @@ const Client = struct {
         const xkb_key = key + wayland_xkb_keycode_offset;
         const sym = self.keyboard.oneSym(xkb_key) orelse return;
         if (self.dialog.kind == .prompt) {
-            if (sym == xkb_key_return) {
-                self.acceptPrompt();
-                return;
-            }
-            if (sym == xkb_key_escape) {
-                self.pending_prompt_result = false;
-                self.requestDismissDialog();
-                return;
-            }
-            if (sym == xkb_key_backspace) {
-                self.dialog.input_len = 0;
-                self.dialog.input_kind = .empty;
-                self.clearPromptStatus();
-                return;
-            }
             var modifiers: u32 = 0;
             if (self.keyboard.altActive()) modifiers |= config_mod.CAPTURE_MOD_ALT;
             if (self.keyboard.ctrlActive()) modifiers |= config_mod.CAPTURE_MOD_CTRL;
             if (self.keyboard.shiftActive()) modifiers |= config_mod.CAPTURE_MOD_SHIFT;
             if (self.keyboard.superActive()) modifiers |= config_mod.CAPTURE_MOD_PRIMARY;
+            // #869 — Enter · Esc · Backspace 는 창을 조작한다. 키 이름 도구는 수식키 없이 누를 때만
+            // 그렇고, 수식키와 함께면 아래에서 이름으로 잡는다 (`hotkey_status.isControlKey`).
+            if (hotkey_status.isControlKey(self.renderer.dialog_prompt_purpose, modifiers)) {
+                if (sym == xkb_key_return) {
+                    self.acceptPrompt();
+                    return;
+                }
+                if (sym == xkb_key_escape) {
+                    self.pending_prompt_result = false;
+                    self.requestDismissDialog();
+                    return;
+                }
+                if (sym == xkb_key_backspace) {
+                    self.dialog.input_len = 0;
+                    self.dialog.input_kind = .empty;
+                    self.clearPromptStatus();
+                    return;
+                }
+            }
             // #760 — Shift 를 누른 채면 Shift 를 뺀 키 값으로 이름을 정한다. `Ctrl+Shift+]` 는
             // `braceright` 로 와서 이름표에 없었다. Windows · macOS 는 키 코드가 Shift 와 무관해
             // 이미 `ctrl+shift+]` 로 적는다 — 세 OS 가 같은 글자가 된다.
@@ -10215,9 +10219,9 @@ const Client = struct {
                 .ignore, .modifier => {},
                 .unsupported => {
                     // 무슨 키였는지는 보여 준다 — 칸이 비면 눌린 것인지조차 알 수 없다. 유명한
-                    // 키는 세 OS 가 같이 쓰는 이름이다 (`Hangul` · `Volume Mute` —
+                    // 키는 세 OS 가 같이 쓰는 이름이다 (`Hangul` · `VolumeMute` —
                     // `config.unnamedKeyLabel`). 표에 없으면 xkb 의 keysym 이름이다
-                    // (`XF86MonBrightnessUp`). config 에 적는 이름이 아니라서 고를 수 없게
+                    // (`XF86Calculator`). config 에 적는 이름이 아니라서 고를 수 없게
                     // 표시해 둔다.
                     var name_buf: [64]u8 = undefined;
                     const shown = config_mod.linuxUnnamedKeyLabel(sym) orelse self.keyboard.keysymName(sym, &name_buf) orelse "";

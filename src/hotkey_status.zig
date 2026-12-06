@@ -84,6 +84,17 @@ pub fn onModifiers(kind: FieldKind, old: u32, new: u32) ModifierChange {
     return if (new == 0) .clear else .show;
 }
 
+/// #869 — Enter · Esc · Backspace 를 **창을 조작하는 키** (primary · 닫기 · 지우기) 로 볼 것인가.
+/// 세 OS 의 캡처 창이 같은 규칙을 쓴다. `modifiers` 는 `config.CAPTURE_MOD_*` 비트다.
+///
+/// 키 이름 도구는 수식키 없이 누를 때만 조작으로 본다. 수식키와 함께면 이름으로 잡는다 —
+/// `alt+return` (전체화면) · `ctrl+shift+backspace` (글자 크기 되돌리기) 처럼 기본 단축키가 그
+/// 조합을 쓰는데, 늘 조작으로 보면 도구로 그 이름을 알 수 없다 (2026-12-06 사용자 지적). 새
+/// 인스턴스 창은 예전대로 수식키와 무관하게 조작으로 본다.
+pub fn isControlKey(purpose: Purpose, modifiers: u32) bool {
+    return purpose == .new_instance or modifiers == 0;
+}
+
 pub fn primaryLabel(purpose: Purpose) []const u8 {
     return switch (purpose) {
         .new_instance => messages.button_create,
@@ -212,6 +223,15 @@ test "#869 identify candidates cover every status message the key tool can show"
     try std.testing.expect(!accepts(.check_failed));
     try std.testing.expectEqualStrings("Copy", primaryLabel(.identify));
     try std.testing.expectEqualStrings("Create", primaryLabel(.new_instance));
+}
+
+test "#869 Enter · Esc · Backspace operate the tool only without a modifier" {
+    try std.testing.expect(isControlKey(.identify, 0));
+    try std.testing.expect(!isControlKey(.identify, 0x1));
+    try std.testing.expect(!isControlKey(.identify, 0x4));
+    // 새 인스턴스 창은 예전대로다.
+    try std.testing.expect(isControlKey(.new_instance, 0));
+    try std.testing.expect(isControlKey(.new_instance, 0x2));
 }
 
 test "#869 modifiers show the moment they go down, and a captured name survives their release" {

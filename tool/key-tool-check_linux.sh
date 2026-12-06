@@ -249,18 +249,28 @@ cmd_key() {
     snd "key Return"; sleep 0.3
     mark; snd "key ctrl+slash"; sleep 0.4;        want "A10 Ctrl+/" "ctrl+/" name true -;            snd "key Return"; sleep 0.3
     mark; snd "key ctrl+shift+equal"; sleep 0.4;  want "A10 Ctrl+Shift+=" "ctrl+shift+=" name true -
-    mark; snd "key ctrl+home"; sleep 0.4;         want "A11 Ctrl+Home → 위치 표기" "ctrl+[Home]" name true -; snd "key Return"; sleep 0.3
+    mark; snd "key ctrl+home"; sleep 0.4;         want "A11 Ctrl+Home → 낱말 (#873)" "ctrl+home" name true -; snd "key Return"; sleep 0.3
+    mark; snd "key ctrl+delete"; sleep 0.4;       want "A11 Ctrl+Delete → 낱말" "ctrl+delete" name true -
+    mark; snd "key ctrl+semicolon"; sleep 0.4;    want "A10 Ctrl+; → 글자 (#873)" "ctrl+;" name true -
+    mark; snd "key ctrl+backslash"; sleep 0.4;    want "A10 Ctrl+\\ → 낱말 backslash (TOML 문자열이 깨지지 않게)" "ctrl+backslash" name true -
+    mark; snd "key F13"; sleep 0.4;               want "A12 F13 → 낱말 (#873)" "f13" name true -
+    # 수식키와 함께 누른 Enter · Backspace · Esc 는 이름으로 잡힌다. 수식키 없이 누를 때만 창을 조작한다.
+    mark; snd "key alt+Return"; sleep 0.4;        want "Alt+Enter → alt+return (Copy 가 아니다)" "alt+return" name true -
+    mark; snd "key shift+Return"; sleep 0.4;      want "Shift+Enter → shift+return" "shift+return" name true -
+    mark; snd "key ctrl+shift+backspace"; sleep 0.4; want "Ctrl+Shift+Backspace → 이름 (지우기가 아니다)" "ctrl+shift+backspace" name true -
+    mark; snd "key ctrl+esc"; sleep 0.4;          want "Ctrl+Esc → 이름 (닫기가 아니다)" "ctrl+escape" name true -
+    kill -0 $pid 2>/dev/null && ok "Ctrl+Esc 뒤에도 창이 열려 있다" || no "Ctrl+Esc 뒤에도 창이 열려 있다"
     mark; snd "key F1"; sleep 0.4;                want "F1" "f1" name true -
 
     mark; snd "key mute"; sleep 0.4
-    want "A13 음소거 키 → 이름 · 빨간 안내 · Copy 막힘" "Volume Mute" unusable false problem "$UNUSABLE"; shot 05_unusable
+    want "A13 음소거 키 → 이름 · 빨간 안내 · Copy 막힘" "VolumeMute" unusable false problem "$UNUSABLE"; shot 05_unusable
     local lines; lines=$(wc -l < $OUT/stdout.txt)
     mark; snd "key Return"; sleep 0.4
     check "A16 쓸 수 없는 키에서 Enter 는 아무 일도 없다" "$(states) $(wc -l < $OUT/stdout.txt)" "0 $lines"
     mark; snd "key backspace"; sleep 0.4
     want "A15 Backspace → 칸과 상태 줄이 비워진다" "" empty false -
 
-    check "B2 stdout 에 복사한 이름이 한 줄씩" "$(tr '\n' ' ' < $OUT/stdout.txt)" "ctrl+shift+t t ctrl+/ ctrl+[Home] "
+    check "B2 stdout 에 복사한 이름이 한 줄씩" "$(tr '\n' ' ' < $OUT/stdout.txt)" "ctrl+shift+t t ctrl+/ ctrl+home "
     snd "key esc"
     local i code=X; for i in $(seq 20); do kill -0 $pid 2>/dev/null || break; sleep 0.25; done
     if kill -0 $pid 2>/dev/null; then no "B3 Esc 로 닫히고 프로세스가 끝난다"; kill -TERM $pid

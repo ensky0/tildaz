@@ -416,16 +416,21 @@ the equivalent work.
 
 #### Accepted keys
 
-**By label**: `f1`–`f12`, `a`–`z`, `0`–`9`, `space`, `tab`, `escape`,
-`return`, `pageup`, `pagedown`, `left` / `right` / `up` / `down` (the arrow
-keys), `backspace`, `insert`, and the symbols `` ` `` `[` `]` `/` `=` `-`. Write `+` as
-`plus` — `+` already separates the keys.
+**By label**: `f1`–`f24`, `a`–`z`, `0`–`9`, `space`, `tab`, `escape`,
+`return`, `pageup`, `pagedown`, `home`, `end`, `left` / `right` / `up` / `down`
+(the arrow keys), `backspace`, `insert`, `delete`, and the symbols
+`` ` `` `[` `]` `/` `=` `-` `;` `'` `,` `.`. Write `+` as `plus` — `+` already
+separates the keys — and `\` as `backslash`, because a bare `\` breaks a TOML string.
 
 Case does not matter. Anything else is dropped at startup and named in the
 dialog — including layout-specific characters such as `²` on French AZERTY. Only
 that one entry goes; the other keys you gave the action still work, and an action
-left with nothing falls back to its default binding. The symbols, `Backspace` and
-`Insert` work in `[keys]` only, not in `hotkey`.
+left with nothing falls back to its default binding. `Backspace`, `Insert` and the
+symbols other than `` ` `` `[` `]` work in `[keys]` only, not in `hotkey`.
+
+Some keys have more than one accepted spelling (`esc` for `escape`, `enter` for
+`return`, `pgup` for `pageup`). They keep working, but the names above are the ones
+TildaZ writes and shows.
 
 **Symbol keys on Windows.** On Linux and macOS a symbol label matches the key
 that types that character on your layout. Windows does not report the character
@@ -524,10 +529,10 @@ invalid value falls back to the default hotkey and is named in the dialog):
   reach entirely. They type nothing, so they cannot steal everyday input.
 - **`Shift` alone is not a valid trigger modifier** — combine it with
   `Ctrl` / `Alt` / `Cmd` (e.g. `Shift+Cmd+T` is fine, `Shift+T` is not).
-- **Accepted keys**, in full: `f1`–`f12`, `a`–`z`, `0`–`9`, `space`, `tab`,
-  `escape`, `return`, `pageup`, `pagedown`, `left` / `right` / `up` / `down`,
-  `` ` ``, `[`, and `]`. Letter case does not matter. This is the label set
-  `[keys]` accepts, minus `backspace`, `insert` and the symbols `/` `=` `-` `plus` — otherwise the two differ in what they allow *without*
+- **Accepted keys**, in full: `f1`–`f24`, `a`–`z`, `0`–`9`, `space`, `tab`,
+  `escape`, `return`, `pageup`, `pagedown`, `home`, `end`, `delete`,
+  `left` / `right` / `up` / `down`, `` ` ``, `[`, and `]`. Letter case does not matter. This is the label set
+  `[keys]` accepts, minus `backspace`, `insert` and the symbols `/` `=` `-` `plus` `;` `'` `,` `.` `backslash` — otherwise the two differ in what they allow *without*
   a modifier, not in which keys they know.
 - **Any other key is rejected**, and that includes layout-specific keys such as
   `²` (`twosuperior`) on French AZERTY. The accepted set is deliberately narrow:
