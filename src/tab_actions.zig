@@ -50,6 +50,11 @@ pub const Host = struct {
     /// API 만 차이.
     terminate: *const fn (*Host) void,
 
+    /// #877 — 마지막 탭이 닫힌 직후, 끝내는 대신 새 셸을 띄우고 창을 숨긴다
+    /// (`on_last_tab_close = "hide"`). `true` 면 탭이 다시 하나 있고 앱은 계속 돈다. `false` 면
+    /// (`quit` 설정 · `-e` 실행 · 새 셸 실패) `terminate` 로 간다. 채우지 않으면 늘 끝난다.
+    keep_alive: ?*const fn (*Host) bool = null,
+
     /// platform host instance 포인터 — 콜백이 cast 해서 자기 state 접근. mac
     /// 은 module-level 이라 null OK, win 은 *App. 콜백 시그니처에서 첫 인자
     /// `*Host` 만 받기 때문에 callback 안에서 `host.user_data` 로 dereference.
@@ -144,7 +149,7 @@ pub fn closeActivePane(host: *Host) ?CloseOutcome {
 /// 마지막 탭이면 terminate, 아니면 override clear + invalidate. mac 의
 /// drainExitedTabs (mutex queue) / win 의 WM_TAB_CLOSED 모두 같은 helper.
 pub fn closeByPtr(host: *Host, tab_ptr: usize) ?CloseOutcome {
-    return outcome(host, host.session.closeTabByPtr(tab_ptr));
+    return outcome(host, host.session.closeTabByExitToken(tab_ptr));
 }
 
 /// 인덱스 기반 close — 탭바 close 버튼 마우스 클릭 path. closeActive 와의 차이:
@@ -160,6 +165,12 @@ fn outcome(host: *Host, result: session_core.SessionCore.CloseResult) ?CloseOutc
     return switch (result) {
         .none => null,
         .closed_last => blk: {
+            // #877 — 숨김 설정이면 새 탭 하나로 이어 간다. 호출처에는 탭이 바뀐 것과 같다.
+            if (host.keep_alive) |keep| if (keep(host)) {
+                host.override_ptr.* = false;
+                host.invalidate(host);
+                break :blk .changed;
+            };
             host.terminate(host);
             break :blk .ended;
         },
@@ -352,5 +363,55 @@ test "POSIX: #544 — 마지막 탭의 closeActive 는 pane 이 여럿이어도 
     // (#544 전에는 pane 하나만 닫히고 앱이 살아 있었다.)
     try std.testing.expectEqual(@as(?CloseOutcome, .ended), closeActive(&host));
     try std.testing.expectEqual(@as(usize, 0), session.count());
+    try std.testing.expectEqual(@as(usize, 1), terminated);
+}
+
+test "POSIX: #877 — keep_alive 가 새 탭을 만들면 마지막 탭을 닫아도 끝나지 않는다" {
+    if (comptime @import("builtin").target.os.tag == .windows) return error.SkipZigTest;
+    const Exit = struct {
+        fn notify(_: usize, _: ?*anyopaque) void {}
+    };
+    const Keep = struct {
+        fn revive(h: *Host) bool {
+            h.session.createTab(80, 24) catch return false;
+            return true;
+        }
+        fn refuse(_: *Host) bool {
+            return false;
+        }
+    };
+
+    var session = SessionCore.init(
+        .{ .io = std.testing.io, .environ = .empty, .gpa = std.testing.allocator },
+        std.testing.allocator,
+        "/bin/sh",
+        100,
+        null,
+        null,
+        &Exit.notify,
+        null,
+    );
+    defer session.deinit();
+
+    var override = true;
+    var terminated: usize = 0;
+    var host = testCloseHost(&session, &override);
+    host.user_data = &terminated;
+    try session.createTab(80, 24);
+
+    // 숨김 설정 — 탭 · pane · 셸 종료 세 경로가 모두 새 탭 하나로 이어진다.
+    host.keep_alive = Keep.revive;
+    try std.testing.expectEqual(@as(?CloseOutcome, .changed), closeActive(&host));
+    try std.testing.expectEqual(@as(usize, 1), session.count());
+    try std.testing.expect(!override);
+    try std.testing.expectEqual(@as(?CloseOutcome, .changed), closeActivePane(&host));
+    try std.testing.expectEqual(@as(?CloseOutcome, .changed), closeByPtr(&host, session.activeTab().?.exit_token));
+    try std.testing.expectEqual(@as(?CloseOutcome, .changed), closeIndex(&host, 0));
+    try std.testing.expectEqual(@as(usize, 1), session.count());
+    try std.testing.expectEqual(@as(usize, 0), terminated);
+
+    // 콜백이 거절하면 (`quit` 설정 · `-e` 실행 · 새 셸 실패) 예전처럼 끝난다.
+    host.keep_alive = Keep.refuse;
+    try std.testing.expectEqual(@as(?CloseOutcome, .ended), closeActive(&host));
     try std.testing.expectEqual(@as(usize, 1), terminated);
 }

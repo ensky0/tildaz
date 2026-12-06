@@ -19,6 +19,9 @@ Internal changes belong in neither.
 
 ## Upgrade notes
 
+- Closing the last tab no longer quits TildaZ. It opens a new shell and hides the window, so the hotkey keeps working. To get the old behavior, set `on_last_tab_close = "quit"` in your config. Existing configs do not have this key, so the startup notice mentions it once. ([#877](https://github.com/ensky0/tildaz/issues/877))
+
 ## Body candidates
 
+- TildaZ now stays ready behind its hotkey when the last shell exits, instead of quitting (`on_last_tab_close`). ([#877](https://github.com/ensky0/tildaz/issues/877))
 - New **Key Identifier Tool** (in the `⋯` menu, or `tildaz --key`): press any key to see the name to write in the config file. ([#869](https://github.com/ensky0/tildaz/issues/869))

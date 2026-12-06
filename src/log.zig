@@ -383,6 +383,18 @@ pub fn logPaneSeparatorUnchanged(node: anytype) void {
     appendLine("pane", "separator drag — node {} unchanged (limit or same cell)", .{node});
 }
 
+/// #877 — 마지막 탭이 닫혔지만 끝내지 않고 새 셸로 이어 간다 (`on_last_tab_close = "hide"`).
+pub fn logLastTabKept(was_visible: bool) void {
+    appendLine("tab", "last tab closed — opened a new shell, window {s} (on_last_tab_close=hide)", .{
+        if (was_visible) "hidden" else "was already hidden",
+    });
+}
+
+/// #877 — 숨긴 채 새로 띄운 셸이 곧바로 또 끝났다. 셸이 뜨지 못하는 상태라 끝낸다.
+pub fn logLastTabShellKeepsExiting(lived_ms: u64) void {
+    appendLine("tab", "last tab closed — the new shell exited after {d}ms while hidden, quitting instead of retrying", .{lived_ms});
+}
+
 pub fn logNewTabFailed(err: anyerror) void {
     appendLine("tab", "new tab failed: {s}", .{@errorName(err)});
 }

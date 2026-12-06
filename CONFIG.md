@@ -94,6 +94,8 @@ shell            = "/bin/bash"
 auto_start       = true
 hidden_start     = false
 
+on_last_tab_close = "hide"   # hide | quit
+
 theme            = "Tilda"
 max_scroll_lines = 10000
 
@@ -127,6 +129,8 @@ shell            = "/bin/zsh"
 auto_start       = true
 hidden_start     = false
 
+on_last_tab_close = "hide"   # hide | quit
+
 theme            = "Tilda"
 max_scroll_lines = 10000
 
@@ -159,6 +163,8 @@ shell            = "cmd.exe"
 
 auto_start       = true
 hidden_start     = false
+
+on_last_tab_close = "hide"   # hide | quit
 
 theme            = "Tilda"
 max_scroll_lines = 10000
@@ -212,6 +218,7 @@ dialog names the field.
 | `hotkey` | string | "f1", "ctrl+space", "shift+cmd+t", … | `F(N+1)` | `F(N+1)` | `F(N+1)` | Global toggle hotkey. Generated configs derive the default from the instance number — `F1` for instance 0, `F2` for 1, up to `F10` for 9. Development builds read the table in reverse (`F10` for instance 0). `cmd` token = Win key on Windows / Cmd on macOS / Super on Linux |
 | `auto_start` | bool | — | true | true | true | Start on login (Registry Run on Windows, LaunchAgent on macOS, XDG autostart `.desktop` on Linux). Development builds default to `false` |
 | `hidden_start` | bool | — | false | false | false | Start hidden (first toggle reveals) |
+| `on_last_tab_close` | string | hide / quit | "hide" | "hide" | "hide" | What happens when the last tab closes — its shell exits, or you close it with a shortcut or `×`. `hide` opens a new shell and hides the window, so the hotkey keeps working. `quit` quits TildaZ. The Quit action always quits |
 | `max_scroll_lines` | int | 100–10,000,000 | 10,000 | 10,000 | 10,000 | Scrollback buffer (lines) |
 | `keys.<action>` | string[] | see [Keyboard shortcuts](#keyboard-shortcuts) | per OS | per OS | per OS | One table entry per action — 43 of them. An action you leave out runs on its default binding; an empty list `[]` unbinds it, and the two are different |
 

@@ -355,6 +355,12 @@ pub const Tab = struct {
     write_thread: ?std.Thread = null,
     tab_exit_fn: SessionCore.TabExitNotify,
     tab_exit_userdata: ?*anyopaque = null,
+    /// #877 — 셸 종료를 host 에 알릴 때 이 pane 을 가리키는 값. 프로세스 안에서 한 번만 쓴다.
+    ///
+    /// 예전에는 pane 의 주소를 넘겼다. 알림은 host 의 큐를 거쳐 뒤늦게 처리되는데, 그사이
+    /// pane 이 닫히고 새 pane 이 같은 주소에 만들어지면 새 pane 이 닫혔다 — 마지막 탭을
+    /// 단축키로 닫고 새 셸로 이어 가는 `on_last_tab_close = "hide"` 에서 매번 그랬다.
+    exit_token: usize,
     /// #744 — 측정 역할에서 셸 종료와 출력 EOF 중 몇 개가 왔는지. 둘 다 와야 탭을 닫는다
     /// (`onStressEnd`). 두 통보가 다른 스레드 (wait · read) 에서 오므로 원자 값이다.
     stress_end_events: std.atomic.Value(u8) = std.atomic.Value(u8).init(0),
@@ -429,6 +435,7 @@ pub const Tab = struct {
             .write_queue = .{ .io = rt.io },
             .tab_exit_fn = tab_exit_fn,
             .tab_exit_userdata = tab_exit_userdata,
+            .exit_token = next_exit_token.fetchAdd(1, .monotonic),
         };
         // #266 — 터미널 질의 응답 배선 (macOS / Linux 만). 기본 vtStream() 은
         // 읽기 전용이라 응답이 필요한 시퀀스 (DA1 / DSR / DECRQM / OSC 색 질의
@@ -739,7 +746,7 @@ pub const Tab = struct {
         const tab: *Tab = @ptrCast(@alignCast(userdata.?));
         log.appendLine("tab", "shell exited: title={s}", .{tab.title[0..tab.title_len]});
         if (instance_context.isStress()) return tab.onStressEnd(.shell_exited);
-        tab.tab_exit_fn(@intFromPtr(tab), tab.tab_exit_userdata);
+        tab.tab_exit_fn(tab.exit_token, tab.tab_exit_userdata);
     }
 
     /// #744 — 출력이 끝났다 (read 루프가 EOF 로 끝남). 일반 역할은 쓰지 않는다 — 셸이 끝나면
@@ -756,7 +763,7 @@ pub const Tab = struct {
     /// 때는 read thread 가 이미 끝나 ring 하나만큼만 남는다.
     fn onStressEnd(tab: *Tab, event: enum { shell_exited, output_ended }) void {
         if (tab.stress_end_events.fetchAdd(1, .acq_rel) == 1) {
-            tab.tab_exit_fn(@intFromPtr(tab), tab.tab_exit_userdata);
+            tab.tab_exit_fn(tab.exit_token, tab.tab_exit_userdata);
             return;
         }
         // 먼저 온 쪽이다. 셸이 먼저 끝났으면 출력을 쥔 프로세스가 남아 있다는 뜻이라 남겨 둔다 —
@@ -1512,9 +1519,10 @@ pub const TabGroup = struct {
     }
 
     /// `tab` 이 이 그룹의 pane 이면 그 id.
-    fn paneIdOf(group: *const TabGroup, tab: *Tab) ?pane_layout.PaneId {
+    /// 종료 알림의 값 (`Tab.exit_token`) 으로 pane 을 찾는다.
+    fn paneIdOfExitToken(group: *const TabGroup, token: usize) ?pane_layout.PaneId {
         for (group.panes, 0..) |p, i| {
-            if (p == tab) return @intCast(i);
+            if (p) |tab| if (tab.exit_token == token) return @intCast(i);
         }
         return null;
     }
@@ -1544,6 +1552,9 @@ pub const TabGroup = struct {
         return true;
     }
 };
+
+/// `Tab.exit_token` 을 나눠 준다. 0 은 쓰지 않는다 — 측정 하네스가 빈 자리 표시로 쓴다.
+var next_exit_token: std.atomic.Value(usize) = .init(1);
 
 pub const SessionCore = struct {
     /// #451 — 탭 생성이 `Io` 를 타므로 (`ghostty.Terminal.init` · `WriteQueue`) 세션이
@@ -1810,7 +1821,7 @@ pub const SessionCore = struct {
     pub const CloseCause = enum {
         /// 사용자가 닫았다 — 단축키 · 탭바 `×` · `⋯` 메뉴.
         user,
-        /// 셸 (측정에서는 producer) 이 끝났다 — `tab_exit_fn` → `closeTabByPtr`.
+        /// 셸 (측정에서는 producer) 이 끝났다 — `tab_exit_fn` → `closeTabByExitToken`.
         pty_exited,
     };
 
@@ -1842,10 +1853,11 @@ pub const SessionCore = struct {
     /// pane 의 PTY 가 끝났을 때 (`tab_exit_fn`) — 그 pane 을 찾아 닫는다. #483 3단계 — 그룹에
     /// pane 이 둘 이상이면 그 pane 만 (형제가 자리를 이어받음), 하나면 그룹(탭) 을 닫는다.
     /// 확정 설계 §② 의 "pane 이 여럿이면 활성 pane, 마지막 하나면 탭" 과 같은 규칙이다.
-    pub fn closeTabByPtr(self: *SessionCore, tab_ptr: usize) CloseResult {
-        const needle: *Tab = @ptrFromInt(tab_ptr);
+    ///
+    /// `token` 은 그 pane 의 `exit_token` 이다. 이미 닫힌 pane 의 값이면 아무 일도 없다 (#877).
+    pub fn closeTabByExitToken(self: *SessionCore, token: usize) CloseResult {
         for (self.tabs.items, 0..) |group, i| {
-            const id = group.paneIdOf(needle) orelse continue;
+            const id = group.paneIdOfExitToken(token) orelse continue;
             if (group.paneCount() > 1 and group.closePane(self.allocator, id, .pty_exited)) return .changed;
             return self.closeTabFor(i, .pty_exited);
         }
@@ -1883,7 +1895,7 @@ pub const SessionCore = struct {
     }
 
     /// 활성 pane 을 닫는다 — 그룹에 pane 이 둘 이상이면 그 pane 만 (형제가 자리를 이어받고
-    /// 포커스는 맞닿아 있던 pane 으로), 마지막 하나면 탭을 닫는다. `closeTabByPtr` 의 PTY
+    /// 포커스는 맞닿아 있던 pane 으로), 마지막 하나면 탭을 닫는다. `closeTabByExitToken` 의 PTY
     /// 종료 경로와 같은 규칙이라, 셸에 `exit` 를 치는 것과 결과가 같다. 남은 pane 의 격자는
     /// host 가 `applyLayouts` 로 맞춘다 — 창 크기와 metrics 는 host 가 안다.
     ///
@@ -2861,7 +2873,7 @@ fn expectStressCloseDrainsUnreadPane(session: *SessionCore) !void {
     const closing = session.activeTab().?;
 
     // PTY read thread 의 timing 에 기대지 않고, 닫는 순간 반드시 unread 인 marker 를
-    // target pane 의 ring 에 직접 둔다. closeTabByPtr 은 stress actual-app 에서 producer
+    // target pane 의 ring 에 직접 둔다. closeTabByExitToken 은 stress actual-app 에서 producer
     // 종료 통보가 타는 바로 그 경로다.
     const marker = "\x1b]0;close-pane-drain-regression\x07";
     try std.testing.expectEqual(marker.len, closing.output_ring.push(marker, null, null));
@@ -2875,7 +2887,7 @@ fn expectStressCloseDrainsUnreadPane(session: *SessionCore) !void {
 
     try std.testing.expectEqual(
         SessionCore.CloseResult.changed,
-        session.closeTabByPtr(@intFromPtr(closing)),
+        session.closeTabByExitToken(closing.exit_token),
     );
     try std.testing.expectEqual(@as(usize, 1), session.activeGroup().?.paneCount());
     const drained = perf.snapshot(&perf.drain);
@@ -3013,18 +3025,15 @@ test "POSIX: #483 3단계 — 탭은 pane 그룹이고 leaf 하나면 이전과 
     try std.testing.expectEqual(active, session.tabAt(1).?);
 
     // PTY 종료 경로 — leaf 하나인 그룹의 pane 이 끝나면 그룹(탭) 이 닫힌다.
-    try std.testing.expectEqual(SessionCore.CloseResult.changed, session.closeTabByPtr(@intFromPtr(active)));
+    try std.testing.expectEqual(SessionCore.CloseResult.changed, session.closeTabByExitToken(active.exit_token));
     try std.testing.expectEqual(@as(usize, 1), session.count());
     try std.testing.expectEqual(@as(usize, 0), session.activeIndex());
-    const last = session.activeTab().?;
-    try std.testing.expectEqual(SessionCore.CloseResult.closed_last, session.closeTabByPtr(@intFromPtr(last)));
+    const last_token = session.activeTab().?.exit_token;
+    try std.testing.expectEqual(SessionCore.CloseResult.closed_last, session.closeTabByExitToken(last_token));
     try std.testing.expectEqual(@as(usize, 0), session.count());
     try std.testing.expectEqual(@as(?*Tab, null), session.activeTab());
-    // 어느 그룹에도 없는 pane 포인터는 무시한다 (정렬이 맞는 진짜 주소여야 `@ptrFromInt`
-    // 안전 검사에 걸리지 않는다).
-    const stranger = try std.testing.allocator.create(Tab);
-    defer std.testing.allocator.destroy(stranger);
-    try std.testing.expectEqual(SessionCore.CloseResult.none, session.closeTabByPtr(@intFromPtr(stranger)));
+    // 이미 닫힌 pane 의 값은 무시한다 (#877 — 뒤늦게 온 종료 알림).
+    try std.testing.expectEqual(SessionCore.CloseResult.none, session.closeTabByExitToken(last_token));
 }
 
 test "POSIX: #572 — stress 중간 pane 종료는 unread ring 을 마저 drain 한다" {

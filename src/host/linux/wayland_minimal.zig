@@ -6260,6 +6260,7 @@ const Client = struct {
             .clipboard_copy = linuxTabClipboardCopy,
             .primary_copy = linuxTabPrimaryCopy,
             .terminate = linuxTabTerminate,
+            .keep_alive = linuxTabKeepAlive,
             .user_data = self,
         };
     }
@@ -6552,6 +6553,9 @@ const Client = struct {
             h.client.handleActivatedToggle() catch |err| {
                 log.appendLine("command-menu", "toggle failed: {s}", .{@errorName(err)});
             };
+        }
+        pub fn windowVisible(h: *LinuxActionHost) bool {
+            return !h.client.surface_hidden;
         }
         /// #213 — About 은 reentrancy 밖 `drainAboutRequest` 가 연다. 여기서는 flag 만.
         pub fn showAbout(h: *LinuxActionHost) void {
@@ -11440,6 +11444,13 @@ fn linuxClipboardWrite(userdata: ?*anyopaque, target: session_core.SessionCore.C
         .primary => &client.primary,
     };
     client.copyToSelectionChannel(ch, text);
+}
+
+/// #877 — 마지막 탭이 닫혔을 때 숨김 설정이면 새 셸로 이어 간다.
+fn linuxTabKeepAlive(host: *tab_actions.Host) bool {
+    const client: *Client = @ptrCast(@alignCast(host.user_data.?));
+    var h = client.actionHost() orelse return false;
+    return app_actions.keepAliveAfterLastTab(&h, client.config.on_last_tab_close);
 }
 
 fn linuxTabTerminate(host: *tab_actions.Host) void {

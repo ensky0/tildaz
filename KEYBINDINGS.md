@@ -3,6 +3,9 @@
 > **These are the defaults.** You can change any of them in the `[keys]` table of
 > your `config_N.toml` ([CONFIG.md](CONFIG.md#keyboard-shortcuts)). Keys you change
 > will differ from this page — the `…` menu and your config file show your actual keys.
+>
+> **Not sure what a key is called?** Open **Key Identifier Tool** from the `…` menu, or run
+> `tildaz --key`. Press the key and it shows the name to write in your config.
 
 | Action | Linux · Windows | macOS |
 |--------|-----------------|-------|
@@ -38,7 +41,11 @@ In the search panel: `Enter` next match (down), `Shift+Enter` previous (up), `Es
 ## Quit
 
 Quit asks first and shows how many tabs (and panes) will close. `Enter` quits, `Esc`
-cancels. Closing the last tab or pane with its own shortcut quits right away.
+cancels.
+
+Closing the last tab or pane does not quit. TildaZ opens a new shell and hides, ready for
+the next hotkey press. Set `on_last_tab_close = "quit"` in your config to quit instead
+([CONFIG.md](CONFIG.md)).
 
 ## Keys we do not take
 

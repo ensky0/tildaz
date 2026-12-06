@@ -46,6 +46,7 @@
 //!   - `yieldTopmost()` — 바깥 앱을 띄우기 전에 우리 창이 비켜 준다 (#655).
 //!   - `fullscreenKind() ?FullscreenKind` · `toggleFullscreen(kind)`
 //!   - `toggleVisibility()` · `showAbout()` · `paste()` · `quit()`
+//!   - `windowVisible() bool` — 창이 지금 보이는가 (#877).
 //!   - `pasteSelection()` — 선택 영역 붙여넣기 (#831). Linux 는 PRIMARY, 선택 영역이 없는
 //!     Windows · macOS 는 `paste()` 와 같다.
 
@@ -61,6 +62,8 @@ const paths = @import("paths.zig");
 const perf = @import("perf.zig");
 const shell_validate = @import("shell_validate.zig");
 const key_tool = @import("key_tool.zig");
+const instance_context = @import("instance_context.zig");
+const Timer = @import("runtime.zig").Timer;
 const system_open = @import("system_open.zig");
 const tab_actions = @import("tab_actions.zig");
 const terminal_size = @import("font/terminal_size.zig");
@@ -203,7 +206,49 @@ pub fn newTab(host: anytype) void {
     host.layoutChanged();
 }
 
-/// 활성 탭을 통째로 닫는다 (그 안의 pane 전부). 마지막 탭이면 앱이 끝난다.
+/// #877 — 숨긴 채 띄운 새 셸이 이 시간 안에 또 끝나면 셸이 뜨지 못하는 것으로 본다. 사람이
+/// hotkey 로 창을 띄워 셸을 끝내는 것보다 짧고, 셸이 시작에 실패하는 것보다 길다.
+const keep_alive_retry_window_ns: u64 = 5 * std.time.ns_per_s;
+
+/// 마지막으로 새 셸을 띄워 이어 간 시각. 프로세스에 세션이 하나라 module-level 이다.
+var last_keep_alive: ?Timer = null;
+
+/// #877 — 마지막 탭이 닫힌 직후 (`tab_actions.Host.keep_alive`). 설정이 `hide` 면 새 셸을
+/// 띄우고 창을 숨겨 앱을 이어 간다. `false` 면 호출자가 앱을 끝낸다.
+///
+/// 끝내는 경우:
+///   - `quit` 설정.
+///   - `-e` 실행 — 측정 · 검사 도구가 프로세스 종료를 기다린다.
+///   - 새 셸을 띄우지 못했다.
+///   - 숨긴 채 띄운 셸이 곧바로 또 끝났다. 그대로 두면 보이지 않는 곳에서 끝없이 다시 띄운다.
+///     창이 보이는 동안은 사람이 닫은 것이라 세지 않는다.
+///
+/// 격자 맞춤과 다시 그리기는 호출자의 `.changed` 갈래가 한다.
+pub fn keepAliveAfterLastTab(host: anytype, policy: config.OnLastTabClose) bool {
+    if (policy != .hide) return false;
+    if (instance_context.isStress()) return false;
+    const visible = host.windowVisible();
+    if (!visible) if (last_keep_alive) |since| {
+        const lived = since.read();
+        if (lived < keep_alive_retry_window_ns) {
+            log.logLastTabShellKeepsExiting(lived / std.time.ns_per_ms);
+            return false;
+        }
+    };
+    if (!shell_validate.checkForNewTab(host.rt(), host.allocator(), host.shell())) return false;
+    const grid = pane_layout.leafRect(0, host.paneArea(), host.paneMetrics());
+    host.session().createTab(grid.cols, grid.rows) catch |err| {
+        log.logNewTabFailed(err);
+        return false;
+    };
+    last_keep_alive = .start(host.rt());
+    if (visible) host.toggleVisibility();
+    log.logLastTabKept(visible);
+    return true;
+}
+
+/// 활성 탭을 통째로 닫는다 (그 안의 pane 전부). 마지막 탭이면 앱이 끝나거나, 숨김 설정이면
+/// 새 셸로 이어 간다 (#877).
 ///
 /// pane 이 여럿이거나 다른 탭이 있으면 활성 셸이 바뀐다 → `leaveShell`. 2 → 1 탭 전환에서
 /// 탭바가 사라지므로 격자를 맞춘다 (#127).
