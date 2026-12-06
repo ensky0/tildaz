@@ -10,7 +10,8 @@
 #   tool/dialog-shots/dialog-shots_macos.sh perm             # 권한 안내 (macOS 전용)
 #   tool/dialog-shots/dialog-shots_macos.sh --app zig-out/TildaZ-dev.app --out /tmp/shots key
 #
-# 그림은 `--out` (기본 tool/dialog-shots/macos) 에 `NN_이름.png` 로 쓴다. 번호는 Windows 목록 (#872) 과 같다.
+# 그림은 `--out` (기본 작업 폴더의 shots/) 에 `NN_이름.png` 로 쓴다. 번호는 Windows 목록 (#872) 과 같다.
+# 저장소에 넣지 않는다 — 이슈에 올릴 그림은 `assets/dialog-shots-macos` 브랜치에 둔다.
 # 환경변수: TZDS_WORK (작업 폴더 · 기본 $TMPDIR/tildaz-dialog-shots).
 #
 # 찍는 법 —
@@ -31,7 +32,7 @@ set -u
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 APP=/Applications/TildaZ-dev.app
-OUT=$ROOT/tool/dialog-shots/macos
+OUT=
 MODE=all
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -49,6 +50,7 @@ NAME=tildaz-dev
 
 TMP=${TMPDIR:-/tmp}
 WORK=${TZDS_WORK:-${TMP%/}/tildaz-dialog-shots}
+OUT=${OUT:-$WORK/shots}
 CFG=$WORK/config
 CFGDIR=$CFG/$NAME
 mkdir -p "$WORK" "$OUT"

@@ -1128,7 +1128,8 @@ perf 덤프에 한 줄이 붙어요.
   - **입력 소스를 도구가 직접 바꾼 직후의 첫 한글 조합은 가끔 풀려 들어가요** (`ㅎㅏㄴ`). `ime` 모드는 첫 줄을 버리는 줄로 써요.
   - **`/bin/zsh` 를 다른 경로로 복사한 것은 뜨자마자 죽어요.** shell 경로를 바꿔야 하면 `exec /bin/zsh` 를 부르는 스크립트를 둬요.
 - **다이얼로그 그림은 [`tool/dialog-shots/dialog-shots_macos.sh`](tool/dialog-shots/dialog-shots_macos.sh) 로 찍어요**
-  ([#872](https://github.com/ensky0/tildaz/issues/872)). Windows 목록과 같은 번호로 20장을 `tool/dialog-shots/macos/` 에 써요.
+  ([#872](https://github.com/ensky0/tildaz/issues/872)). Windows 목록과 같은 번호로 20장을 작업 폴더 (`$TMPDIR/tildaz-dialog-shots/shots/`) 에 써요.
+  그림은 저장소에 넣지 않아요. 이슈에 올릴 것은 그림 전용 브랜치 (`assets/dialog-shots-macos` · `-windows`) 에 둬요.
   모드는 `key` · `worker` · `notice` · `perm` 이고, 인자가 없으면 전부예요 (2분쯤).
   - **화면 영역으로 찍어요** (`screencapture -R`). 창만 찍으면 (`-l`) 유리 재질이 회색으로 나와요. 뒤 내용이 비치지 않게
     찍는 순간에만 밝은 회색 창을 `NSFloatingWindowLevel` 로 깔아요 — 다이얼로그는 그 위에 떠요.
