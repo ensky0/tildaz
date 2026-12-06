@@ -1452,8 +1452,12 @@ powershell.exe -NoProfile -STA -File tool\key-redraw-check_windows.ps1   # 창 1
 - **단축키가 앱에 안 닿으면 다른 프로그램이 그 조합을 전역 단축키로 잡았는지 먼저 봐요.** 잡혀 있으면 키가 TildaZ 에 오지 않고
   앱 로그에도 흔적이 없어서 앱 결함처럼 보여요. `RegisterHotKey(NULL, id, mods | MOD_NOREPEAT, vk)` 가 실패하면
   (`ERROR_HOTKEY_ALREADY_REGISTERED` 1409) 잡힌 거예요. 2026-12-06 노트북 Ryzen AI 7 350 에서 `Ctrl+Shift+X` (pane 닫기 기본 키) 가
-  그랬어요 ([#877](https://github.com/ensky0/tildaz/issues/877)). 잡은 프로그램은 AMD Radeon Software 로 추정해요 (확인 필요).
+  그랬어요 ([#877](https://github.com/ensky0/tildaz/issues/877)). 잡은 프로그램은 AMD Software (Radeon Software 10.25) 였어요 —
+  그 프로세스를 내리면 풀리고 다시 띄우면 4 초 뒤에 다시 잡혔어요. AMD 설정 화면과 레지스트리에는 그 키가 안 보여요.
+  데스크탑 Ryzen 7 5700G 에서는 같은 키가 먹었어요 (#692 의 `actions-check`). AMD 기기라고 다 그런 것은 아니에요.
   `last-tab-check_windows.ps1` 은 이 경우 pane 닫기만 `ctrl+shift+f8` 로 바꿔 재요.
+- **Windows 는 전역 단축키의 주인을 알려 주지 않아요.** 찾으려면 후보 프로그램을 하나씩 내리고 등록 시험을 다시 해요. 사용자의
+  앱을 끄는 일이라 먼저 물어봐요. 끝나면 다시 띄워요 (스토어 앱은 `Get-StartApps` 의 AppID 를 `shell:AppsFolder\<AppID>` 로).
 - **dot-source 로 빌려 온 스크립트의 `param` 변수는 그 검증도 함께 와요.** `key-tool-check_windows.ps1 -Lib` 의 `$Mode` 는
   `ValidateSet` 이 붙어 있어서, 빌려 쓰는 쪽에서 `$script:mode` 에 다른 값을 넣으면 멈춰요 (PowerShell 변수는 대소문자를 안 가려요).
 
