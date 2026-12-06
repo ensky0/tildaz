@@ -431,8 +431,9 @@ symbols other than `` ` `` `[` `]` work in `[keys]` only, not in `hotkey`.
 
 Some keys have more than one accepted spelling (`esc` for `escape`, `return` for
 `enter`, `pgup` for `pageup`). They keep working, but the names above are the ones
-TildaZ writes and shows. Menus show the same names with a capital letter:
-`ctrl+shift+left` appears as `Ctrl+Shift+Left`.
+TildaZ writes and shows. Menus show the same names with a capital letter
+(`ctrl+home` appears as `Ctrl+Home`), except a few that are shortened to fit:
+`Esc`, `PgUp`, `PgDn`, the arrows `←` `→` `↑` `↓`, `\` and `+`.
 
 **Symbol keys on Windows.** On Linux and macOS a symbol label matches the key
 that types that character on your layout. Windows does not report the character
@@ -497,7 +498,7 @@ Alt+Shift+1, apart from the digit rule above.
 
 #### Two things are not in `[keys]`
 
-**Scrolling.** `Shift+PageUp` / `Shift+PageDown` scroll the scrollback, and scrolling
+**Scrolling.** `Shift+PgUp` / `Shift+PgDn` scroll the scrollback, and scrolling
 is not a shortcut — it is the same action as the mouse wheel, driven from the
 keyboard. TildaZ does not let you rebind the wheel either. Those two
 combinations are fixed.

@@ -441,20 +441,26 @@ const position_word_aliases = [_]struct { name: []const u8, code: PhysicalCode }
 };
 
 /// #874 — 화면에 보일 키 이름을 **config 이름에서** 만든다. 첫 글자만 대문자로 바꾼다
-/// (`home` → `Home` · `f13` → `F13` · `backslash` → `Backslash`). 기호는 그대로다.
+/// (`home` → `Home` · `f13` → `F13` · `backspace` → `Backspace`). 기호는 그대로다.
 ///
-/// 예전에는 화면 글자를 따로 적었다 (`Esc` · `PgUp` · `←`). 같은 키를 두 표가 따로 적으니
-/// 메뉴에서 본 글자를 config 에 그대로 옮겨 적을 수 없었다 (2026-12-06 사용자 지적).
-///
-/// 낱말 둘이 붙은 이름만 여기에 한 번 더 적는다 — 첫 글자만 올리면 `Capslock` · `Scrolllock` 이
-/// 되어 읽기 나쁘다.
+/// 표에 따로 적는 이름은 두 부류다.
+/// - 낱말 둘이 붙은 이름 — 첫 글자만 올리면 `Capslock` · `Scrolllock` 이 되어 읽기 나쁘다.
+/// - **짧게 적는 이름** (`Esc` · `PgUp` · `←` · `\` · `+`). 메뉴 폭 (`command_menu.WIDTH_PT`) 이 이
+///   짧은 이름에 맞춰져 있다. 낱말로 풀었더니 (`Ctrl+Shift+Left/Right`) 기본 메뉴의 분할 단축키가
+///   폭을 넘어 사라졌다 (2026-12-06 실기 · 사용자 결정으로 되돌렸다).
 fn writeDisplayKeyName(w: *std.Io.Writer, name: []const u8) !void {
-    const two_words = [_][2][]const u8{
-        .{ "pageup", "PageUp" },         .{ "pagedown", "PageDown" },
+    const special = [_][2][]const u8{
         .{ "capslock", "CapsLock" },     .{ "numlock", "NumLock" },
         .{ "scrolllock", "ScrollLock" }, .{ "printscreen", "PrintScreen" },
+        .{ "escape", "Esc" },            .{ "pageup", "PgUp" },
+        .{ "pagedown", "PgDn" },
+        .{ "left", "←" },
+        .{ "right", "→" },
+        .{ "up", "↑" },
+        .{ "down", "↓" },
+        .{ "backslash", "\\" },          .{ "plus", "+" },
     };
-    for (two_words) |pair| {
+    for (special) |pair| {
         if (std.mem.eql(u8, name, pair[0])) return w.writeAll(pair[1]);
     }
     if (name.len == 0) return;
@@ -1085,7 +1091,7 @@ test "#873 낱말 별칭은 위치 표기와 같은 키로 읽히고, 낱말로 
         );
         // config 에 적을 때 · 화면에 보일 때는 낱말이다.
         try std.testing.expectEqualStrings(word, hotkeyConfigText(&buf, from_word.ok).?);
-        // 화면 글자는 config 글자와 대소문자만 다르다 (#874).
+        // 화면 글자는 config 글자와 대소문자만 다르다 (#874) — 낱말 별칭에는 짧게 적는 이름이 없다.
         var shown_buf: [48]u8 = undefined;
         const shown = bindingDisplay(&shown_buf, from_word.ok, is_macos);
         try std.testing.expect(std.ascii.eqlIgnoreCase(word, shown));
@@ -1186,7 +1192,7 @@ test "configured hotkey display is derived from the parsed native value" {
     // #760 — 화면 글자는 `[keys]` 메뉴와 같은 모양이다. 예전에는 캡처 글자를 그대로 써서
     // Linux 가 `Ctrl+Page_Up`, macOS 가 `Command+` 로 보였다.
     try std.testing.expectEqualStrings(
-        "Ctrl+PageUp",
+        "Ctrl+PgUp",
         hotkeyDisplay(&buf, Hotkey.fromString("ctrl+Page_Up").?),
     );
     try std.testing.expectEqualStrings(
@@ -3639,8 +3645,8 @@ test "#682 — 메뉴 글자는 실제 바인딩에서 나온다 · 기본값은
     const expected = [_]E{
         .{ .command = .toggle_visibility, .mac = "F1", .pc = "F1" },
         .{ .command = .new_tab, .mac = "Cmd+T", .pc = "Ctrl+Shift+T" },
-        .{ .command = .split_right, .mac = "Opt+Cmd+Left/Right", .pc = "Ctrl+Shift+Left/Right" },
-        .{ .command = .split_down, .mac = "Opt+Cmd+Up/Down", .pc = "Ctrl+Shift+Up/Down" },
+        .{ .command = .split_right, .mac = "Opt+Cmd+←/→", .pc = "Ctrl+Shift+←/→" },
+        .{ .command = .split_down, .mac = "Opt+Cmd+↑/↓", .pc = "Ctrl+Shift+↑/↓" },
         .{ .command = .close_active_tab, .mac = "Cmd+W", .pc = "Ctrl+Shift+W" },
         .{ .command = .copy, .mac = "Cmd+C", .pc = "Ctrl+Shift+C" },
         .{ .command = .paste, .mac = "Cmd+V", .pc = "Ctrl+Shift+V" },
@@ -3709,12 +3715,17 @@ test "#873 · #874 — lock · 시스템 키는 낱말로 적히고, 화면 글�
         try std.testing.expect(parseHotkeyString(c.word, .app_binding) == .ok);
     }
 
-    // 화면 글자 = config 글자의 첫 글자 대문자. 수식키 이름 · 순서도 같다.
+    // 화면 글자 = config 글자의 첫 글자 대문자. 아홉 키만 짧게 적는다 — 메뉴 폭에 맞춘 이름이다.
     const pairs = [_][2][]const u8{
-        .{ "ctrl+escape", "Ctrl+Escape" },       .{ "ctrl+pageup", "Ctrl+PageUp" },
-        .{ "ctrl+pagedown", "Ctrl+PageDown" },   .{ "ctrl+left", "Ctrl+Left" },
-        .{ "ctrl+backslash", "Ctrl+Backslash" }, .{ "ctrl+plus", "Ctrl+Plus" },
-        .{ "ctrl+;", "Ctrl+;" },                 .{ "ctrl+backspace", "Ctrl+Backspace" },
+        .{ "ctrl+escape", "Ctrl+Esc" },    .{ "ctrl+pageup", "Ctrl+PgUp" },
+        .{ "ctrl+pagedown", "Ctrl+PgDn" },
+        .{ "ctrl+left", "Ctrl+←" },
+        .{ "ctrl+right", "Ctrl+→" },
+        .{ "ctrl+up", "Ctrl+↑" },
+        .{ "ctrl+down", "Ctrl+↓" },
+        .{ "ctrl+backslash", "Ctrl+\\" },  .{ "ctrl+plus", "Ctrl++" },
+        .{ "ctrl+;", "Ctrl+;" },           .{ "ctrl+backspace", "Ctrl+Backspace" },
+        .{ "ctrl+home", "Ctrl+Home" },     .{ "ctrl+enter", "Ctrl+Enter" },
     };
     for (pairs) |p| {
         const parsed = parseHotkeyString(p[0], .app_binding).ok;
@@ -3735,7 +3746,7 @@ test "#682 — 위치 표기는 적은 이름 그대로 · 수식키가 다른 �
     bindings[0] = .{ .hotkey = Hotkey.fromParsed(a), .action = .split_left, .parsed = a };
     bindings[1] = .{ .hotkey = Hotkey.fromParsed(b), .action = .split_right, .parsed = b };
     const hints = commandMenuHints(&bindings, "");
-    try std.testing.expectEqualStrings(if (is_macos) "Opt+Left / Ctrl+Right" else "Alt+Left / Ctrl+Right", hints.get(.split_right, false));
+    try std.testing.expectEqualStrings(if (is_macos) "Opt+← / Ctrl+→" else "Alt+← / Ctrl+→", hints.get(.split_right, false));
 }
 
 fn firstBindingDisplay(buf: []u8, bindings: []const KeyBinding, action: KeyAction) []const u8 {
@@ -3747,7 +3758,7 @@ fn firstBindingDisplay(buf: []u8, bindings: []const KeyBinding, action: KeyActio
     return "";
 }
 
-/// 두 액션을 한 칸에 — 수식키가 같으면 `Opt+Cmd+Left/Right`, 다르면 `A / B`. 한쪽만 있으면 그쪽.
+/// 두 액션을 한 칸에 — 수식키가 같으면 `Opt+Cmd+←/→`, 다르면 `A / B`. 한쪽만 있으면 그쪽.
 fn pairBindingDisplay(buf: []u8, bindings: []const KeyBinding, a: KeyAction, b: KeyAction) []const u8 {
     var a_buf: [command_menu.Hints.MAX_LEN]u8 = undefined;
     var b_buf: [command_menu.Hints.MAX_LEN]u8 = undefined;
