@@ -27,6 +27,7 @@
  *     fallback을 만들지 않는다.
  *   - hotkey = toggle 전용: tildaz 가 안 떠 있으면 무동작(전 platform/DE 일관).
  *   - hidden_start=true → map 시 배치 후 minimize (로그인 시 숨김, 첫 hotkey 로 등장).
+ *     아니면 배치 후 창을 활성화한다 — muffin 이 새 창에 포커스를 안 줄 때가 있다 (#883).
  *   - 목록 숨김(패널 window-list / Alt-Tab / grouped-list / workspace-switcher):
  *     Cinnamon 은 두 경로로 필터한다 — (a) 메서드 `is_skip_taskbar()` (Alt-Tab /
  *     grouped-list), (b) `Main.isInteresting`→C `tracker.is_window_interesting()`
@@ -1016,7 +1017,15 @@ function onMap(actor) {
       skipNextEffect(win);
       win.minimize();
     }
+    return;
   }
+  // #883 — 보이는 채로 뜬 창을 활성화한다. muffin 은 새로 뜬 창에 포커스를 주지 않을 때가 있어서
+  // (메뉴로 띄워도 뒤 창에 입력됐다 — Cinnamon 6.8.4 실기), 창은 보이는데 타이핑이 안 됐다.
+  // GNOME extension 의 첫 표시 (`reveal`) 와 같은 동작이다. 다이얼로그가 이미 떠 있으면 toggle 과
+  // 같은 순서로 다이얼로그를 앞에 둔다 (#801).
+  Main.activateWindow(win);
+  const dialog = openDialogOf(win);
+  if (dialog) Main.activateWindow(dialog);
 }
 
 /** #801 — `term` 을 부모로 둔 tildaz dialog. 아직 map 되지 않은 것도 창 목록에는 있다. */
