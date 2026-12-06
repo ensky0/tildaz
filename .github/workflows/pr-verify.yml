@@ -35,7 +35,7 @@ permissions:
 
 # Node.js 20 deprecation (2026-09-16 제거 예정) 회피. `release.yml` ·
 # `macos-signing-check.yml` 과 같은 이유로 둔다 — checkout(@v7) 은 Node 24 native
-# 인데 `mlugg/setup-zig@v2` 와 `actions/cache@v4` 가 아직 Node 20 번들이라 runner 가
+# 인데 `mlugg/setup-zig@v2` 가 아직 Node 20 번들이라 runner 가
 # 강제 Node 24 로 실행하게 한다. upstream 이 Node 24 버전을 내면 제거 (#257).
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
@@ -74,7 +74,7 @@ jobs:
       # 캐시되므로, 패치를 고치면 옛 패치가 얹힌 소스가 되살아나 빌드가 멈춘다
       # (`build/vendor_patch.zig` 는 원본도 적용본도 아니면 멈춘다).
       - name: Cache fetched dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: zig-pkg
           key: zig-pkg-${{ runner.os }}-${{ hashFiles('build.zig.zon', 'vendor/ghostty/patches/**') }}
@@ -87,7 +87,7 @@ jobs:
       # 온다. zig 캐시는 내용 해시 기반이라 우리 소스만 바뀌면 의존성 오브젝트는 그대로
       # 재사용된다. 오래된 항목은 GitHub 이 LRU 로 치운다.
       - name: Cache zig build outputs
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .zig-cache
           key: zig-build-${{ matrix.name }}-${{ hashFiles('build.zig.zon', 'build.zig') }}-${{ github.sha }}
