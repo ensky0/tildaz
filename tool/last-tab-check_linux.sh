@@ -9,6 +9,7 @@
 #   tool/key-tool-check_linux.sh down
 #   tool/last-tab-check_linux.sh kde             # 실제 KDE 세션 — KWin 은 창을 unmap 으로 숨긴다 (아래)
 #   tool/last-tab-check_linux.sh gnome           # nested GNOME — 확장이 창을 맡아서 최소화로 숨긴다 (아래)
+#   tool/last-tab-check_linux.sh gnome-real      # 실제 GNOME 세션 — 같은 길을 다른 창이 있는 채로 (아래)
 #
 # 준비 (격리 runtime dir · HOME · XDG) 와 키 · 포인터 · 로그 함수는 `tool/key-tool-check_linux.sh` 것을
 # 그대로 쓴다. 환경변수도 같다 (TILDAZ · TZKT_WORK · TZKT_APP). 사용자 세션을 건드리지 않는다.
@@ -32,6 +33,13 @@
 # hotkey 는 확장이 잡는 `F1` 을 가상 키로 누르고, 창 상태는 셸에 직접 묻는다 (`--unsafe-mode` 의 Eval).
 # `XDG_RUNTIME_DIR` 만 실제 것이라 dev instance 9 가 떠 있으면 시작하지 않는다.
 #
+# `gnome-real` 은 **지금의 GNOME 세션**에 dev instance 9 를 띄운다 (실기 — 시작 전에 알린다). nested 에는 다른
+# 창이 없어서, 다른 창이 포커스를 가진 채 복원되는 경우는 여기서만 본다. 그 판의 dev 확장이 ACTIVE 여야 한다.
+# 실제 dev config 폴더에 `config_9.toml` (`shift+f11`) 을 잠깐 두고, hotkey 는 uinput (`ukbd_linux.py`) 으로
+# 누른다 — 확장이 등록에 성공했다고 적은 뒤에만 보낸다. 창 상태는 셸에 물을 수 없어서 (Eval 이 막혀 있다)
+# 앱 로그의 `wl_keyboard enter` · `leave` 로 본다. 숨은 채 5 초 안에 셸이 또 끝나면 앱이 종료하는 것이
+# 사양이라 (곧바로 끝나는 셸) 칸의 간격을 그보다 길게 뒀다.
+#
 # 못 보는 것 — 탭바의 `×`. 탭바는 탭이 둘 이상일 때만 보여서 `×` 로는 마지막 탭을 닫을 수 없다.
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 TZKT_LIB=1
@@ -41,7 +49,82 @@ TZKT_LIB=1
 alive() { kill -0 "$WPID" 2>/dev/null; }
 wait_gone() { local i; for i in $(seq 40); do kill -0 "$1" 2>/dev/null || return 0; sleep 0.25; done; return 1; }
 KIND=${1:-}
-case "$KIND" in sway | layer | kde | gnome | gnome-inner) ;; *) sed -n 2,11p "$0"; exit 2 ;; esac
+case "$KIND" in sway | layer | kde | gnome | gnome-inner | gnome-real) ;; *) sed -n 2,12p "$0"; exit 2 ;; esac
+
+# ── gnome-real: 지금의 GNOME 세션 ───────────────────────────────────────────────────────────────────
+if [ $KIND = gnome-real ]; then
+    case "${XDG_CURRENT_DESKTOP:-}" in *GNOME*) ;; *) die "GNOME 세션이 아니다 (XDG_CURRENT_DESKTOP=${XDG_CURRENT_DESKTOP:-})" ;; esac
+    CFG=${XDG_CONFIG_HOME:-$HOME/.config}/$APP; RUN=$XDG_RUNTIME_DIR/$APP/run
+    LOG=${XDG_STATE_HOME:-$HOME/.local/state}/$APP/tildaz_9.log; FIFO=$XDG_RUNTIME_DIR/ukbd877.fifo
+    [ -e $RUN/instance9.lock ] && die "dev instance 9 가 떠 있다"
+    [ -e $CFG/config_9.toml ] && die "config_9.toml 이 이미 있다 — 지우고 다시"
+    [ -s $CFG/config_0.toml ] || die "$CFG/config_0.toml 이 없다 — dev 판을 한 번 띄워 만든다"
+    gnome-extensions info $APP@tildaz.dev 2>/dev/null | grep -q ACTIVE || die "확장 $APP@tildaz.dev 가 ACTIVE 가 아니다 — install.sh 뒤 다시 로그인"
+    T=$WORK/gnome-real; rm -rf $T; mkdir -p $T; PASS=0; FAIL=0; WPID=
+    systemd-inhibit --what=idle:sleep --mode=block sleep 300 & INH=$!
+    python3 "$ROOT/tool/ukbd_linux.py" --fifo $FIFO > $T/ukbd.log 2>&1 & KB=$!
+    greal_cleanup() {
+        [ -n "$WPID" ] && kill -TERM $WPID 2>/dev/null
+        echo quit > $FIFO 2>/dev/null; sleep 0.5; kill $KB $INH 2>/dev/null
+        cp $LOG $T/app.log 2>/dev/null
+        rm -f $CFG/config_9.toml $RUN/instance9.* $FIFO $LOG
+    }
+    trap greal_cleanup EXIT
+    echo "판: $TILDAZ · 경로: gnome-real ($(gnome-shell --version)) · 작업 폴더: $T"
+    printf '#!/bin/sh\necho $$ >> %s/shells\nwhile [ ! -e %s/exit.req ]; do sleep 0.2; done\nrm -f %s/exit.req\n' $T $T $T > $T/sh.sh; chmod +x $T/sh.sh
+    mkcfg() { sed -e 's|^hotkey .*|hotkey           = "shift+f11"|' -e "s|^shell .*|shell            = \"$T/sh.sh\"|" -e 's|^auto_start .*|auto_start       = false|' $CFG/config_0.toml > $CFG/config_9.toml
+      if grep -q '^on_last_tab_close' $CFG/config_9.toml; then sed -i "s|^on_last_tab_close .*|on_last_tab_close = \"$1\"|" $CFG/config_9.toml; else sed -i "0,/^hotkey/s||on_last_tab_close = \"$1\"\n&|" $CFG/config_9.toml; fi; }
+    mkcfg hide; grep -E '^(hotkey|shell|on_last)' $CFG/config_9.toml
+    rm -f $LOG; touch $LOG
+    sleep 6   # uinput SETTLE + 확장이 config_9 를 읽어 등록
+    start() { TILDAZ_VERBOSE=1 "$TILDAZ" --instance 9 > $T/app.out 2>&1 < /dev/null & WPID=$!; for _ in $(seq 40); do grep -q 'terminal window mapped' $LOG && break; sleep 0.25; done; sleep 2; }
+    start
+    echo "hotkey file: $(cat $RUN/instance9.hotkey 2>&1)"
+    grep -q '^v1 ok' $RUN/instance9.hotkey 2>/dev/null || { echo "확장이 hotkey 를 등록하지 못했다 — 키를 보내지 않고 멈춘다"; grep -E 'extension|hotkey|fatal' $LOG | tail; exit 1; }
+    mark() { MARK=$(wc -l < $LOG); }
+    since() { tail -n +$((MARK+1)) $LOG; }
+    cnt() { since | grep -c -E "$1"; }
+    key() { echo "key shift+F11" > $FIFO; sleep 1.5; }
+    shells() { wc -l < $T/shells 2>/dev/null || echo 0; }
+    ENTER='wl_keyboard enter'; LEAVE='wl_keyboard leave'; MIN='asked the compositor to minimize'
+    st() { echo "   [enter=$(cnt "$ENTER") leave=$(cnt "$LEAVE") min=$(cnt "$MIN") shells=$(shells) alive=$(alive && echo y || echo n)]"; }
+
+    echo "R1 처음 떴다"; [ $(grep -c "$ENTER" $LOG) -ge 1 ] && ok "R1 창이 뜨고 포커스를 받았다" || no "R1 포커스 없음"
+    mark; key; st; [ $(cnt "$LEAVE") -ge 1 ] && ok "R2 대조: hotkey 로 숨김 (leave)" || no "R2 leave 없음"
+    mark; key; st; [ $(cnt "$ENTER") -ge 1 ] && ok "R3 대조: hotkey 로 보임 (enter)" || no "R3 enter 없음"
+    mark; touch $T/exit.req; sleep 3; st
+    [ $(cnt "$MIN") = 1 ] && ok "R4 셸이 끝나자 앱이 최소화를 요청" || no "R4 최소화 요청 수 $(cnt "$MIN")"
+    [ $(cnt "$LEAVE") -ge 1 ] && ok "R4 포커스가 떠났다 (숨음)" || no "R4 leave 없음"
+    [ $(shells) = 2 ] && alive && ok "R4 새 셸이 떴고 앱이 살아 있다" || no "R4 shells=$(shells)"
+    mark; key; st; [ $(cnt "$ENTER") -ge 1 ] && ok "R5 hotkey 로 다시 떴다 — 다른 창이 포커스를 가진 상태에서 (enter)" || no "R5 enter 없음"
+    mark; key; st; [ $(cnt "$LEAVE") -ge 1 ] && ok "R6 hotkey 로 다시 숨는다" || no "R6 leave 없음"
+    mark; touch $T/exit.req; sleep 3; st
+    [ $(shells) = 3 ] && alive && ok "R7 숨은 채 셸이 끝나도 새 셸 · 앱 생존" || no "R7 shells=$(shells)"
+    [ $(cnt "$ENTER") = 0 ] && ok "R7 숨은 채 그대로 (enter 없음)" || no "R7 창이 떴다"
+    mark; key; st; [ $(cnt "$ENTER") -ge 1 ] && ok "R8 hotkey 로 떴다" || no "R8 enter 없음"
+    mark; touch $T/exit.req; sleep 3; st
+    mark; ( "$TILDAZ" --toggle 9 >/dev/null 2>&1 ); sleep 1.5; st
+    [ $(cnt 'show skipped') = 1 ] && [ $(cnt "$ENTER") = 0 ] && ok "R9 최소화 중 --toggle 은 건너뛴다" || no "R9 skipped=$(cnt 'show skipped') enter=$(cnt "$ENTER")"
+    mark; key; st; [ $(cnt "$ENTER") -ge 1 ] && ok "R10 그 뒤 hotkey 로 떴다" || no "R10 enter 없음"
+    mark; ( "$TILDAZ" --toggle 9 >/dev/null 2>&1 ); sleep 1.5; st
+    [ $(cnt "$MIN") = 1 ] && ok "R11 보이는 중 --toggle 은 최소화로 숨긴다" || no "R11 min=$(cnt "$MIN")"
+    mark; key; st; [ $(cnt "$ENTER") -ge 1 ] && ok "R12 hotkey 로 떴다" || no "R12 enter 없음"
+    # 숨은 채 넉넉한 간격으로 두 번 더
+    mark; touch $T/exit.req; sleep 6.5; touch $T/exit.req; sleep 6.5; touch $T/exit.req; sleep 3; st
+    alive && [ $(shells) = 7 ] && ok "R13 숨은 채 6.5 초 간격으로 세 번 끝나도 생존 · 셸 7" || no "R13 shells=$(shells)"
+    mark; key; st; [ $(cnt "$ENTER") -ge 1 ] && ok "R14 hotkey 로 떴다" || no "R14 enter 없음"
+    # 곧바로 끝나는 셸 — 숨은 채 새 셸이 바로 끝나면 되풀이하지 않고 종료
+    mark; touch $T/exit.req; sleep 3; touch $T/exit.req; sleep 2; st
+    alive && no "R14b 살아 있다" || ok "R14b 곧바로 끝나는 셸 — 종료"
+    [ $(cnt 'quitting instead of retrying') = 1 ] && ok "R14b 가드 로그" || no "R14b 가드 로그 없음"
+    # quit
+    mkcfg quit; rm -f $T/shells; sleep 2; start
+    mark; touch $T/exit.req; sleep 3
+    alive && no "R15 quit 인데 살아 있다" || ok "R15 quit — 마지막 탭이 닫히면 종료"
+    [ $(cnt "$MIN") = 0 ] && ok "R15 최소화 요청 없음" || no "R15 min=$(cnt "$MIN")"
+    pgrep -x gnome-shell >/dev/null && ok "R16 gnome-shell 생존" || no "R16 셸 죽음"
+    result lasttab-gnome-real; exit $?
+fi
 
 # ── gnome: nested gnome-shell --headless ────────────────────────────────────────────────────────────
 G=$WORK/gnome
