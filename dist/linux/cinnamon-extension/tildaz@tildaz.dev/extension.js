@@ -1,8 +1,10 @@
 /*
  * TildaZ Drop-down — Cinnamon (muffin) extension (#229 Phase 2)
  *
- * 왜 extension 인가: muffin 도 mutter 처럼 wlr-layer-shell 을 구현하지 않고, Wayland
- * 는 client 가 자기 창의 화면 위치를 지정하는 것을 금지한다. 따라서 drop-down 배치
+ * 왜 extension 인가: muffin 6.6 이하는 mutter 처럼 wlr-layer-shell 을 구현하지 않고, Wayland
+ * 는 client 가 자기 창의 화면 위치를 지정하는 것을 금지한다. muffin 6.8 은 layer-shell 을
+ * 내주지만 앱이 Cinnamon 에서는 쓰지 않는다 — 모든 버전이 이 extension 한 길로 간다 (#880).
+ * 따라서 drop-down 배치
  * (상단 anchor + always-on-top + hotkey 토글)는 Cinnamon 셸 프로세스 안(=이 extension)
  * 에서 privileged Meta API(muffin)로만 가능하다. GNOME Shell extension(#228)과 동일
  * 구조를 Cinnamon 용 Cjs(`imports.*`) 로 포팅. TildaZ 본체는 평범한 Wayland xdg-shell

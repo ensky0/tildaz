@@ -25,3 +25,4 @@ Internal changes belong in neither.
 
 - TildaZ now stays ready behind its hotkey when the last shell exits, instead of quitting (`on_last_tab_close`). ([#877](https://github.com/ensky0/tildaz/issues/877))
 - New **Key Identifier Tool** (in the `⋯` menu, or `tildaz --key`): press any key to see the name to write in the config file. ([#869](https://github.com/ensky0/tildaz/issues/869))
+- The global hotkey works again on Cinnamon 6.8. ([#880](https://github.com/ensky0/tildaz/issues/880))

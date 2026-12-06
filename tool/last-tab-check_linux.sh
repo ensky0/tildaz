@@ -10,6 +10,7 @@
 #   tool/last-tab-check_linux.sh kde             # 실제 KDE 세션 — KWin 은 창을 unmap 으로 숨긴다 (아래)
 #   tool/last-tab-check_linux.sh gnome           # nested GNOME — 확장이 창을 맡아서 최소화로 숨긴다 (아래)
 #   tool/last-tab-check_linux.sh gnome-real      # 실제 GNOME 세션 — 같은 길을 다른 창이 있는 채로 (아래)
+#   tool/last-tab-check_linux.sh cinnamon-real   # 실제 Cinnamon 세션 — 위와 같고 창 자리도 본다 (아래)
 #
 # 준비 (격리 runtime dir · HOME · XDG) 와 키 · 포인터 · 로그 함수는 `tool/key-tool-check_linux.sh` 것을
 # 그대로 쓴다. 환경변수도 같다 (TILDAZ · TZKT_WORK · TZKT_APP). 사용자 세션을 건드리지 않는다.
@@ -40,6 +41,10 @@
 # 앱 로그의 `wl_keyboard enter` · `leave` 로 본다. 숨은 채 5 초 안에 셸이 또 끝나면 앱이 종료하는 것이
 # 사양이라 (곧바로 끝나는 셸) 칸의 간격을 그보다 길게 뒀다.
 #
+# `cinnamon-real` 은 같은 칸을 **지금의 Cinnamon 세션**에서 돈다 (`cinnamon-wayland` 세션). 여기에 #880 의 칸을
+# 더한다 — 앱이 layer-shell 이 아니라 일반 창으로 뜨는가, 셸이 그 창을 보는가, 창 자리가 config 대로인가.
+# Cinnamon 은 `org.Cinnamon.Eval` 이 열려 있어서 창 상태 · 자리를 셸에 직접 묻는다.
+#
 # 못 보는 것 — 탭바의 `×`. 탭바는 탭이 둘 이상일 때만 보여서 `×` 로는 마지막 탭을 닫을 수 없다.
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 TZKT_LIB=1
@@ -49,18 +54,27 @@ TZKT_LIB=1
 alive() { kill -0 "$WPID" 2>/dev/null; }
 wait_gone() { local i; for i in $(seq 40); do kill -0 "$1" 2>/dev/null || return 0; sleep 0.25; done; return 1; }
 KIND=${1:-}
-case "$KIND" in sway | layer | kde | gnome | gnome-inner | gnome-real) ;; *) sed -n 2,12p "$0"; exit 2 ;; esac
+case "$KIND" in sway | layer | kde | gnome | gnome-inner | gnome-real | cinnamon-real) ;; *) sed -n 2,13p "$0"; exit 2 ;; esac
 
 # ── gnome-real: 지금의 GNOME 세션 ───────────────────────────────────────────────────────────────────
-if [ $KIND = gnome-real ]; then
-    case "${XDG_CURRENT_DESKTOP:-}" in *GNOME*) ;; *) die "GNOME 세션이 아니다 (XDG_CURRENT_DESKTOP=${XDG_CURRENT_DESKTOP:-})" ;; esac
+if [ $KIND = gnome-real ] || [ $KIND = cinnamon-real ]; then
+    if [ $KIND = gnome-real ]; then
+        case "${XDG_CURRENT_DESKTOP:-}" in *GNOME*) ;; *) die "GNOME 세션이 아니다 (XDG_CURRENT_DESKTOP=${XDG_CURRENT_DESKTOP:-})" ;; esac
+        gnome-extensions info $APP@tildaz.dev 2>/dev/null | grep -q ACTIVE || die "확장 $APP@tildaz.dev 가 ACTIVE 가 아니다 — install.sh 뒤 다시 로그인"
+        DESK=$(gnome-shell --version)
+    else
+        case "${XDG_CURRENT_DESKTOP:-}" in *Cinnamon*) ;; *) die "Cinnamon 세션이 아니다 (XDG_CURRENT_DESKTOP=${XDG_CURRENT_DESKTOP:-})" ;; esac
+        gsettings get org.cinnamon enabled-extensions | grep -q "$APP@tildaz.dev" || die "확장 $APP@tildaz.dev 가 켜져 있지 않다"
+        DESK=$(cinnamon --version)
+    fi
+    ceval() { gdbus call --session --dest org.Cinnamon --object-path /org/Cinnamon --method org.Cinnamon.Eval "$1" 2>/dev/null | sed -n "s/.*'\"\(.*\)\"'.*/\1/p"; }
     CFG=${XDG_CONFIG_HOME:-$HOME/.config}/$APP; RUN=$XDG_RUNTIME_DIR/$APP/run
     LOG=${XDG_STATE_HOME:-$HOME/.local/state}/$APP/tildaz_9.log; FIFO=$XDG_RUNTIME_DIR/ukbd877.fifo
     [ -e $RUN/instance9.lock ] && die "dev instance 9 가 떠 있다"
     [ -e $CFG/config_9.toml ] && die "config_9.toml 이 이미 있다 — 지우고 다시"
     [ -s $CFG/config_0.toml ] || die "$CFG/config_0.toml 이 없다 — dev 판을 한 번 띄워 만든다"
-    gnome-extensions info $APP@tildaz.dev 2>/dev/null | grep -q ACTIVE || die "확장 $APP@tildaz.dev 가 ACTIVE 가 아니다 — install.sh 뒤 다시 로그인"
-    T=$WORK/gnome-real; rm -rf $T; mkdir -p $T; PASS=0; FAIL=0; WPID=
+    SHELL_PID0=$(pgrep -x gnome-shell | head -1); [ $KIND = cinnamon-real ] && SHELL_PID0=$(pgrep -x cinnamon | head -1)
+    T=$WORK/$KIND; rm -rf $T; mkdir -p $T; PASS=0; FAIL=0; WPID=
     systemd-inhibit --what=idle:sleep --mode=block sleep 300 & INH=$!
     python3 "$ROOT/tool/ukbd_linux.py" --fifo $FIFO > $T/ukbd.log 2>&1 & KB=$!
     greal_cleanup() {
@@ -70,7 +84,7 @@ if [ $KIND = gnome-real ]; then
         rm -f $CFG/config_9.toml $RUN/instance9.* $FIFO $LOG
     }
     trap greal_cleanup EXIT
-    echo "판: $TILDAZ · 경로: gnome-real ($(gnome-shell --version)) · 작업 폴더: $T"
+    echo "판: $TILDAZ · 경로: $KIND ($DESK) · 작업 폴더: $T"
     printf '#!/bin/sh\necho $$ >> %s/shells\nwhile [ ! -e %s/exit.req ]; do sleep 0.2; done\nrm -f %s/exit.req\n' $T $T $T > $T/sh.sh; chmod +x $T/sh.sh
     mkcfg() { sed -e 's|^hotkey .*|hotkey           = "shift+f11"|' -e "s|^shell .*|shell            = \"$T/sh.sh\"|" -e 's|^auto_start .*|auto_start       = false|' $CFG/config_0.toml > $CFG/config_9.toml
       if grep -q '^on_last_tab_close' $CFG/config_9.toml; then sed -i "s|^on_last_tab_close .*|on_last_tab_close = \"$1\"|" $CFG/config_9.toml; else sed -i "0,/^hotkey/s||on_last_tab_close = \"$1\"\n&|" $CFG/config_9.toml; fi; }
@@ -89,6 +103,26 @@ if [ $KIND = gnome-real ]; then
     ENTER='wl_keyboard enter'; LEAVE='wl_keyboard leave'; MIN='asked the compositor to minimize'
     st() { echo "   [enter=$(cnt "$ENTER") leave=$(cnt "$LEAVE") min=$(cnt "$MIN") shells=$(shells) alive=$(alive && echo y || echo n)]"; }
 
+    if [ $KIND = cinnamon-real ]; then
+        grep -q 'shell objects (xdg)' $LOG && ! grep -q 'shell objects (layer-shell)' $LOG && ok "C1 일반 창 (xdg-shell) 으로 떴다 — layer-shell 을 쓰지 않는다 (#880)" || no "C1 layer-shell 로 떴다"
+        # 셸이 보는 창의 자리 — "x y w h | 작업 영역 x y w h" (창이 있는 모니터)
+        RECT=$(ceval "(() => { const w = global.get_window_actors().map(a => a.meta_window).find(w => (w.get_title() || '').startsWith('TildaZ-dev-9') || (w.get_title() || '') === 'TildaZ-9'); if (!w) return 'none'; const r = w.get_frame_rect(); const a = w.get_work_area_current_monitor(); return [r.x, r.y, r.width, r.height, a.x, a.y, a.width, a.height, w.is_above(), w.is_on_all_workspaces(), w.is_skip_taskbar()].join(' '); })()")
+        echo "   창: $RECT"
+        if [ "$RECT" = none ] || [ -z "$RECT" ]; then no "C2 셸이 창을 못 찾았다"; else
+            ok "C2 셸이 창을 본다"
+            set -- $RECT
+            WP=$(sed -n 's/^width_percent *= *\([0-9]*\).*/\1/p' $CFG/config_9.toml); HP=$(sed -n 's/^height_percent *= *\([0-9]*\).*/\1/p' $CFG/config_9.toml)
+            EW=$(( $7 * WP / 100 )); EH=$(( $8 * HP / 100 ))
+            [ $(( $3 - EW )) -ge -2 ] && [ $(( $3 - EW )) -le 2 ] && [ $(( $4 - EH )) -ge -2 ] && [ $(( $4 - EH )) -le 2 ] && ok "C3 창 크기가 config 대로 ($3x$4 · 기대 ${EW}x${EH})" || no "C3 창 크기 $3x$4 · 기대 ${EW}x${EH}"
+            [ $2 = $6 ] && [ $1 -ge $5 ] && [ $(( $1 + $3 )) -le $(( $5 + $7 )) ] && ok "C4 작업 영역 위쪽 가장자리에 붙어 있다 (x=$1 y=$2)" || no "C4 자리 x=$1 y=$2 · 작업 영역 $5,$6 $7x$8"
+            [ "$9" = true ] && ok "C5 항상 위" || no "C5 항상 위가 아니다"
+        fi
+    fi
+    # Cinnamon 은 백그라운드에서 띄운 창에 포커스를 주지 않는다 (확장이 첫 표시 때 활성화하지 않는다 — GNOME 확장은
+    # 한다). 그 상태로는 뒤 칸의 `leave` 를 볼 수 없어서, hotkey 로 한 번 숨겼다 띄워 포커스를 준 뒤 시작한다.
+    if [ $(grep -c "$ENTER" $LOG) = 0 ] && [ $KIND = cinnamon-real ]; then
+        echo "   처음 뜰 때 포커스 없음 — hotkey 로 숨겼다 띄워 맞춘다"; key; key
+    fi
     echo "R1 처음 떴다"; [ $(grep -c "$ENTER" $LOG) -ge 1 ] && ok "R1 창이 뜨고 포커스를 받았다" || no "R1 포커스 없음"
     mark; key; st; [ $(cnt "$LEAVE") -ge 1 ] && ok "R2 대조: hotkey 로 숨김 (leave)" || no "R2 leave 없음"
     mark; key; st; [ $(cnt "$ENTER") -ge 1 ] && ok "R3 대조: hotkey 로 보임 (enter)" || no "R3 enter 없음"
@@ -122,8 +156,9 @@ if [ $KIND = gnome-real ]; then
     mark; touch $T/exit.req; sleep 3
     alive && no "R15 quit 인데 살아 있다" || ok "R15 quit — 마지막 탭이 닫히면 종료"
     [ $(cnt "$MIN") = 0 ] && ok "R15 최소화 요청 없음" || no "R15 min=$(cnt "$MIN")"
-    pgrep -x gnome-shell >/dev/null && ok "R16 gnome-shell 생존" || no "R16 셸 죽음"
-    result lasttab-gnome-real; exit $?
+    SHELLBIN=gnome-shell; [ $KIND = cinnamon-real ] && SHELLBIN=cinnamon; SHELL_PID_NOW=$(pgrep -x $SHELLBIN | head -1)
+    [ -n "$SHELL_PID_NOW" ] && [ "$SHELL_PID_NOW" = "$SHELL_PID0" ] && ok "R16 셸 ($SHELLBIN) 이 그대로 살아 있다" || no "R16 셸이 죽었거나 다시 떴다"
+    result lasttab-$KIND; exit $?
 fi
 
 # ── gnome: nested gnome-shell --headless ────────────────────────────────────────────────────────────

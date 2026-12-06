@@ -521,12 +521,18 @@ const Capabilities = struct {
     // #277 — GPU (dma-buf) 렌더 경로. 미advertise 면 software `wl_shm` 으로 돈다.
     linux_dmabuf: Global = .{},
 
-    /// `skip_layer_shell` 은 sway 전용이다 ([#454](https://github.com/ensky0/tildaz/issues/454)).
+    /// `skip_layer_shell` 은 sway 와, 셸 확장이 창을 맡는 데스크톱 (GNOME · Cinnamon) 에서 참이다
+    /// (`Client.skipsLayerShell`). 먼저 sway ([#454](https://github.com/ensky0/tildaz/issues/454)) 다.
     /// sway 는 layer-shell 의 `on_demand` 에서 **map 시 keyboard focus 를 주지 않아**
     /// 토글 직후 타이핑이 안 된다 (spec 이 compositor 재량으로 남긴 자리라 sway 는
     /// 버그가 아니다 — 다만 KWin · Hyprland · COSMIC 셋은 자동으로 준다). 그래서 sway
     /// 에서는 layer-shell 을 **아예 못 본 것으로 두고**, GNOME · Cinnamon 이 이미 쓰는
     /// xdg_toplevel fallback 경로로 보낸 뒤 배치 · 토글을 i3 IPC 로 한다.
+    ///
+    /// Cinnamon ([#880](https://github.com/ensky0/tildaz/issues/880)) — muffin 이 6.8 부터 layer-shell 을
+    /// 내준다 (linuxmint/muffin#803). 그 길로 뜨면 확장이 창 (`MetaWindow`) 을 못 찾아 전역 hotkey 가
+    /// 아무 일도 하지 않는다 (6.8.4 실기). 6.6 이하에는 layer-shell 이 없어 확장이 어차피 필요하므로,
+    /// 모든 버전을 일반 창 + 확장 한 길로 둔다. GNOME (mutter) 은 layer-shell 을 내주지 않아 바뀌는 것이 없다.
     fn record(self: *Capabilities, name: u32, interface: []const u8, advertised_version: u32, skip_layer_shell: bool) void {
         if (skip_layer_shell and std.mem.eql(u8, interface, "zwlr_layer_shell_v1")) return;
         if (std.mem.eql(u8, interface, "wl_compositor")) {
@@ -8873,13 +8879,19 @@ const Client = struct {
         return false;
     }
 
+    /// layer-shell 을 못 본 것으로 둘 세션인가 (`Capabilities.record` 주석). 확장 상태는
+    /// `runBaselineWindow` 가 registry 를 읽기 전 (`run` 앞) 에 넣는다.
+    fn skipsLayerShell(self: *const Client) bool {
+        return self.is_sway or self.shell_extension_status != .not_applicable;
+    }
+
     fn handleRegistryGlobal(self: *Client, payload: []const u8) !void {
         if (payload.len < 12) return error.WaylandBadMessage;
         const name = readU32(payload[0..4]);
         var p = Parser{ .buf = payload[4..] };
         const interface = try p.readString();
         const advertised_version = try p.readU32();
-        self.caps.record(name, interface, advertised_version, self.is_sway);
+        self.caps.record(name, interface, advertised_version, self.skipsLayerShell());
         // #241/#295 — wl_output 의 global 추가(모니터 연결/재구성). 이번 batch
         // 안에서 들어오는 layer-surface closed 는 사용자 Alt+F4 가 아니라 output
         // re-home 이다 → drain 단계에서 quit 대신 recreate 로 전환(batch-local 판정).
@@ -11522,6 +11534,7 @@ pub fn runBaselineWindow(
     var client = try Client.init(rt, allocator, cfg, opts);
     defer client.deinit();
     client.toggle_listener_fd = listener_fd;
+    // #880 — registry 를 읽기 (`client.run`) 전에 넣어야 한다. 이 값으로 layer-shell 을 건너뛸지 정한다.
     client.shell_extension_status = shell_extension_status;
     // #207 — toggle listener가 준비된 직후, sway 세션이면 `tildaz --toggle`을 sway의
     // `bindsym` 으로 자동 등록 (config = source of truth). 비-sway 면 no-op.
