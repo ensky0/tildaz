@@ -475,15 +475,17 @@ cmd_keys() {
     # macOS 에는 PrintScreen · ScrollLock · Pause 자리가 없다 (F13 · F14 · F15 로 온다). 적으면 시작
     # 안내가 거부한 줄을 알린다. 안내 창이 키보드를 받으므로 셸 확인 없이 로그만 본다.
     set_keys 's|^new_tab .*|new_tab = ["ctrl+printscreen"]|' 's|^close_tab .*|close_tab = ["ctrl+scrolllock"]|' \
-             's|^copy .*|copy = ["ctrl+pause"]|'
+             's|^copy .*|copy = ["ctrl+pause"]|' 's|^open_log .*|open_log = ["ctrl+[F21]"]|'
     mark
     open -n -a "$APP" --env XDG_CONFIG_HOME="$CFG" --env TILDAZ_VERBOSE=1 --args --instance 0
     if wait_log 'notice shown'; then ok "K4 macOS 에 없는 키를 적으면 시작 안내가 뜬다"; else no "K4 macOS 에 없는 키를 적으면 시작 안내가 뜬다"; fi
     local w
     for w in printscreen scrolllock pause; do
-        if since | grep '\[config\]' | grep -qi "ctrl+$w"; then ok "K4 안내에 ctrl+$w 줄이 있다"
-        else no "K4 안내에 ctrl+$w 줄이 있다"; fi
+        check "K4 ctrl+$w — F13~F15 로 온다는 이유 (#875)" \
+            "$(since | grep '\[config\]' | grep -i "\"ctrl+$w\"" | sed 's/.*(\(.*\))$/\1/')" "macOS sends this key as F13, F14 or F15"
     done
+    check "K4 ctrl+[F21] — macOS 에 없는 키라는 이유 (#875)" \
+        "$(since | grep '\[config\]' | grep -F '"ctrl+[F21]"' | sed 's/.*(\(.*\))$/\1/')" "macOS has no such key"
     since | grep '\[config\]' | cut -c1-220 > "$OUT/notice.txt"
     WPID=$(pgrep -f "$EXE --instance 0" | head -1); TPID=$WPID
     [ -n "$WPID" ] && wait_front "$WPID" && snd return

@@ -707,8 +707,12 @@ pub const config_notice_font_replaced_format = "  font.family" ++ config_notice_
 pub const config_notice_font_dropped_format = "  font.glyph_fallback" ++ config_notice_item_sep ++ "\"{s}\" is not installed, dropped";
 pub const config_notice_key_reason_unknown = "unknown key";
 pub const config_notice_key_reason_needs_modifier = "needs a modifier";
-pub const config_notice_key_reason_position_aliased = "left/right is not distinguished on macOS";
-pub const config_notice_key_reason_position_absent = "needs left or right on macOS";
+/// macOS 에서만 나오는 두 이유다 (`physical_key.zig` 머리 주석의 "겹침" · "부재").
+/// 겹침 — PrintScreen · ScrollLock · Pause 는 macOS 에 F13 · F14 · F15 로 온다.
+/// 부재 — F21~F24 와 일본어 전환 키는 macOS 에 없다.
+/// 예전 문구는 좌우 구별을 말해서 뜻과 달랐다 (#875).
+pub const config_notice_key_reason_position_aliased = "macOS sends this key as F13, F14 or F15";
+pub const config_notice_key_reason_position_absent = "macOS has no such key";
 pub const config_notice_key_reason_not_text = "not a text value";
 pub const config_notice_key_reason_too_many = "too many key bindings";
 
