@@ -1451,7 +1451,7 @@ fn createPromptFonts(dpi: UINT) PromptFonts {
     return .{
         .title = createDialogFont(dpi, ui_metrics.DIALOG_TITLE_FONT_PT, FW_NORMAL),
         .body = createDialogFont(dpi, ui_metrics.DIALOG_BODY_FONT_PT, FW_NORMAL),
-        .capture = createDialogFont(dpi, 16, FW_SEMIBOLD),
+        .capture = createDialogFont(dpi, ui_metrics.DIALOG_CAPTURE_FONT_PT, FW_SEMIBOLD),
     };
 }
 

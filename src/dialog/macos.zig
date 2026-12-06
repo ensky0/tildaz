@@ -106,6 +106,7 @@ const DismissMonitorBlock = extern struct {
 };
 extern const _NSConcreteGlobalBlock: anyopaque;
 extern const NSFontWeightMedium: f64;
+extern const NSFontWeightSemibold: f64;
 const BLOCK_IS_GLOBAL: c_int = 1 << 28;
 const NSEventMaskKeyDown: u64 = 1 << 10;
 /// 수식키 변화 (`flagsChanged`) 의 마스크와 이벤트 종류 (#869).
@@ -1607,6 +1608,21 @@ pub fn promptHotkey(rt: Runtime, allocator: std.mem.Allocator, title: []const u8
         setBool(label, objc.sel("setSelectable:"), false);
         setBool(label, objc.sel("setBezeled:"), false);
         setBool(label, objc.sel("setDrawsBackground:"), false);
+    }
+    // 글꼴은 Windows 와 같은 크기 · 굵기다 — 키 이름 칸은 조금 크고 약간 굵게, 상태 줄은 본문
+    // 크기. 정하지 않으면 AppKit 기본 (13pt) 이라 본문 (15pt) 보다 작게 나온다 (#869). 상태 줄의
+    // 글꼴은 아래 `hotkey_status.fit` 이 재기 **전에** 정한다 — 잰 글꼴과 그릴 글꼴이 같아야 한다.
+    {
+        const NSFont = objc.getClass("NSFont");
+        const weighted = objc.objcSend(fn (objc.Class, objc.SEL, f64, f64) callconv(.c) objc.id);
+        const plain = objc.objcSend(fn (objc.Class, objc.SEL, f64) callconv(.c) objc.id);
+        const setFont = objc.objcSend(fn (objc.id, objc.SEL, objc.id) callconv(.c) void);
+        if (weighted(NSFont, objc.sel("systemFontOfSize:weight:"), @floatFromInt(ui_metrics.DIALOG_CAPTURE_FONT_PT), NSFontWeightSemibold)) |font| {
+            setFont(field, objc.sel("setFont:"), font);
+        }
+        if (plain(NSFont, objc.sel("systemFontOfSize:"), @floatFromInt(ui_metrics.DIALOG_BODY_FONT_PT))) |font| {
+            setFont(status, objc.sel("setFont:"), font);
+        }
     }
     const setAlignment = objc.objcSend(fn (objc.id, objc.SEL, c_long) callconv(.c) void);
     setAlignment(field, objc.sel("setAlignment:"), 1); // NSTextAlignmentCenter
