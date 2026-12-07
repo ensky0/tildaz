@@ -21,6 +21,11 @@ import pathlib
 import re
 import sys
 
+# Windows 콘솔은 출력 인코딩이 ANSI 코드페이지 (한국어는 cp949) 라 `—` 에서 `UnicodeEncodeError` 로
+# 죽는다 (`tool/clusters.py` 와 같은 처리).
+sys.stdout.reconfigure(encoding="utf-8")
+sys.stderr.reconfigure(encoding="utf-8")
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "src" / "font" / "emoji_presentation_table.zig"
 
@@ -107,7 +112,8 @@ def main() -> None:
             sys.exit(1)
         print(f"맞아요 — Unicode {version} · 범위 {len(rs)} 개 · {uucode}")
         return
-    OUT.write_text(text, encoding="utf-8")
+    # newline 을 정하지 않으면 Windows 에서 CRLF 로 써서 파일 전체가 바뀐 것으로 보인다.
+    OUT.write_text(text, encoding="utf-8", newline="\n")
     print(f"{OUT.relative_to(ROOT)} — Unicode {version} · 범위 {len(rs)} 개")
 
 

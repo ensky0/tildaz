@@ -1,6 +1,6 @@
 --- a/src/terminal/PageList.zig
 +++ b/src/terminal/PageList.zig
-@@ -4128,12 +4128,27 @@
+@@ -4347,12 +4347,27 @@
                  break :prune;
              },
  
@@ -32,7 +32,7 @@
              },
          }
  
-@@ -4156,34 +4171,7 @@
+@@ -4375,34 +4390,7 @@
  
          // Initialize our new page and reinsert it as the last
          first.data = .{ .resident = .initBuf(.init(item), layout) };
@@ -58,17 +58,17 @@
 -        // pruning would have cut into the active area (see the trimming
 -        // costs in growCapacity). Reuse swaps one pool item for another,
 -        // so it can't fix that on its own. Enforce the limit here.
--        self.limits.enforce(self, .bytes);
+-        self.limits.enforce(self, .bytes, .reclaim);
 -
 -        // Byte-limit recycling may leave history above the independent line
 -        // limit, so enforce it after the recycled page becomes the new tail.
--        self.limits.enforce(self, .lines);
+-        self.limits.enforce(self, .lines, .reclaim);
 -        return first;
 +        return self.growReuseFinish(first, last, grow_cap);
      }
  
      // We need to allocate a new memory buffer.
-@@ -4278,6 +4266,68 @@
+@@ -4498,6 +4486,68 @@
  ///
  /// This doesn't change the PageList. `grow` stores the returned `need`
  /// in `grow_hints` once the new page exists.
@@ -103,11 +103,11 @@
 +    // pruning would have cut into the active area (see the trimming
 +    // costs in growCapacity). Reuse swaps one page for another of the
 +    // same size, so it can't fix that on its own. Enforce the limit here.
-+    self.limits.enforce(self, .bytes);
++    self.limits.enforce(self, .bytes, .reclaim);
 +
 +    // Byte-limit recycling may leave history above the independent line
 +    // limit, so enforce it after the recycled page becomes the new tail.
-+    self.limits.enforce(self, .lines);
++    self.limits.enforce(self, .lines, .reclaim);
 +    return first;
 +}
 +
@@ -137,12 +137,10 @@
  fn growCapacity(self: *const PageList, last: *List.Node) GrowCapacity {
      const need = self.utilizationCapacity(last);
  
-@@ -12238,8 +12288,106 @@
-             0;
-         try testing.expectEqual(expected_offset, scrollbar_after.offset);
+@@ -12511,6 +12561,104 @@
      }
-+}
-+
+ }
+ 
 +test "PageList heapPageFits (TildaZ #812 · #841)" {
 +    const testing = std.testing;
 +    const cap: Capacity = .{ .cols = 80, .rows = 100, .grapheme_bytes = 16384 };
@@ -172,8 +170,8 @@
 +    var narrow = cap;
 +    narrow.cols = 79;
 +    try testing.expect(!heapPageFits(narrow, cap));
- }
- 
++}
++
 +test "PageList grow reuses pruned heap pages for grapheme-heavy output (TildaZ #812 · #841)" {
 +    const testing = std.testing;
 +    const alloc = testing.allocator;
