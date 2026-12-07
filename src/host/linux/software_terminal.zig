@@ -62,20 +62,20 @@ const dialog_shadow_max_alpha: u8 = 40;
 /// 어려움. PT × scale 패턴으로 모든 DPI 환경에서 일관 크기.
 /// #872 — **가장 좁은** 버튼 폭이다. 글자가 길면 그만큼 넓어진다 (`dialogButtonWidth`). 예전에는
 /// 100pt 고정이라 `Open Config` 의 글자가 버튼 양끝에 닿았다.
-const dialog_button_w_pt: u32 = 100;
-const dialog_button_h_pt: u32 = 44;
+const dialog_button_w_pt: u32 = ui_metrics.DIALOG_BUTTON_MIN_WIDTH_PT;
+const dialog_button_h_pt: u32 = ui_metrics.DIALOG_BUTTON_HEIGHT_PT;
 /// 높이의 절반 — 양끝이 반원인 알약 모양이다.
-const dialog_button_radius_pt: u32 = 22;
+const dialog_button_radius_pt: u32 = ui_metrics.DIALOG_BUTTON_HEIGHT_PT / 2;
 /// 버튼 글자 양옆의 여백. 본문 크기에 비례한다.
-const dialog_button_pad_pt: u32 = ui_metrics.DIALOG_BODY_FONT_PT * 8 / 5;
-const dialog_button_color: ghostty.color.RGB = .{ .r = 45, .g = 125, .b = 210 }; // macOS 시스템 blue
-const dialog_button_text_color: ghostty.color.RGB = .{ .r = 255, .g = 255, .b = 255 };
-const dialog_disabled_button_color: ghostty.color.RGB = .{ .r = 0xC8, .g = 0xC8, .b = 0xC8 };
-const dialog_disabled_button_text_color: ghostty.color.RGB = .{ .r = 0x78, .g = 0x78, .b = 0x78 };
+const dialog_button_pad_pt: u32 = ui_metrics.DIALOG_BUTTON_PAD_PT;
+const dialog_button_color: ghostty.color.RGB = .{ .r = ui_metrics.DIALOG_BUTTON_COLOR.r, .g = ui_metrics.DIALOG_BUTTON_COLOR.g, .b = ui_metrics.DIALOG_BUTTON_COLOR.b }; // macOS 시스템 blue
+const dialog_button_text_color: ghostty.color.RGB = .{ .r = ui_metrics.DIALOG_BUTTON_TEXT_COLOR.r, .g = ui_metrics.DIALOG_BUTTON_TEXT_COLOR.g, .b = ui_metrics.DIALOG_BUTTON_TEXT_COLOR.b };
+const dialog_disabled_button_color: ghostty.color.RGB = .{ .r = ui_metrics.DIALOG_DISABLED_BUTTON_COLOR.r, .g = ui_metrics.DIALOG_DISABLED_BUTTON_COLOR.g, .b = ui_metrics.DIALOG_DISABLED_BUTTON_COLOR.b };
+const dialog_disabled_button_text_color: ghostty.color.RGB = .{ .r = ui_metrics.DIALOG_DISABLED_BUTTON_TEXT_COLOR.r, .g = ui_metrics.DIALOG_DISABLED_BUTTON_TEXT_COLOR.g, .b = ui_metrics.DIALOG_DISABLED_BUTTON_TEXT_COLOR.b };
 /// Confirm dialog 의 Cancel 버튼 색 — macOS secondary action 모양 (회색
 /// 배경 + 검정 글자). OK 와 시각 구분.
-const dialog_cancel_color: ghostty.color.RGB = .{ .r = 0xD8, .g = 0xD8, .b = 0xD8 };
-const dialog_cancel_text_color: ghostty.color.RGB = .{ .r = 0x1A, .g = 0x1A, .b = 0x1A };
+const dialog_cancel_color: ghostty.color.RGB = .{ .r = ui_metrics.DIALOG_SECONDARY_BUTTON_COLOR.r, .g = ui_metrics.DIALOG_SECONDARY_BUTTON_COLOR.g, .b = ui_metrics.DIALOG_SECONDARY_BUTTON_COLOR.b };
+const dialog_cancel_text_color: ghostty.color.RGB = .{ .r = ui_metrics.DIALOG_SECONDARY_BUTTON_TEXT_COLOR.r, .g = ui_metrics.DIALOG_SECONDARY_BUTTON_TEXT_COLOR.g, .b = ui_metrics.DIALOG_SECONDARY_BUTTON_TEXT_COLOR.b };
 /// 두 버튼 사이 간격 — **본문 폰트 크기에 비례**한다 (#407). 절대 pt 를 박으면
 /// 폰트가 커져도 간격이 그대로라 버튼이 붙어 보인다. 1.6 배 — 1.0 배도 좁다는
 /// 사용자 지적으로 넓혔다.
@@ -98,7 +98,7 @@ const dialog_viewport_margin_pt: u32 = 16;
 /// 색* (macOS NSAlert / Win 10+ MessageBox 의 light mode 동등). OS 의 light/
 /// dark 자동 감지는 별 작업 (portal `org.freedesktop.appearance.color-scheme`).
 /// #872 — `#F2F2F2` → `#FAFAFA`. macOS 다이얼로그의 밝기에 맞췄다.
-const dialog_bg_color: ghostty.color.RGB = .{ .r = 0xFA, .g = 0xFA, .b = 0xFA };
+const dialog_bg_color: ghostty.color.RGB = .{ .r = ui_metrics.DIALOG_BG_COLOR.r, .g = ui_metrics.DIALOG_BG_COLOR.g, .b = ui_metrics.DIALOG_BG_COLOR.b };
 const dialog_text_color: ghostty.color.RGB = .{ .r = 0x1A, .g = 0x1A, .b = 0x1A };
 /// 캡처 창 상태 문구가 문제를 알릴 때의 색 (중복 · 쓸 수 없는 키).
 const dialog_status_problem_color: ghostty.color.RGB = .{ .r = 190, .g = 45, .b = 45 };

@@ -524,6 +524,25 @@ pub const DIALOG_ICON_GAP_PT: u32 = 28;
 /// platform backend는 이 RGB를 native color 형식으로 변환해 사용한다.
 pub const DIALOG_SEPARATOR_COLOR = .{ .r = 0xF7, .g = 0xA4, .b = 0x1D };
 pub const DIALOG_SEPARATOR_THICKNESS_PT: u32 = 2;
+
+/// Linux · Windows 가 직접 그리는 다이얼로그의 색과 버튼 (#872 · #884). macOS 는 NSAlert 가
+/// 그려서 쓰지 않는다. Linux 가 먼저 이 값이었고 (`software_terminal.zig`), Windows 가 틀 없는
+/// 창으로 바뀌며 같은 값을 쓰게 되어 여기로 옮겼다.
+pub const DIALOG_BG_COLOR = .{ .r = 0xFA, .g = 0xFA, .b = 0xFA };
+/// 기본 버튼 (OK · Create · Copy) — 파랑 바탕에 흰 글자.
+pub const DIALOG_BUTTON_COLOR = .{ .r = 45, .g = 125, .b = 210 };
+pub const DIALOG_BUTTON_TEXT_COLOR = .{ .r = 0xFF, .g = 0xFF, .b = 0xFF };
+/// 보조 버튼 (Cancel · Close · Open Config) — 회색 바탕에 검은 글자.
+pub const DIALOG_SECONDARY_BUTTON_COLOR = .{ .r = 0xD8, .g = 0xD8, .b = 0xD8 };
+pub const DIALOG_SECONDARY_BUTTON_TEXT_COLOR = .{ .r = 0x1A, .g = 0x1A, .b = 0x1A };
+/// 누를 수 없는 기본 버튼.
+pub const DIALOG_DISABLED_BUTTON_COLOR = .{ .r = 0xC8, .g = 0xC8, .b = 0xC8 };
+pub const DIALOG_DISABLED_BUTTON_TEXT_COLOR = .{ .r = 0x78, .g = 0x78, .b = 0x78 };
+/// 버튼은 양끝이 반원인 알약 모양이다. 폭은 글자에 맞추되 이 값보다 좁지 않다.
+pub const DIALOG_BUTTON_MIN_WIDTH_PT: u32 = 100;
+pub const DIALOG_BUTTON_HEIGHT_PT: u32 = 44;
+/// 버튼 글자 양옆의 여백. 본문 크기에 비례한다.
+pub const DIALOG_BUTTON_PAD_PT: u32 = DIALOG_BODY_FONT_PT * 8 / 5;
 /// Dialog 본문의 기본 폭 — 최대 폭으로도 한 줄에 안 들어가는 긴 줄을 이 폭에서 접는다.
 /// 규칙 전체 (언제 넓히고 언제 스크롤하나) 는 `dialog_fit.zig` 하나가 정한다 (#795, SPEC §2.4).
 ///
