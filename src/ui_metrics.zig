@@ -515,8 +515,9 @@ pub const DIALOG_ACTION_BUTTON_HEIGHT_PT: u32 = 48;
 /// NSAlert가 bundle icon을 native 크기로 배치한다.
 pub const DIALOG_ICON_SIZE_PT: u32 = 64;
 /// 아이콘과 제목 사이. 8 은 아이콘이 제목에 붙어 보였다 (#872 — Windows 캡처에서 사용자 지적).
+/// 16 도 macOS 보다 좁았다 — 그쪽은 NSAlert 가 아이콘 아래에 넉넉한 틈을 둔다.
 /// Linux · Windows 가 쓴다. macOS 는 NSAlert 가 아이콘을 놓아서 이 값을 안 쓴다.
-pub const DIALOG_ICON_GAP_PT: u32 = 16;
+pub const DIALOG_ICON_GAP_PT: u32 = 28;
 
 /// `docs/style.css --brand-orange` / `docs/favicon.svg`와 같은 dialog accent.
 /// platform backend는 이 RGB를 native color 형식으로 변환해 사용한다.
@@ -840,7 +841,7 @@ test "dialog fonts use fixed 15pt body and 18pt title sizes" {
 test "dialog icon uses common logical size and gap" {
     try std.testing.expectEqual(@as(u32, 48), DIALOG_ACTION_BUTTON_HEIGHT_PT);
     try std.testing.expectEqual(@as(u32, 64), DIALOG_ICON_SIZE_PT);
-    try std.testing.expectEqual(@as(u32, 16), DIALOG_ICON_GAP_PT);
+    try std.testing.expectEqual(@as(u32, 28), DIALOG_ICON_GAP_PT);
     try std.testing.expectEqual(@as(u8, 0xF7), DIALOG_SEPARATOR_COLOR.r);
     try std.testing.expectEqual(@as(u8, 0xA4), DIALOG_SEPARATOR_COLOR.g);
     try std.testing.expectEqual(@as(u8, 0x1D), DIALOG_SEPARATOR_COLOR.b);
