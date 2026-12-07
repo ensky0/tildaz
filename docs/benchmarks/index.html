@@ -47,7 +47,7 @@
     <section class="page-hero">
       <p class="eyebrow">Benchmarks</p>
       <h1>TildaZ next to the terminals you know.</h1>
-      <p>TildaZ v0.10.9, measured with the terminals people use on each OS: throughput, key-to-screen latency, memory, and startup time. The weak spots are in the tables too.</p>
+      <p>TildaZ v0.10.11, measured with the terminals people use on each OS: throughput, key-to-screen latency, memory, and startup time. The weak spots are in the tables too.</p>
       <div class="hero-actions">
         <a class="button secondary" href="#linux">Linux</a>
         <a class="button secondary" href="#macos">macOS</a>
@@ -103,8 +103,8 @@
         <p class="eyebrow">Ryzen AI 7 350 laptop · 120 Hz</p>
         <h2>Linux</h2>
       </div>
-      <p class="perf-lede">TildaZ is first on four of the six throughput workloads: Hangul, CJK, emoji with VS-16, and ZWJ emoji. On plain text and ANSI color, it is second to foot, within 3%. It starts first. foot has the lowest latency and uses the least memory; TildaZ is second on latency. Once scrollback is full, TildaZ uses 2% more memory than foot and less than the other terminals with matching settings.</p>
-      <p class="bench-machine">Lenovo Yoga Slim 7 14AKP10 · AMD Ryzen AI 7 350 · CachyOS · built-in display, 2880x1800 at 120 Hz · AC power · KDE Plasma 6.8.1 · November 4, 2026<br>TildaZ v0.10.9 release · foot 1.28.0 · Alacritty 0.17.0 · kitty 0.49.2 · WezTerm 20240203-110809-5046fc22 · Ghostty 1.3.1 · Konsole 26.08.2 · GNOME Terminal 3.60.0 · COSMIC Terminal 1.10.0</p>
+      <p class="perf-lede">TildaZ is first on four of the six throughput workloads: ANSI color, CJK, emoji with VS-16, and ZWJ emoji. On plain text and Hangul it is within 2% of the fastest; on plain text the four fastest terminals are within 1% of each other. It starts first. foot has the lowest latency and uses the least memory; TildaZ is second on latency. Among the terminals that draw with the GPU, TildaZ uses the least memory.</p>
+      <p class="bench-machine">Lenovo Yoga Slim 7 14AKP10 · AMD Ryzen AI 7 350 · CachyOS · built-in display, 2880x1800 at 120 Hz · AC power · KDE Plasma 6.8.4 · December 7, 2026<br>TildaZ v0.10.11 release · foot 1.28.0 · Alacritty 0.17.0 · kitty 0.51.1 · WezTerm 20240203-110809-5046fc22 · Ghostty 1.4.0 · Konsole 26.08.3 · GNOME Terminal 3.60.0 · COSMIC Terminal 1.12.0</p>
       <h3>Throughput · MiB/s, higher is better</h3>
       <div class="table-wrap">
         <table class="perf-table bench-table">
@@ -113,12 +113,12 @@
             <tr><th scope="col">Workload</th><th scope="col" class="tz">TildaZ</th><th scope="col">foot</th><th scope="col">kitty</th><th scope="col">Alacritty</th><th scope="col">Ghostty</th><th scope="col">WezTerm</th><th scope="col">GNOME Terminal<sup class="bench-mark">†</sup></th><th scope="col">Konsole</th><th scope="col">COSMIC Terminal<sup class="bench-mark">†</sup></th></tr>
           </thead>
           <tbody>
-            <tr><th scope="row">Plain ASCII</th><td class="tz">174.7</td><td><strong>179.7</strong></td><td>155.3</td><td>111.8</td><td>125.2</td><td>30.0</td><td>58.8</td><td>17.0</td><td>(101.6)</td></tr>
-            <tr><th scope="row">ANSI color escapes</th><td class="tz">211.3</td><td><strong>215.5</strong></td><td>128.9</td><td>126.5</td><td>58.1</td><td>30.4</td><td>45.9</td><td>21.3</td><td>(112.7)</td></tr>
-            <tr><th scope="row">Hangul, wide cells</th><td class="tz"><strong>125.6</strong></td><td>121.7</td><td>109.2</td><td>123.9</td><td>104.6</td><td>40.2</td><td>46.3</td><td>13.6</td><td>(105.5)</td></tr>
-            <tr><th scope="row">Mixed CJK and emoji</th><td class="tz"><strong>156.7</strong></td><td>139.7</td><td>114.7</td><td>120.2<sup class="bench-mark">‡</sup></td><td>63.8</td><td>40.7<sup class="bench-mark">‡</sup></td><td>38.6<sup class="bench-mark">‡</sup></td><td>17.5</td><td>(106.2)</td></tr>
-            <tr><th scope="row">Emoji with VS-16</th><td class="tz"><strong>125.5</strong></td><td>105.3</td><td>120.7</td><td>121.3<sup class="bench-mark">‡</sup></td><td>26.6</td><td>57.2<sup class="bench-mark">‡</sup></td><td>31.9<sup class="bench-mark">‡</sup></td><td>21.7</td><td>(105.7)</td></tr>
-            <tr><th scope="row">ZWJ emoji sequences</th><td class="tz"><strong>141.1</strong></td><td>131.6</td><td>118.0</td><td>108.6<sup class="bench-mark">‡</sup></td><td>34.2</td><td>58.7</td><td>34.5<sup class="bench-mark">‡</sup></td><td>40.4</td><td>(96.0)</td></tr>
+            <tr><th scope="row">Plain ASCII</th><td class="tz">146.2</td><td>147.7</td><td>146.8</td><td>110.3</td><td><strong>147.8</strong></td><td>30.1</td><td>54.5</td><td>17.1</td><td>(99.4)</td></tr>
+            <tr><th scope="row">ANSI color escapes</th><td class="tz"><strong>169.4</strong></td><td>168.5</td><td>126.1</td><td>118.8</td><td>130.2</td><td>30.1</td><td>47.7</td><td>21.4</td><td>(108.0)</td></tr>
+            <tr><th scope="row">Hangul, wide cells</th><td class="tz">116.3</td><td>113.3</td><td>106.8</td><td>115.3</td><td><strong>117.8</strong></td><td>39.4</td><td>36.5</td><td>13.6</td><td>(100.7)</td></tr>
+            <tr><th scope="row">Mixed CJK and emoji</th><td class="tz"><strong>140.4</strong></td><td>126.4</td><td>109.5</td><td>120.6<sup class="bench-mark">‡</sup></td><td>79.8</td><td>39.8<sup class="bench-mark">‡</sup></td><td>34.4<sup class="bench-mark">‡</sup></td><td>17.2</td><td>(103.4)</td></tr>
+            <tr><th scope="row">Emoji with VS-16</th><td class="tz"><strong>122.7</strong></td><td>102.3</td><td>118.6</td><td>121.9<sup class="bench-mark">‡</sup></td><td>72.7</td><td>54.5<sup class="bench-mark">‡</sup></td><td>34.3<sup class="bench-mark">‡</sup></td><td>21.6</td><td>(104.8)</td></tr>
+            <tr><th scope="row">ZWJ emoji sequences</th><td class="tz"><strong>139.4</strong></td><td>129.1</td><td>113.3</td><td>107.1<sup class="bench-mark">‡</sup></td><td>99.2</td><td>56.2</td><td>52.0<sup class="bench-mark">‡</sup></td><td>40.2</td><td>(97.2)</td></tr>
           </tbody>
         </table>
       </div>
@@ -130,15 +130,15 @@
             <tr><th scope="col">Terminal</th><th scope="col">Median</th><th scope="col">p95</th></tr>
           </thead>
           <tbody>
-            <tr><th scope="row">foot</th><td><strong>9.26</strong></td><td><strong>13.33</strong></td></tr>
-            <tr class="tz-row"><th scope="row" class="tz">TildaZ</th><td class="tz">9.98</td><td class="tz">13.67</td></tr>
-            <tr><th scope="row">Alacritty</th><td>10.98</td><td>14.82</td></tr>
-            <tr><th scope="row">kitty</th><td>11.41</td><td>15.74</td></tr>
-            <tr><th scope="row">COSMIC Terminal</th><td>12.93</td><td>18.10</td></tr>
-            <tr><th scope="row">GNOME Terminal</th><td>13.02</td><td>16.77</td></tr>
-            <tr><th scope="row">WezTerm</th><td>13.82</td><td>19.21</td></tr>
-            <tr><th scope="row">Konsole</th><td>19.70</td><td>23.48</td></tr>
-            <tr><th scope="row">Ghostty</th><td>20.91</td><td>26.73</td></tr>
+            <tr><th scope="row">foot</th><td><strong>8.77</strong></td><td><strong>12.87</strong></td></tr>
+            <tr class="tz-row"><th scope="row" class="tz">TildaZ</th><td class="tz">10.49</td><td class="tz">14.80</td></tr>
+            <tr><th scope="row">Alacritty</th><td>10.91</td><td>14.28</td></tr>
+            <tr><th scope="row">kitty</th><td>11.71</td><td>15.53</td></tr>
+            <tr><th scope="row">GNOME Terminal</th><td>12.92</td><td>17.51</td></tr>
+            <tr><th scope="row">COSMIC Terminal</th><td>13.64</td><td>18.57</td></tr>
+            <tr><th scope="row">WezTerm</th><td>13.91</td><td>19.41</td></tr>
+            <tr><th scope="row">Ghostty</th><td>17.58</td><td>24.40</td></tr>
+            <tr><th scope="row">Konsole</th><td>20.02</td><td>23.22</td></tr>
           </tbody>
         </table>
       </div>
@@ -150,15 +150,15 @@
             <tr><th scope="col">Terminal</th><th scope="col">Empty MiB</th><th scope="col">Filled MiB</th><th scope="col">Idle CPU %</th></tr>
           </thead>
           <tbody>
-            <tr><th scope="row">foot</th><td><strong>31.9</strong></td><td><strong>88.7</strong></td><td><strong>0.00</strong></td></tr>
-            <tr><th scope="row">GNOME Terminal<sup class="bench-mark">†</sup></th><td>54.4</td><td>58.5</td><td>0.07</td></tr>
-            <tr class="tz-row"><th scope="row" class="tz">TildaZ</th><td class="tz">55.3</td><td class="tz">90.6</td><td class="tz"><strong>0.00</strong></td></tr>
-            <tr><th scope="row">Konsole</th><td>58.6</td><td>112.8</td><td><strong>0.00</strong></td></tr>
-            <tr><th scope="row">Alacritty</th><td>63.3</td><td>155.8</td><td><strong>0.00</strong></td></tr>
-            <tr><th scope="row">WezTerm</th><td>87.2</td><td>116.2</td><td>0.03</td></tr>
-            <tr><th scope="row">Ghostty</th><td>108.6</td><td>112.3</td><td>0.53</td></tr>
-            <tr><th scope="row">kitty</th><td>130.9</td><td>252.4</td><td>0.07</td></tr>
-            <tr><th scope="row">COSMIC Terminal<sup class="bench-mark">†</sup></th><td>(77.4)</td><td>(188.0)</td><td>(0.00)</td></tr>
+            <tr><th scope="row">foot</th><td><strong>35.6</strong></td><td><strong>92.5</strong></td><td><strong>0.00</strong></td></tr>
+            <tr><th scope="row">Konsole</th><td>59.8</td><td>113.9</td><td><strong>0.00</strong></td></tr>
+            <tr><th scope="row">GNOME Terminal<sup class="bench-mark">†</sup></th><td>62.8</td><td>66.7</td><td>0.07</td></tr>
+            <tr class="tz-row"><th scope="row" class="tz">TildaZ</th><td class="tz">140.9</td><td class="tz">175.0</td><td class="tz"><strong>0.00</strong></td></tr>
+            <tr><th scope="row">Alacritty</th><td>152.6</td><td>245.1</td><td><strong>0.00</strong></td></tr>
+            <tr><th scope="row">WezTerm</th><td>172.0</td><td>201.0</td><td>0.07</td></tr>
+            <tr><th scope="row">Ghostty</th><td>212.7</td><td>216.2</td><td>0.47</td></tr>
+            <tr><th scope="row">kitty</th><td>227.6</td><td>349.1</td><td>0.03</td></tr>
+            <tr><th scope="row">COSMIC Terminal<sup class="bench-mark">†</sup></th><td>(149.3)</td><td>(259.8)</td><td>(0.00)</td></tr>
           </tbody>
         </table>
       </div>
@@ -170,17 +170,18 @@
             <tr><th scope="col">Terminal</th><th scope="col">Median</th></tr>
           </thead>
           <tbody>
-            <tr class="tz-row"><th scope="row" class="tz">TildaZ</th><td class="tz"><strong>103.2</strong></td></tr>
-            <tr><th scope="row">Alacritty</th><td>121.8</td></tr>
-            <tr><th scope="row">Konsole</th><td>161.2</td></tr>
+            <tr class="tz-row"><th scope="row" class="tz">TildaZ</th><td class="tz"><strong>100.9</strong></td></tr>
+            <tr><th scope="row">Alacritty</th><td>113.6</td></tr>
+            <tr><th scope="row">Konsole</th><td>152.7</td></tr>
           </tbody>
         </table>
       </div>
       <ul class="perf-notes">
         <li><strong>Alacritty draws VS-16 emoji wrong.</strong> It draws ❤️ as a white outline in one cell, not a color emoji in two cells.</li>
         <li><sup class="bench-mark">‡</sup> The terminal drew that workload incorrectly, so the value is left out when picking the best. Alacritty and GNOME Terminal split the family emoji into three people. WezTerm and GNOME Terminal squeeze ❤️ into one cell. TildaZ, foot, kitty, Ghostty and Konsole drew every workload correctly; kitty uses much wider cells. <a href="renders/#linux">See the screenshots</a>.</li>
-        <li>GNOME Terminal jumps between about 30 and 75 MiB/s from run to run, under the same conditions.</li>
-        <li>CJK and emoji with VS-16 were run five times for every terminal. The table shows the mean of the middle three (<a href="https://github.com/ensky0/tildaz/issues/857" target="_blank" rel="noopener">#857</a>).</li>
+        <li>Every workload was run five times for every terminal. The table shows the mean of the middle three.</li>
+        <li><strong>Throughput is lower than in the v0.10.9 round for the fastest terminals.</strong> The system changed, not the terminals: foot, at the same version, dropped by the same ratio, and TildaZ v0.10.10 measures the same as v0.10.11 on this system (<a href="https://github.com/ensky0/tildaz/issues/890" target="_blank" rel="noopener">#890</a>).</li>
+        <li><strong>Memory is about 90 MiB higher than in the v0.10.9 round for every terminal that draws with the GPU.</strong> The graphics driver (Mesa 26.3) now loads the LLVM library into each of them. foot and Konsole do not draw with the GPU and stayed the same. TildaZ v0.10.10 measures the same as v0.10.11 (<a href="https://github.com/ensky0/tildaz/issues/890" target="_blank" rel="noopener">#890</a>).</li>
         <li>Starting the output right away, without the one-second wait, changed every terminal by 3% or less, measured with v0.10.8 (<a href="https://github.com/ensky0/tildaz/issues/852" target="_blank" rel="noopener">#852</a>).</li>
         <li><strong>Everything on Linux was measured on KDE Plasma.</strong> Earlier rounds also measured latency and startup on GNOME and COSMIC (<a href="https://github.com/ensky0/tildaz/issues/826" target="_blank" rel="noopener">#826</a>).</li>
         <li>Latency ends when KDE Plasma hands the frame to the capture tool, right after composing it. It does not include the panel's power-saving delay after a still screen (Panel Self Refresh, <a href="https://github.com/ensky0/tildaz/issues/836" target="_blank" rel="noopener">#836</a>).</li>
@@ -195,8 +196,8 @@
         <p class="eyebrow">MacBook Pro M5 Pro · 120 Hz</p>
         <h2>macOS</h2>
       </div>
-      <p class="perf-lede">TildaZ is first on all six throughput workloads and starts fastest. It uses the least memory with an empty screen. Latency is its weak spot: third of seven, about 4–5 ms behind Alacritty and kitty.</p>
-      <p class="bench-machine">MacBook Pro · Apple M5 Pro · macOS 27.2 · built-in display, 3024x1964 at 120 Hz · AC power · November 4, 2026<br>TildaZ v0.10.9 release · Alacritty 0.17.0 · kitty 0.49.2 · Ghostty 1.4.0 · WezTerm 20240203-110809-5046fc22 · iTerm2 3.7.6 · Terminal.app 2.15</p>
+      <p class="perf-lede">TildaZ is first on five of six throughput workloads and starts fastest. On plain ASCII it is 2% behind Ghostty. It uses the least memory with an empty screen. Latency is its weak spot: third of seven, about 4–5 ms behind Alacritty and kitty.</p>
+      <p class="bench-machine">MacBook Pro · Apple M5 Pro · macOS 27.2.1 · built-in display, 3024x1964 at 120 Hz · AC power · December 7, 2026<br>TildaZ v0.10.11 release · Alacritty 0.17.0 · kitty 0.51.1 · Ghostty 1.4.0 · WezTerm 20240203-110809-5046fc22 · iTerm2 3.7.9 · Terminal.app 2.15</p>
       <h3>Throughput · MiB/s, higher is better</h3>
       <div class="table-wrap">
         <table class="perf-table bench-table">
@@ -205,12 +206,12 @@
             <tr><th scope="col">Workload</th><th scope="col" class="tz">TildaZ</th><th scope="col">Alacritty</th><th scope="col">kitty</th><th scope="col">Ghostty</th><th scope="col">WezTerm</th><th scope="col">iTerm2</th><th scope="col">Terminal.app<sup class="bench-mark">†</sup></th></tr>
           </thead>
           <tbody>
-            <tr><th scope="row">Plain ASCII</th><td class="tz"><strong>257.9</strong></td><td>146.3</td><td>133.5</td><td>246.8</td><td>45.6</td><td>92.7</td><td>45.5</td></tr>
-            <tr><th scope="row">ANSI color escapes</th><td class="tz"><strong>236.5</strong></td><td>140.8</td><td>114.3</td><td>231.9</td><td>49.0</td><td>19.3</td><td>33.0</td></tr>
-            <tr><th scope="row">Hangul, wide cells</th><td class="tz"><strong>242.7</strong></td><td>117.1</td><td>95.0</td><td>226.2</td><td>47.0</td><td>14.9</td><td>38.7</td></tr>
-            <tr><th scope="row">Mixed CJK and emoji</th><td class="tz"><strong>249.9</strong></td><td>145.3<sup class="bench-mark">‡</sup></td><td>99.2</td><td>148.7</td><td>46.8<sup class="bench-mark">‡</sup></td><td>7.4</td><td>38.4<sup class="bench-mark">‡</sup></td></tr>
-            <tr><th scope="row">Emoji with VS-16</th><td class="tz"><strong>163.9</strong></td><td>102.1<sup class="bench-mark">‡</sup></td><td>105.9</td><td>130.5</td><td>68.0<sup class="bench-mark">‡</sup></td><td>14.2</td><td>40.4<sup class="bench-mark">‡</sup></td></tr>
-            <tr><th scope="row">ZWJ emoji sequences</th><td class="tz"><strong>180.0</strong></td><td>142.5<sup class="bench-mark">‡</sup></td><td>110.0</td><td>155.3</td><td>71.1</td><td>22.6</td><td>42.0<sup class="bench-mark">‡</sup></td></tr>
+            <tr><th scope="row">Plain ASCII</th><td class="tz">252.2</td><td>146.5</td><td>130.1</td><td><strong>258.4</strong></td><td>46.1</td><td>90.3</td><td>45.5</td></tr>
+            <tr><th scope="row">ANSI color escapes</th><td class="tz"><strong>236.5</strong></td><td>141.5</td><td>110.8</td><td>230.0</td><td>49.4</td><td>17.6</td><td>32.8</td></tr>
+            <tr><th scope="row">Hangul, wide cells</th><td class="tz"><strong>243.9</strong></td><td>114.2</td><td>98.8</td><td>230.7</td><td>47.1</td><td>14.3</td><td>39.8</td></tr>
+            <tr><th scope="row">Mixed CJK and emoji</th><td class="tz"><strong>252.3</strong></td><td>145.8<sup class="bench-mark">‡</sup></td><td>104.6</td><td>144.6</td><td>47.2<sup class="bench-mark">‡</sup></td><td>7.1</td><td>39.8<sup class="bench-mark">‡</sup></td></tr>
+            <tr><th scope="row">Emoji with VS-16</th><td class="tz"><strong>163.6</strong></td><td>102.5<sup class="bench-mark">‡</sup></td><td>108.2</td><td>130.5</td><td>67.9<sup class="bench-mark">‡</sup></td><td>15.1</td><td>42.8<sup class="bench-mark">‡</sup></td></tr>
+            <tr><th scope="row">ZWJ emoji sequences</th><td class="tz"><strong>174.5</strong></td><td>142.1<sup class="bench-mark">‡</sup></td><td>121.6</td><td>155.8</td><td>71.1</td><td>24.6</td><td>43.2<sup class="bench-mark">‡</sup></td></tr>
           </tbody>
         </table>
       </div>
@@ -222,13 +223,13 @@
             <tr><th scope="col">Terminal</th><th scope="col">Median</th><th scope="col">p95</th></tr>
           </thead>
           <tbody>
-            <tr><th scope="row">Alacritty</th><td><strong>11.92</strong></td><td><strong>18.64</strong></td></tr>
-            <tr><th scope="row">kitty</th><td>12.98</td><td>19.39</td></tr>
-            <tr class="tz-row"><th scope="row" class="tz">TildaZ</th><td class="tz">17.17</td><td class="tz">24.03</td></tr>
-            <tr><th scope="row">iTerm2</th><td>17.62</td><td>22.34</td></tr>
-            <tr><th scope="row">Ghostty</th><td>21.08</td><td>26.27</td></tr>
-            <tr><th scope="row">Terminal.app</th><td>21.41</td><td>26.47</td></tr>
-            <tr><th scope="row">WezTerm</th><td>33.09</td><td>36.93</td></tr>
+            <tr><th scope="row">Alacritty</th><td><strong>11.88</strong></td><td><strong>18.30</strong></td></tr>
+            <tr><th scope="row">kitty</th><td>12.78</td><td>19.00</td></tr>
+            <tr class="tz-row"><th scope="row" class="tz">TildaZ</th><td class="tz">17.12</td><td class="tz">23.43</td></tr>
+            <tr><th scope="row">iTerm2</th><td>18.60</td><td>22.78</td></tr>
+            <tr><th scope="row">Ghostty</th><td>20.41</td><td>26.00</td></tr>
+            <tr><th scope="row">Terminal.app</th><td>21.39</td><td>26.23</td></tr>
+            <tr><th scope="row">WezTerm</th><td>32.55</td><td>36.25</td></tr>
           </tbody>
         </table>
       </div>
@@ -240,13 +241,13 @@
             <tr><th scope="col">Terminal</th><th scope="col">Empty MiB</th><th scope="col">Filled MiB</th><th scope="col">Idle CPU %</th></tr>
           </thead>
           <tbody>
-            <tr class="tz-row"><th scope="row" class="tz">TildaZ</th><td class="tz"><strong>53.0</strong></td><td class="tz">138.1<sup class="bench-mark">§</sup></td><td class="tz"><strong>0.00</strong></td></tr>
-            <tr><th scope="row">Terminal.app<sup class="bench-mark">†</sup></th><td>60.5</td><td>76.8</td><td>0.26</td></tr>
-            <tr><th scope="row">Alacritty</th><td>64.5</td><td>203.8</td><td><strong>0.00</strong></td></tr>
-            <tr><th scope="row">WezTerm</th><td>87.7</td><td><strong>133.0</strong></td><td>0.04</td></tr>
-            <tr><th scope="row">Ghostty</th><td>156.4</td><td>160.9</td><td>0.30</td></tr>
-            <tr><th scope="row">kitty</th><td>204.0</td><td>332.3</td><td>0.18</td></tr>
-            <tr><th scope="row">iTerm2</th><td>224.6</td><td>260.2</td><td>0.97</td></tr>
+            <tr class="tz-row"><th scope="row" class="tz">TildaZ</th><td class="tz"><strong>53.4</strong></td><td class="tz"><strong>126.5</strong><sup class="bench-mark">§</sup></td><td class="tz"><strong>0.00</strong></td></tr>
+            <tr><th scope="row">Terminal.app<sup class="bench-mark">†</sup></th><td>58.6</td><td>73.4</td><td>0.26</td></tr>
+            <tr><th scope="row">Alacritty</th><td>64.5</td><td>192.0</td><td><strong>0.00</strong></td></tr>
+            <tr><th scope="row">WezTerm</th><td>84.7</td><td>128.3</td><td>0.04</td></tr>
+            <tr><th scope="row">Ghostty</th><td>156.2</td><td>160.6</td><td>0.31</td></tr>
+            <tr><th scope="row">kitty</th><td>206.0</td><td>326.9</td><td>0.18</td></tr>
+            <tr><th scope="row">iTerm2</th><td>234.9</td><td>263.7</td><td>1.01</td></tr>
           </tbody>
         </table>
       </div>
@@ -258,20 +259,21 @@
             <tr><th scope="col">Terminal</th><th scope="col">Median</th></tr>
           </thead>
           <tbody>
-            <tr class="tz-row"><th scope="row" class="tz">TildaZ</th><td class="tz"><strong>200.0</strong></td></tr>
-            <tr><th scope="row">Alacritty</th><td>252.1</td></tr>
-            <tr><th scope="row">Ghostty</th><td>278.9</td></tr>
-            <tr><th scope="row">WezTerm</th><td>315.2</td></tr>
-            <tr><th scope="row">Terminal.app</th><td>410.9</td></tr>
-            <tr><th scope="row">kitty</th><td>482.3</td></tr>
-            <tr><th scope="row">iTerm2</th><td>696.6</td></tr>
+            <tr class="tz-row"><th scope="row" class="tz">TildaZ</th><td class="tz"><strong>182.3</strong></td></tr>
+            <tr><th scope="row">Alacritty</th><td>239.4</td></tr>
+            <tr><th scope="row">Ghostty</th><td>277.0</td></tr>
+            <tr><th scope="row">WezTerm</th><td>327.6</td></tr>
+            <tr><th scope="row">Terminal.app</th><td>393.6</td></tr>
+            <tr><th scope="row">kitty</th><td>479.7</td></tr>
+            <tr><th scope="row">iTerm2</th><td>598.7</td></tr>
           </tbody>
         </table>
       </div>
       <ul class="perf-notes">
+        <li>On plain ASCII, TildaZ and Ghostty are within run-to-run spread: a second run gave 252.8 and 257.9. TildaZ v0.10.10 measured the same as v0.10.11 on the same day.</li>
         <li><strong>No first place on macOS comes from drawing less.</strong> TildaZ and Ghostty drew every workload correctly. Alacritty comes close on mixed CJK, but with monochrome emoji and the family emoji split into three people.</li>
         <li><sup class="bench-mark">‡</sup> The terminal drew that workload incorrectly, so the value is left out when picking the best. Alacritty draws emoji as small monochrome outlines and splits the family emoji. WezTerm squeezes ❤️ into one cell. Terminal.app draws emoji at the wrong width, so the text after them shifts. TildaZ, kitty, Ghostty and iTerm2 drew every workload correctly. <a href="renders/#macos">See the screenshots</a>.</li>
-        <li><sup class="bench-mark">§</sup> TildaZ's filled memory moves between runs. Measured again the same day, three runs each, it was 115–127 MiB, and the previous build was 119–131 MiB. Empty memory stayed at 53–54 MiB.</li>
+        <li><sup class="bench-mark">§</sup> TildaZ's filled memory moves between runs. Earlier runs on this machine ranged from 102 to 138 MiB, so its lead over WezTerm here is within that spread. Empty memory stays at 53–54 MiB.</li>
         <li><strong>Without the one-second wait, TildaZ is slower</strong> — in the v0.10.8 run, 193 MiB/s on plain text instead of 263. For about 30 ms after launch, macOS app startup work keeps it from reading output (<a href="https://github.com/ensky0/tildaz/issues/851" target="_blank" rel="noopener">#851</a>). The other terminals change by 5% or less.</li>
         <li><sup class="bench-mark">†</sup> Terminal.app uses the scrollback from your profile. It cannot be set by script.</li>
         <li>Latency ends at the time macOS reports the frame was shown. Startup opens each app with <code>open</code>, the same path as the Dock or Spotlight.</li>
@@ -284,8 +286,8 @@
         <p class="eyebrow">Ryzen AI 7 350 laptop · 120 Hz</p>
         <h2>Windows</h2>
       </div>
-      <p class="perf-lede">TildaZ is first on plain text, ANSI color, Hangul, and CJK output. On ANSI color it is 44% ahead of Windows Terminal. Windows Terminal is 1.7 to 1.9 times as fast with emoji, and it draws the emoji correctly too. TildaZ has the lowest latency, just ahead of Windows Terminal. Leaving conhost aside, TildaZ uses the least memory, both on an empty screen and with scrollback full. Only conhost starts faster.</p>
-      <p class="bench-machine">Same laptop as Linux · Windows 11 Pro 25H2 · built-in display, 2880x1800 at 120 Hz, 150% scale · AC power, Best performance mode · November 4, 2026<br>TildaZ v0.10.9 release · Windows Terminal 1.24.12741.0 · conhost (Windows build 26200) · Alacritty 0.17.0 · WezTerm 20240203-110809-5046fc22</p>
+      <p class="perf-lede">TildaZ is first on ANSI color, Hangul, and CJK output. Windows Terminal is first on plain text, and about twice as fast with emoji, which it draws correctly too. TildaZ has the lowest latency, just ahead of Windows Terminal. Leaving conhost aside, TildaZ uses the least memory, both on an empty screen and with scrollback full. Only conhost starts faster.</p>
+      <p class="bench-machine">Same laptop as Linux · Windows 11 Pro 26H2 · built-in display, 2880x1800 at 120 Hz, 150% scale · AC power, Best performance mode · December 8, 2026<br>TildaZ v0.10.11 release · Windows Terminal 1.25.3131.0 · conhost (Windows build 26300) · Alacritty 0.17.0 · WezTerm 20240203-110809-5046fc22</p>
       <h3>Throughput · MiB/s, higher is better</h3>
       <div class="table-wrap">
         <table class="perf-table bench-table">
@@ -294,12 +296,12 @@
             <tr><th scope="col">Workload</th><th scope="col" class="tz">TildaZ</th><th scope="col">Windows Terminal</th><th scope="col">conhost<sup class="bench-mark">†</sup></th><th scope="col">WezTerm</th><th scope="col">Alacritty</th></tr>
           </thead>
           <tbody>
-            <tr><th scope="row">Plain ASCII</th><td class="tz"><strong>322.3</strong></td><td>296.8</td><td>153.1</td><td>14.3</td><td>12.5</td></tr>
-            <tr><th scope="row">ANSI color escapes</th><td class="tz"><strong>137.8</strong></td><td>96.0</td><td>19.0</td><td>11.7</td><td>11.0</td></tr>
-            <tr><th scope="row">Hangul, wide cells</th><td class="tz"><strong>174.3</strong></td><td>131.4</td><td>74.1<sup class="bench-mark">‡</sup></td><td>6.7</td><td>6.0<sup class="bench-mark">‡</sup></td></tr>
-            <tr><th scope="row">Mixed CJK and emoji</th><td class="tz"><strong>164.4</strong></td><td>101.7</td><td>92.1<sup class="bench-mark">‡</sup></td><td>9.0<sup class="bench-mark">‡</sup></td><td>7.7<sup class="bench-mark">‡</sup></td></tr>
-            <tr><th scope="row">Emoji with VS-16</th><td class="tz">106.5</td><td><strong>183.6</strong></td><td>86.8<sup class="bench-mark">‡</sup></td><td>13.7<sup class="bench-mark">‡</sup></td><td>11.9<sup class="bench-mark">‡</sup></td></tr>
-            <tr><th scope="row">ZWJ emoji sequences</th><td class="tz">119.7</td><td><strong>222.4</strong></td><td>119.8<sup class="bench-mark">‡</sup></td><td>29.7</td><td>n/a</td></tr>
+            <tr><th scope="row">Plain ASCII</th><td class="tz">281.6</td><td><strong>342.5</strong></td><td>188.6</td><td>16.3</td><td>14.9</td></tr>
+            <tr><th scope="row">ANSI color escapes</th><td class="tz"><strong>132.6</strong></td><td>120.0</td><td>23.2</td><td>14.2</td><td>13.6</td></tr>
+            <tr><th scope="row">Hangul, wide cells</th><td class="tz"><strong>167.9</strong></td><td>163.7</td><td>81.1<sup class="bench-mark">‡</sup></td><td>8.4</td><td>7.4<sup class="bench-mark">‡</sup></td></tr>
+            <tr><th scope="row">Mixed CJK and emoji</th><td class="tz"><strong>164.2</strong></td><td>127.8</td><td>79.7<sup class="bench-mark">‡</sup></td><td>11.0<sup class="bench-mark">‡</sup></td><td>9.5<sup class="bench-mark">‡</sup></td></tr>
+            <tr><th scope="row">Emoji with VS-16</th><td class="tz">102.1</td><td><strong>222.3</strong></td><td>100.2<sup class="bench-mark">‡</sup></td><td>16.1<sup class="bench-mark">‡</sup></td><td>13.9<sup class="bench-mark">‡</sup></td></tr>
+            <tr><th scope="row">ZWJ emoji sequences</th><td class="tz">121.9</td><td><strong>252.1</strong></td><td>131.0<sup class="bench-mark">‡</sup></td><td>37.6</td><td>n/a</td></tr>
           </tbody>
         </table>
       </div>
@@ -311,11 +313,11 @@
             <tr><th scope="col">Terminal</th><th scope="col">Median</th><th scope="col">p95</th></tr>
           </thead>
           <tbody>
-            <tr class="tz-row"><th scope="row" class="tz">TildaZ</th><td class="tz"><strong>9.43</strong></td><td class="tz"><strong>13.56</strong></td></tr>
-            <tr><th scope="row">Windows Terminal</th><td>10.76</td><td>15.30</td></tr>
-            <tr><th scope="row">WezTerm</th><td>13.78</td><td>44.58</td></tr>
-            <tr><th scope="row">conhost</th><td>17.18</td><td>20.62</td></tr>
-            <tr><th scope="row">Alacritty</th><td>25.50</td><td>30.89</td></tr>
+            <tr class="tz-row"><th scope="row" class="tz">TildaZ</th><td class="tz"><strong>31.88</strong></td><td class="tz"><strong>36.32</strong></td></tr>
+            <tr><th scope="row">Windows Terminal</th><td>34.25</td><td>38.18</td></tr>
+            <tr><th scope="row">WezTerm</th><td>34.75</td><td>36.88</td></tr>
+            <tr><th scope="row">conhost</th><td>41.75</td><td>46.59</td></tr>
+            <tr><th scope="row">Alacritty</th><td>47.63</td><td>53.07</td></tr>
           </tbody>
         </table>
       </div>
@@ -327,11 +329,11 @@
             <tr><th scope="col">Terminal</th><th scope="col">Empty MiB</th><th scope="col">Filled MiB</th><th scope="col">Idle CPU %</th></tr>
           </thead>
           <tbody>
-            <tr><th scope="row">conhost<sup class="bench-mark">†</sup></th><td>3.7</td><td>3.7</td><td>0.00</td></tr>
-            <tr class="tz-row"><th scope="row" class="tz">TildaZ</th><td class="tz"><strong>33.1</strong></td><td class="tz"><strong>72.6</strong></td><td class="tz"><strong>0.00</strong></td></tr>
-            <tr><th scope="row">Windows Terminal</th><td>52.1</td><td>75.0</td><td>0.52</td></tr>
-            <tr><th scope="row">Alacritty</th><td>89.8</td><td>191.3</td><td>0.00</td></tr>
-            <tr><th scope="row">WezTerm</th><td>258.0</td><td>253.1</td><td>0.10</td></tr>
+            <tr><th scope="row">conhost<sup class="bench-mark">†</sup></th><td>1.5</td><td>1.5</td><td>0.16</td></tr>
+            <tr class="tz-row"><th scope="row" class="tz">TildaZ</th><td class="tz"><strong>22.3</strong></td><td class="tz"><strong>56.0</strong></td><td class="tz"><strong>0.00</strong></td></tr>
+            <tr><th scope="row">Windows Terminal</th><td>45.0</td><td>67.1</td><td>0.26</td></tr>
+            <tr><th scope="row">Alacritty</th><td>67.7</td><td>168.4</td><td>0.00</td></tr>
+            <tr><th scope="row">WezTerm</th><td>249.7</td><td>301.5</td><td>0.10</td></tr>
           </tbody>
         </table>
       </div>
@@ -343,24 +345,25 @@
             <tr><th scope="col">Terminal</th><th scope="col">Median</th></tr>
           </thead>
           <tbody>
-            <tr><th scope="row">conhost</th><td><strong>200.2</strong></td></tr>
-            <tr class="tz-row"><th scope="row" class="tz">TildaZ</th><td class="tz">341.4</td></tr>
-            <tr><th scope="row">Alacritty</th><td>434.3</td></tr>
-            <tr><th scope="row">WezTerm</th><td>648.7</td></tr>
-            <tr><th scope="row">Windows Terminal</th><td>1022.7</td></tr>
+            <tr><th scope="row">conhost</th><td><strong>172.6</strong></td></tr>
+            <tr class="tz-row"><th scope="row" class="tz">TildaZ</th><td class="tz">278.5</td></tr>
+            <tr><th scope="row">Alacritty</th><td>345.4</td></tr>
+            <tr><th scope="row">WezTerm</th><td>486.3</td></tr>
+            <tr><th scope="row">Windows Terminal</th><td>765.6</td></tr>
           </tbody>
         </table>
       </div>
       <ul class="perf-notes">
-        <li><strong>No first place on Windows comes from drawing less.</strong> Windows Terminal drew every workload correctly, so its lead on emoji is real. conhost is level with TildaZ on ZWJ emoji, but it draws three small monochrome people instead of one family emoji.</li>
-        <li>CJK and emoji with VS-16 varied more between runs, so each terminal ran five times. The table shows the mean of the middle three (<a href="https://github.com/ensky0/tildaz/issues/857" target="_blank" rel="noopener">#857</a>).</li>
+        <li><strong>No first place on Windows comes from drawing less.</strong> Windows Terminal drew every workload correctly, so its lead on plain text and emoji is real. conhost is 7% faster than TildaZ on ZWJ emoji, but it draws three small monochrome people instead of one family emoji.</li>
+        <li>CJK and emoji with VS-16 varied more between runs, so each terminal ran five times. The table shows the mean of the middle three (<a href="https://github.com/ensky0/tildaz/issues/890" target="_blank" rel="noopener">#890</a>).</li>
         <li><sup class="bench-mark">‡</sup> The terminal drew that workload incorrectly, so the value is left out when picking the best. conhost and Alacritty draw emoji as monochrome outlines, split the family emoji, and pack Hangul narrower than two cells. WezTerm squeezes ❤️ into one cell. TildaZ and Windows Terminal drew every workload correctly. <a href="renders/#windows">See the screenshots</a>.</li>
         <li>Without the one-second wait, TildaZ was 5–13% slower and Windows Terminal 6–19% slower, measured with v0.10.8 (<a href="https://github.com/ensky0/tildaz/issues/852" target="_blank" rel="noopener">#852</a>).</li>
         <li><sup class="bench-mark">†</sup> conhost has no scrollback: its buffer is the window.</li>
         <li>Alacritty stops responding on the ZWJ workload on Windows. WezTerm was started with <code>-n</code>, which skips the user config.</li>
         <li><strong>The runs were pinned to the four fast CPU cores.</strong> This CPU mixes fast and small cores, and unpinned runs varied a lot. On Linux, pinned and unpinned runs gave the same results, so Linux was not pinned.</li>
         <li>Latency and startup end at the time Windows reports the frame was presented (DXGI <code>LastPresentTime</code>).</li>
-        <li>Everything was measured after the laptop woke from sleep with the lid closed. Turning only the screen off was not enough. Right after a reboot, this laptop showed the first frame after an idle screen about 20 ms later, in every app (<a href="https://github.com/ensky0/tildaz/issues/836" target="_blank" rel="noopener">#836</a>).</li>
+        <li><strong>Latency is about 22 ms higher than in the v0.10.9 round for every terminal.</strong> Windows changed, not the terminals. After a still screen, the built-in panel takes about 20 ms to show the next frame (Panel Self Refresh, <a href="https://github.com/ensky0/tildaz/issues/836" target="_blank" rel="noopener">#836</a>). On Windows 11 25H2 this went away after the laptop woke from sleep. On 26H2 it stays. TildaZ v0.10.10 measures the same as v0.10.11 (<a href="https://github.com/ensky0/tildaz/issues/890" target="_blank" rel="noopener">#890</a>).</li>
+        <li>TildaZ plain text is 13% lower than in the v0.10.9 round. TildaZ v0.10.10 measures the same as v0.10.11 on this Windows build, so the change is not in TildaZ (<a href="https://github.com/ensky0/tildaz/issues/890" target="_blank" rel="noopener">#890</a>).</li>
       </ul>
     </section>
 
@@ -370,11 +373,11 @@
         <h2>Run it yourself.</h2>
       </div>
       <ul class="perf-notes">
-        <li>TildaZ is the v0.10.9 release. The versions of the other terminals are listed under each OS.</li>
+        <li>TildaZ is the v0.10.11 release. The versions of the other terminals are listed under each OS.</li>
         <li>Every run used AC power, with other windows minimized.</li>
         <li>The scripts are <code>compare-terminals.sh</code> (throughput), <code>compare-latency.sh</code>, <code>compare-memory.sh</code>, and <code>compare-startup.sh</code> in <a href="https://github.com/ensky0/tildaz/blob/main/tool/stress/README.md" target="_blank" rel="noopener">tool/stress</a>. Its README covers the setup and the pitfalls on each OS.</li>
         <li>How each terminal drew the throughput workloads: <a href="renders/">screenshots</a>.</li>
-        <li>Full results, including min, max, and grid sizes: <a href="https://github.com/ensky0/tildaz/issues/848" target="_blank" rel="noopener">#848</a>. Earlier rounds: <a href="https://github.com/ensky0/tildaz/issues/826" target="_blank" rel="noopener">#826</a>, <a href="https://github.com/ensky0/tildaz/issues/809" target="_blank" rel="noopener">#809</a>, <a href="https://github.com/ensky0/tildaz/issues/756" target="_blank" rel="noopener">#756</a>.</li>
+        <li>Full results, including min, max, and grid sizes: <a href="https://github.com/ensky0/tildaz/issues/890" target="_blank" rel="noopener">#890</a>. Earlier rounds: <a href="https://github.com/ensky0/tildaz/issues/857" target="_blank" rel="noopener">#857</a>, <a href="https://github.com/ensky0/tildaz/issues/848" target="_blank" rel="noopener">#848</a>, <a href="https://github.com/ensky0/tildaz/issues/826" target="_blank" rel="noopener">#826</a>, <a href="https://github.com/ensky0/tildaz/issues/809" target="_blank" rel="noopener">#809</a>, <a href="https://github.com/ensky0/tildaz/issues/756" target="_blank" rel="noopener">#756</a>.</li>
       </ul>
     </section>
   </main>
