@@ -197,9 +197,12 @@ pub fn compute(
     title_measure: Measure,
     viewport: Size,
 ) Layout {
+    // 화면 가장자리 여백은 **상자** 기준이다 (#872). surface 는 상자 둘레에 그림자
+    // 여백을 두르므로, 그림자가 그 여백보다 넓으면 surface 는 화면 끝까지 쓴다.
+    const edge = @max(0, metrics.viewport_margin - metrics.shadow_margin);
     return computeWithinSurface(title, message, kind, metrics, body_measure, title_measure, .{
-        .w = @max(1, viewport.w - metrics.viewport_margin * 2),
-        .h = @max(1, viewport.h - metrics.viewport_margin * 2),
+        .w = @max(1, viewport.w - edge * 2),
+        .h = @max(1, viewport.h - edge * 2),
         // #655 — 본문 상한은 **화면** 기준이다. 여기서만 건다.
     }, ui_metrics.dialogBodyMaxHeightPx(viewport.h));
 }
@@ -381,8 +384,10 @@ test "current config error fits 640x480 logical viewport" {
         );
     }
     try std.testing.expect(layout.fits);
-    try std.testing.expect(layout.size.w <= 640 - 32);
-    try std.testing.expect(layout.size.h <= 480 - 32);
+    // 여백 16 은 상자 기준이다 (#872) — surface 에서 그림자 여백을 빼고 잰다.
+    const shadow = testMetrics(100).shadow_margin * 2;
+    try std.testing.expect(layout.size.w - shadow <= 640 - 32);
+    try std.testing.expect(layout.size.h - shadow <= 480 - 32);
 }
 
 test "same logical viewport fits at 1x 1.7x and 2x" {
@@ -408,19 +413,18 @@ test "same logical viewport fits at 1x 1.7x and 2x" {
 
 test "wide viewport is not limited to 72 cells" {
     const message = test_text.repeat("x", 100);
-    // preferred 폭에서는 2행이라 화면을 넘고, maximum 폭의 100열 1행은
+    // preferred 폭 (580) 에서는 3행이라 화면을 넘고, maximum 폭 (960) 에서는 2행으로
     // 들어오는 높이다. 과거 72-cell 상한이 되살아나면 이 경계가 실패한다.
     const f = testFonts(100);
-    // 높이는 #407 로 넓어진 여백만큼 키웠다 (264 → 285). **경계가 좁다** — 낮으면
-    // 스크롤 경로로 빠져 scrollbar 폭만큼 wrap 이 좁아지고, 높으면 preferred 폭
-    // (2 행) 에서 이미 들어와 maximum 으로 확장하지 않는다. 둘 다 이 테스트의 의도
-    // (폭 상한이 없다) 와 무관한 이유로 실패한다. 현재 여백에서 유효 범위는
-    // 279~295 다.
-    const layout = compute("TildaZ", message, .info, testMetrics(100), f.body(), f.title(), .{ .w = 1280, .h = 285 });
+    // 높이는 #872 로 커진 글꼴 · 여백에 맞췄다 (285 → 362). **경계가 좁다** — 낮으면
+    // 스크롤 경로로 빠져 scrollbar 폭만큼 wrap 이 좁아지고, 높으면 preferred 폭에서
+    // 이미 들어와 maximum 으로 확장하지 않는다. 현재 유효 범위는 345~366 다.
+    const layout = compute("TildaZ", message, .info, testMetrics(100), f.body(), f.title(), .{ .w = 1600, .h = 362 });
     try std.testing.expect(layout.fits);
-    // 고정폭 측정기라 100 열 = 100 × 9 px 이다.
-    try std.testing.expectEqual(@as(i32, 100 * 9), layout.wrap_width);
-    try std.testing.expectEqual(@as(usize, 1), layout.message_rows);
+    try std.testing.expectEqual(@as(i32, @intCast(ui_metrics.DIALOG_MAX_WIDTH_PT)), layout.wrap_width);
+    try std.testing.expectEqual(@as(usize, 0), layout.message_scroll_max);
+    // 고정폭 측정기라 한 줄에 960 / 12 = 80 칸이다. 100 칸은 2행.
+    try std.testing.expectEqual(@as(usize, 2), layout.message_rows);
 }
 
 test "compact layout keeps branded icon and scrolls only the message" {
@@ -430,9 +434,9 @@ test "compact layout keeps branded icon and scrolls only the message" {
     try std.testing.expect(layout.fits);
     try std.testing.expect(layout.show_icon);
     try std.testing.expectEqual(@as(usize, 12), layout.message_rows);
-    // #407 로 여백이 넓어져 보이는 행이 9 → 8 이 됐다 (넘치는 행은 3 → 4).
-    try std.testing.expectEqual(@as(usize, 8), layout.visible_message_rows);
-    try std.testing.expectEqual(@as(usize, 4), layout.message_scroll_max);
+    // #872 — 글꼴 (15 → 20 px) 과 여백이 커져 보이는 행이 8 → 4 가 됐다 (넘치는 행은 4 → 8).
+    try std.testing.expectEqual(@as(usize, 4), layout.visible_message_rows);
+    try std.testing.expectEqual(@as(usize, 8), layout.message_scroll_max);
 }
 
 test "final compositor surface size recomputes wrapping without viewport margin" {
@@ -586,18 +590,19 @@ test "current Linux dialog messages fit the 640x480 logical minimum" {
     const cases = [_]Case{
         .{ .title = messages.quit_confirm_title, .message = quit_msg, .kind = .confirm },
         .{ .title = messages.tab_limit_title, .message = tab_limit_msg, .kind = .info },
-        .{ .title = messages.about_title, .message = about_msg, .kind = .about },
-        .{ .title = messages.config_not_loaded_title, .message = parse_msg, .kind = .info },
-        .{ .title = messages.config_error_title, .message = hotkey_invalid_msg, .kind = .info },
-        .{ .title = messages.config_error_title, .message = theme_msg, .kind = .info },
+        // #872 — 글꼴이 15 → 20 px 로 커져 640x480 에서는 긴 본문이 스크롤로 들어간다 (아래 표의 0 아닌 값들).
+        .{ .title = messages.about_title, .message = about_msg, .kind = .about, .standard_scroll_by_scale = .{ 8, 9, 8 } },
+        .{ .title = messages.config_not_loaded_title, .message = parse_msg, .kind = .info, .standard_scroll_by_scale = .{ 4, 5, 4 } },
+        .{ .title = messages.config_error_title, .message = hotkey_invalid_msg, .kind = .info, .standard_scroll_by_scale = .{ 0, 2, 0 } },
+        .{ .title = messages.config_error_title, .message = theme_msg, .kind = .info, .standard_scroll_by_scale = .{ 1, 2, 1 } },
         // 여백을 폰트 비례로 넓히면서 (#407) 1.7x 에서만 행이 넘친다 — 고정 chrome
         // 반올림이 그 배율에서 한 행을 더 먹는다 (font 오류 주석과 같은 이유).
         //
         // #577 — 2 → 1. 경로를 맨 끝 `Config path:` 에서 첫 줄 `Config: ` 로 옮기면서
         // 문구가 한 줄 짧아졌다 (예전 footer 는 빈 줄 + 라벨 줄 + 경로 줄 셋이었다).
-        .{ .title = messages.config_error_title, .message = shell_msg, .kind = .info, .standard_scroll_by_scale = .{ 0, 1, 0 } },
-        .{ .title = messages.shell_new_tab_error_title, .message = new_tab_msg, .kind = .info },
-        // 64pt branded icon을 고정하면 최대 8-entry font 오류는 640x480에서
+        .{ .title = messages.config_error_title, .message = shell_msg, .kind = .info, .standard_scroll_by_scale = .{ 6, 8, 6 } },
+        .{ .title = messages.shell_new_tab_error_title, .message = new_tab_msg, .kind = .info, .standard_scroll_by_scale = .{ 0, 2, 0 } },
+        // branded icon을 고정하면 최대 8-entry font 오류는 640x480에서
         // 본문만 overflow한다. 여백을 폰트 비례로 넓히며 (#407) 3/4/3 → 5/5/5 가 됐다.
         //
         // #577 — 5/5/5 → 4/4/4. 위 shell 과 같은 이유다 — 경로가 맨 끝 3 줄 footer 에서
@@ -606,20 +611,20 @@ test "current Linux dialog messages fit the 640x480 logical minimum" {
         // #758 — 4/4/4 → 5/5/5. 이 안내는 이제 OS 의 고정폭 폰트마저 못 쓸 때만 뜨고, 마지막
         // 문장이 한 줄 (*"All families … must be installed"*) 에서 두 줄 (시작할 수 없다 · 고정폭
         // 폰트를 깔라) 이 됐다. 세 배율이 함께 늘었다.
-        .{ .title = messages.config_error_title, .message = font_msg, .kind = .info, .standard_scroll_by_scale = .{ 5, 5, 5 } },
+        .{ .title = messages.config_error_title, .message = font_msg, .kind = .info, .standard_scroll_by_scale = .{ 11, 13, 11 } },
         .{ .title = messages.hotkey_takeover_title, .message = takeover_msg, .kind = .confirm },
         .{ .title = messages.new_instance_title, .message = prompt_msg, .kind = .prompt },
         .{ .title = messages.new_instance_title, .message = create_error_msg, .kind = .info },
         .{ .title = messages.error_title, .message = messages.request_endpoint_unavailable_msg, .kind = .info },
         .{ .title = messages.error_title, .message = messages.worker_exited_before_endpoint_ready_msg, .kind = .info },
         .{ .title = messages.error_title, .message = messages.request_endpoint_ready_timeout_msg, .kind = .info },
-        .{ .title = messages.config_not_loaded_title, .message = odd_msg, .kind = .info },
+        .{ .title = messages.config_not_loaded_title, .message = odd_msg, .kind = .info, .standard_scroll_by_scale = .{ 2, 3, 2 } },
         // #758 — 시작 안내는 `Open Config` · `OK` 두 버튼이라 confirm 이다 (`dialogShowNoticeActionCb`).
         // 목록이 길어 640x480 에서는 본문이 넘치고 스크롤로 들어간다 — 정상이다 (모든 다이얼로그 공통 규칙).
         //
         // #781 — 4/4/4 → 6/6/6. 항목마다 키 줄과 설명 줄을 나눠 (줄바꿈된 줄이 왼쪽 끝에서 시작하던
         // 것을 없애려고) 목록이 길어졌다. 세 배율이 함께 늘었다.
-        .{ .title = messages.config_notice_title, .message = notice_msg, .kind = .confirm, .standard_scroll_by_scale = .{ 6, 6, 6 } },
+        .{ .title = messages.config_notice_title, .message = notice_msg, .kind = .confirm, .standard_scroll_by_scale = .{ 15, 16, 15 } },
     };
 
     for (cases) |case| try expectFitsLogicalMinimum(case.title, case.message, case.kind, case.standard_scroll_by_scale);
@@ -658,8 +663,8 @@ test "#721 prompt status widens the box up to the preferred width and wraps beyo
     // 문구만큼 넓어진다.
     const f = testFonts(100);
     const one = compute(messages.new_instance_title, prompt_msg, .prompt, m, f.body(), f.title(), viewport);
-    try std.testing.expect(9 * @as(i32, @intCast(longest.len)) < room);
-    try std.testing.expectEqual(9 * @as(i32, @intCast(longest.len)), one.status_wrap_width);
+    try std.testing.expect(test_body_cw * @as(i32, @intCast(longest.len)) < room);
+    try std.testing.expectEqual(test_body_cw * @as(i32, @intCast(longest.len)), one.status_wrap_width);
     try std.testing.expectEqual(@as(usize, 1), statusRows(one.status_wrap_width, f.body()));
     try std.testing.expect(one.size.w >= one.status_wrap_width + m.padding * 2 + m.shadow_margin * 2);
     try std.testing.expect(longestExplicitLineWidth(prompt_msg, f.body()) < one.status_wrap_width);
@@ -752,8 +757,14 @@ fn testScaleValue(v: i32, percent: u32) i32 {
     return @divTrunc(v * @as(i32, @intCast(percent)) + 99, 100);
 }
 
+/// #872 — 보통 글꼴의 글자 폭. 본문 20 px · 제목 24 px 의 0.6 em 이다 (예전 15 · 18 px 때는 9 · 11).
+/// 넓은 글꼴 (15 · 18) 은 그대로 둔다 — 새 크기에서 0.75 em 이라 여전히 실제 라틴 글꼴보다 넓다
+/// (DejaVu Sans 평균 0.55 em, 고정폭 0.6 em). 예전의 1 em 은 dialog 를 터미널 글꼴로 그리던 때의 값이다.
+const test_body_cw = 12;
+const test_title_cw = 15;
+
 fn testFonts(scale_percent: u32) TestFonts {
-    return testFontsWithCellWidths(scale_percent, 9, 11);
+    return testFontsWithCellWidths(scale_percent, test_body_cw, test_title_cw);
 }
 
 fn testFontsWithCellWidths(scale_percent: u32, body_cw: i32, title_cw: i32) TestFonts {
@@ -764,7 +775,7 @@ fn testFontsWithCellWidths(scale_percent: u32, body_cw: i32, title_cw: i32) Test
 }
 
 fn testMetrics(scale_percent: u32) Metrics {
-    return testMetricsWithCellWidths(scale_percent, 9, 11);
+    return testMetricsWithCellWidths(scale_percent, test_body_cw, test_title_cw);
 }
 
 fn testWideCellMetrics(scale_percent: u32) Metrics {
@@ -780,15 +791,16 @@ fn testMetricsWithCellWidths(scale_percent: u32, body_cell_w: i32, title_cell_w:
         }
     }.value;
     return .{
-        .body_cell_h = scale(17, scale_percent),
-        .title_cell_h = scale(20, scale_percent),
-        .padding = scale(@intCast(ui_metrics.DIALOG_BODY_FONT_PT * 6 / 5), scale_percent),
-        .shadow_margin = scale(12, scale_percent),
+        // #872 — 실기 (`software_terminal.zig`) 와 같은 값이다. 줄 높이는 글자 20 · 24 px 의 1.1 배.
+        .body_cell_h = scale(22, scale_percent),
+        .title_cell_h = scale(27, scale_percent),
+        .padding = scale(@intCast(ui_metrics.DIALOG_BODY_FONT_PT * 9 / 5), scale_percent),
+        .shadow_margin = scale(24, scale_percent),
         .viewport_margin = scale(16, scale_percent),
         .icon_size = scale(@intCast(ui_metrics.DIALOG_ICON_SIZE_PT), scale_percent),
         .icon_gap = scale(@intCast(ui_metrics.DIALOG_ICON_GAP_PT), scale_percent),
-        .button_w = scale(100, scale_percent),
-        .button_h = scale(44, scale_percent),
+        .button_w = scale(@intCast(ui_metrics.DIALOG_BUTTON_MIN_WIDTH_PT), scale_percent),
+        .button_h = scale(@intCast(ui_metrics.DIALOG_BUTTON_HEIGHT_PT), scale_percent),
         .button_gap = scale(@intCast(ui_metrics.DIALOG_BODY_FONT_PT * 8 / 5), scale_percent),
         .preferred_w = scale(@intCast(ui_metrics.DIALOG_PREFERRED_WIDTH_PT), scale_percent),
         .max_w = scale(@intCast(ui_metrics.DIALOG_MAX_WIDTH_PT), scale_percent),
@@ -813,8 +825,10 @@ test "dialogs use overflow rows only when content exceeds viewport" {
     try std.testing.expect(overflow.show_icon);
     try std.testing.expect(overflow.message_scroll_max > 0);
     try std.testing.expect(overflow.visible_message_rows < overflow.message_rows);
-    try std.testing.expect(overflow.size.w <= 640 - 32);
-    try std.testing.expect(overflow.size.h <= 480 - 32);
+    // 여백 16 은 상자 기준이다 (#872).
+    const shadow = testMetrics(100).shadow_margin * 2;
+    try std.testing.expect(overflow.size.w - shadow <= 640 - 32);
+    try std.testing.expect(overflow.size.h - shadow <= 480 - 32);
 
     const info_overflow = compute("TildaZ Error", long_message, .info, testMetrics(100), f.body(), f.title(), .{ .w = 640, .h = 480 });
     try std.testing.expect(info_overflow.fits);

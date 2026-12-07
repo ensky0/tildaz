@@ -497,6 +497,10 @@ pub const TAB_LABEL_FONT_PT: u32 = 13;
 /// Dialog typography size (#306). Linux draws dialogs with the system UI font
 /// (`sans-serif`, #407), not the terminal font, and the size stays independent
 /// from terminal font settings.
+///
+/// **Linux · Windows 는 이 값을 인쇄 포인트로 읽는다** (`pt × 96 / 72` — 15pt 는 배율 100 % 에서
+/// 20 px, #872). macOS 는 AppKit 포인트 그대로다 (15pt = 15). Linux 는 예전에 15 를 그대로 px 로
+/// 써서 Windows 보다 글자가 1.33 배 작았고, 창에 비해 글이 성겼다. 환산은 `dialogFontPx` 하나다.
 pub const DIALOG_BODY_FONT_PT: u32 = 15;
 pub const DIALOG_TITLE_FONT_PT: u32 = 18;
 /// 키를 잡는 다이얼로그 (새 인스턴스 · Key Identifier Tool) 의 키 이름 칸. 본문보다 조금 크고
@@ -509,13 +513,36 @@ pub const DIALOG_ACTION_BUTTON_HEIGHT_PT: u32 = 48;
 /// 안내·오류·확인·prompt·About에 공통으로 표시하는 TildaZ 앱 아이콘.
 /// Linux와 Windows는 이 logical 크기에 현재 scale/DPI를 곱하고, macOS는
 /// NSAlert가 bundle icon을 native 크기로 배치한다.
-pub const DIALOG_ICON_SIZE_PT: u32 = 64;
-pub const DIALOG_ICON_GAP_PT: u32 = 8;
+/// 64 는 macOS (그림으로 약 52pt) 보다 커서 무거워 보였다 (#872 — 사용자 지적).
+pub const DIALOG_ICON_SIZE_PT: u32 = 56;
+/// 아이콘과 제목 사이. 8 은 아이콘이 제목에 붙어 보였다 (#872 — Windows 캡처에서 사용자 지적).
+/// 16 도 macOS 보다 좁았다 — 그쪽은 NSAlert 가 아이콘 아래에 넉넉한 틈을 둔다.
+/// Linux · Windows 가 쓴다. macOS 는 NSAlert 가 아이콘을 놓아서 이 값을 안 쓴다.
+pub const DIALOG_ICON_GAP_PT: u32 = 28;
 
 /// `docs/style.css --brand-orange` / `docs/favicon.svg`와 같은 dialog accent.
 /// platform backend는 이 RGB를 native color 형식으로 변환해 사용한다.
 pub const DIALOG_SEPARATOR_COLOR = .{ .r = 0xF7, .g = 0xA4, .b = 0x1D };
 pub const DIALOG_SEPARATOR_THICKNESS_PT: u32 = 2;
+
+/// Linux · Windows 가 직접 그리는 다이얼로그의 색과 버튼 (#872 · #884). macOS 는 NSAlert 가
+/// 그려서 쓰지 않는다. Linux 가 먼저 이 값이었고 (`software_terminal.zig`), Windows 가 틀 없는
+/// 창으로 바뀌며 같은 값을 쓰게 되어 여기로 옮겼다.
+pub const DIALOG_BG_COLOR = .{ .r = 0xFA, .g = 0xFA, .b = 0xFA };
+/// 기본 버튼 (OK · Create · Copy) — 파랑 바탕에 흰 글자.
+pub const DIALOG_BUTTON_COLOR = .{ .r = 45, .g = 125, .b = 210 };
+pub const DIALOG_BUTTON_TEXT_COLOR = .{ .r = 0xFF, .g = 0xFF, .b = 0xFF };
+/// 보조 버튼 (Cancel · Close · Open Config) — 회색 바탕에 검은 글자.
+pub const DIALOG_SECONDARY_BUTTON_COLOR = .{ .r = 0xD8, .g = 0xD8, .b = 0xD8 };
+pub const DIALOG_SECONDARY_BUTTON_TEXT_COLOR = .{ .r = 0x1A, .g = 0x1A, .b = 0x1A };
+/// 누를 수 없는 기본 버튼.
+pub const DIALOG_DISABLED_BUTTON_COLOR = .{ .r = 0xC8, .g = 0xC8, .b = 0xC8 };
+pub const DIALOG_DISABLED_BUTTON_TEXT_COLOR = .{ .r = 0x78, .g = 0x78, .b = 0x78 };
+/// 버튼은 양끝이 반원인 알약 모양이다. 폭은 글자에 맞추되 이 값보다 좁지 않다.
+pub const DIALOG_BUTTON_MIN_WIDTH_PT: u32 = 100;
+pub const DIALOG_BUTTON_HEIGHT_PT: u32 = 44;
+/// 버튼 글자 양옆의 여백. 본문 크기에 비례한다.
+pub const DIALOG_BUTTON_PAD_PT: u32 = DIALOG_BODY_FONT_PT * 8 / 5;
 /// Dialog 본문의 기본 폭 — 최대 폭으로도 한 줄에 안 들어가는 긴 줄을 이 폭에서 접는다.
 /// 규칙 전체 (언제 넓히고 언제 스크롤하나) 는 `dialog_fit.zig` 하나가 정한다 (#795, SPEC §2.4).
 ///
@@ -756,9 +783,15 @@ pub fn tabLabelFontSpec() font_spec.Spec {
     };
 }
 
+/// #872 — dialog 글꼴의 인쇄 포인트를 배율 100 % 의 px 로 (`pt × 96 / 72`). Windows 의
+/// `createDialogFont` (`pt × dpi / 72`) 와 같은 환산이다. Linux 가 쓴다.
+pub fn dialogFontPx(pt: u32) f32 {
+    return @as(f32, @floatFromInt(pt)) * 96.0 / 72.0;
+}
+
 pub fn dialogBodyFontSpec() font_spec.Spec {
     return .{
-        .size_logical = @floatFromInt(DIALOG_BODY_FONT_PT),
+        .size_logical = dialogFontPx(DIALOG_BODY_FONT_PT),
         .cell_width_ratio = 1.0,
         .line_height_ratio = 1.1,
     };
@@ -766,7 +799,16 @@ pub fn dialogBodyFontSpec() font_spec.Spec {
 
 pub fn dialogTitleFontSpec() font_spec.Spec {
     return .{
-        .size_logical = @floatFromInt(DIALOG_TITLE_FONT_PT),
+        .size_logical = dialogFontPx(DIALOG_TITLE_FONT_PT),
+        .cell_width_ratio = 1.0,
+        .line_height_ratio = 1.1,
+    };
+}
+
+/// 키 이름 칸 (`DIALOG_CAPTURE_FONT_PT`). 굵게 그리는 것은 그리는 쪽이 정한다.
+pub fn dialogCaptureFontSpec() font_spec.Spec {
+    return .{
+        .size_logical = dialogFontPx(DIALOG_CAPTURE_FONT_PT),
         .cell_width_ratio = 1.0,
         .line_height_ratio = 1.1,
     };
@@ -806,8 +848,10 @@ test "tab label font uses a fixed logical size" {
 test "dialog fonts use fixed 15pt body and 18pt title sizes" {
     const body = dialogBodyFontSpec();
     const title = dialogTitleFontSpec();
-    try std.testing.expectEqual(@as(f32, 15.0), body.size_logical);
-    try std.testing.expectEqual(@as(f32, 18.0), title.size_logical);
+    // #872 — 인쇄 포인트다. 15pt = 20 px, 18pt = 24 px (배율 100 %).
+    try std.testing.expectEqual(@as(f32, 20.0), body.size_logical);
+    try std.testing.expectEqual(@as(f32, 24.0), title.size_logical);
+    try std.testing.expectApproxEqAbs(@as(f32, 21.333), dialogCaptureFontSpec().size_logical, 0.001);
     try std.testing.expectEqual(@as(f32, 1.0), body.cell_width_ratio);
     try std.testing.expectEqual(@as(f32, 1.1), body.line_height_ratio);
     try std.testing.expectEqual(@as(f32, 1.0), title.cell_width_ratio);
@@ -816,8 +860,8 @@ test "dialog fonts use fixed 15pt body and 18pt title sizes" {
 
 test "dialog icon uses common logical size and gap" {
     try std.testing.expectEqual(@as(u32, 48), DIALOG_ACTION_BUTTON_HEIGHT_PT);
-    try std.testing.expectEqual(@as(u32, 64), DIALOG_ICON_SIZE_PT);
-    try std.testing.expectEqual(@as(u32, 8), DIALOG_ICON_GAP_PT);
+    try std.testing.expectEqual(@as(u32, 56), DIALOG_ICON_SIZE_PT);
+    try std.testing.expectEqual(@as(u32, 28), DIALOG_ICON_GAP_PT);
     try std.testing.expectEqual(@as(u8, 0xF7), DIALOG_SEPARATOR_COLOR.r);
     try std.testing.expectEqual(@as(u8, 0xA4), DIALOG_SEPARATOR_COLOR.g);
     try std.testing.expectEqual(@as(u8, 0x1D), DIALOG_SEPARATOR_COLOR.b);

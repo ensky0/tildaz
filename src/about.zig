@@ -153,7 +153,7 @@ test "#314 About formatter preserves content beyond the old 2048-byte limit" {
 
     try std.testing.expect(msg.len > 2048);
     try std.testing.expect(std.mem.find(u8, msg, long_path) != null);
-    try std.testing.expect(std.mem.endsWith(u8, msg, "https://github.com/ensky0/tildaz"));
+    try std.testing.expect(std.mem.endsWith(u8, msg, "https://tildaz.dev"));
 }
 
 test "#314 About formatter preserves multibyte paths" {
@@ -213,7 +213,7 @@ test "#682 About Tip — 기본 키는 예전 본문과 같고 · 바꾼 키를 
         \\  Ctrl+Shift+P opens config in default editor.
         \\  Ctrl+Shift+L opens log.
         \\
-        \\https://github.com/ensky0/tildaz
+        \\https://tildaz.dev
     , both);
 
     var custom = base;
@@ -235,5 +235,5 @@ test "#682 About Tip — 기본 키는 예전 본문과 같고 · 바꾼 키를 
     const no_tip = try formatMessageAlloc(a, none);
     defer a.free(no_tip);
     try std.testing.expect(std.mem.find(u8, no_tip, "Tip:") == null);
-    try std.testing.expect(std.mem.endsWith(u8, no_tip, "log   : /tmp/tildaz_0.log\n\nhttps://github.com/ensky0/tildaz"));
+    try std.testing.expect(std.mem.endsWith(u8, no_tip, "log   : /tmp/tildaz_0.log\n\nhttps://tildaz.dev"));
 }

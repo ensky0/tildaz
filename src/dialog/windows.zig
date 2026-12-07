@@ -57,6 +57,9 @@ extern "imm32" fn ImmAssociateContext(HWND, ?*anyopaque) callconv(.c) ?*anyopaqu
 extern "user32" fn GetKeyNameTextW(c_long, [*]WCHAR, c_int) callconv(.c) c_int;
 extern "user32" fn GetKeyboardLayout(DWORD) callconv(.c) ?*anyopaque;
 extern "user32" fn SetFocus(HWND) callconv(.c) HWND;
+extern "user32" fn HideCaret(HWND) callconv(.c) c_int;
+extern "user32" fn GetFocus() callconv(.c) HWND;
+extern "user32" fn GetNextDlgTabItem(HWND, HWND, c_int) callconv(.c) HWND;
 extern "user32" fn GetMessageW(*MSG, HWND, UINT, UINT) callconv(.c) c_int;
 extern "user32" fn TranslateMessage(*const MSG) callconv(.c) c_int;
 extern "user32" fn DispatchMessageW(*const MSG) callconv(.c) LRESULT;
@@ -76,8 +79,6 @@ extern "user32" fn GetWindowThreadProcessId(HWND, ?*DWORD) callconv(.c) DWORD;
 extern "user32" fn MonitorFromWindow(HWND, DWORD) callconv(.c) HMONITOR;
 extern "user32" fn GetMonitorInfoW(HMONITOR, *MONITORINFO) callconv(.c) c_int;
 extern "user32" fn SendMessageW(HWND, UINT, WPARAM, LPARAM) callconv(.c) LRESULT;
-extern "user32" fn GetSysColor(c_int) callconv(.c) DWORD;
-extern "user32" fn GetSysColorBrush(c_int) callconv(.c) HBRUSH;
 extern "user32" fn LoadCursorW(HINSTANCE, ?*const anyopaque) callconv(.c) ?*anyopaque;
 extern "gdi32" fn CreateFontW(c_int, c_int, c_int, c_int, c_int, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD, [*:0]const WCHAR) callconv(.c) HFONT;
 extern "gdi32" fn CreateSolidBrush(DWORD) callconv(.c) HBRUSH;
@@ -147,6 +148,7 @@ const IDOK: c_int = 1;
 const IDCANCEL: usize = 2;
 const WM_COMMAND: UINT = 0x0111;
 const WM_CLOSE: UINT = 0x0010;
+const WM_NEXTDLGCTL: UINT = 0x0028;
 /// #540 — per-monitor v2 프로세스라 창이 다른 배율의 모니터로 옮겨가거나 사용자가
 /// 배율을 바꾸면 이 메시지가 온다. `wParam` 하위 워드가 새 DPI, `lParam` 이 OS 가
 /// 제안하는 창 rect (화면 좌표) 다.
@@ -167,8 +169,7 @@ const VK_LWIN: usize = 0x5B;
 const VK_RWIN: usize = 0x5C;
 const WS_VISIBLE: DWORD = 0x10000000;
 const WS_CHILD: DWORD = 0x40000000;
-const WS_CAPTION: DWORD = 0x00C00000;
-const WS_SYSMENU: DWORD = 0x00080000;
+const WS_POPUP: DWORD = 0x80000000;
 const WS_TABSTOP: DWORD = 0x00010000;
 const WS_BORDER: DWORD = 0x00800000;
 const WS_VSCROLL: DWORD = 0x00200000;
@@ -177,7 +178,6 @@ const SS_ICON: DWORD = 0x00000003;
 const SS_REALSIZECONTROL: DWORD = 0x00000040;
 const SS_NOPREFIX: DWORD = 0x00000080;
 const SS_CENTERIMAGE: DWORD = 0x00000200;
-const BS_DEFPUSHBUTTON: DWORD = 0x0001;
 const ES_MULTILINE: DWORD = 0x0004;
 const ES_AUTOVSCROLL: DWORD = 0x0040;
 const ES_NOHIDESEL: DWORD = 0x0100;
@@ -186,15 +186,19 @@ const WS_EX_TOPMOST: DWORD = 0x00000008;
 const SW_SHOW: c_int = 5;
 const SM_CXSCREEN: c_int = 0;
 const SM_CYSCREEN: c_int = 1;
-const COLOR_BTNFACE: c_int = 15;
 const TRANSPARENT: c_int = 1;
 const OPAQUE: c_int = 2;
 const CLEARTYPE_QUALITY: DWORD = 5;
 const FW_NORMAL: c_int = 400;
 const FW_SEMIBOLD: c_int = 600;
+const FW_BOLD: c_int = 700;
 const IDC_ARROW: ?*const anyopaque = @ptrFromInt(32512);
 const EM_SETSEL: UINT = 0x00B1;
 const EM_GETRECT: UINT = 0x00B2;
+const EM_SETMARGINS: UINT = 0x00D3;
+const EC_LEFTMARGIN: WPARAM = 0x0001;
+const EC_RIGHTMARGIN: WPARAM = 0x0002;
+const EN_SETFOCUS: WPARAM = 0x0100;
 const STM_SETIMAGE: UINT = 0x0172;
 const IMAGE_ICON: UINT = 1;
 const LR_DEFAULTCOLOR: UINT = 0;
@@ -208,8 +212,231 @@ const tildaz_icon_resource: ?*const anyopaque = @ptrFromInt(1);
 
 /// 두 다이얼로그 창이 같은 frame 을 쓴다 — 예전엔 두 함수가 각자 지역 상수로
 /// 들고 있었다. `AdjustWindowRectExForDpi` 에 넘기는 값이라 한 곳에 둔다.
-const dialog_frame_style: DWORD = WS_CAPTION | WS_SYSMENU;
+///
+/// #884 — 제목 줄 · 닫기 버튼 · 테두리가 없는 창이다 (`WS_POPUP`). Linux · macOS 의
+/// 다이얼로그가 틀 없는 둥근 상자라서 맞췄다. 닫기는 버튼 · Esc · Alt+F4 로 하고,
+/// 옮기기는 `dialogHitTest` 가 맡는다. 둥근 모서리는 `applyDialogFrameLook` 이 청한다.
+const dialog_frame_style: DWORD = WS_POPUP;
 const dialog_frame_ex_style: DWORD = WS_EX_TOPMOST;
+
+// dwmapi.h (SDK 10.0.28000) 의 값이다. 둘 다 Windows 11 (build 22000) 부터 있고, 그 전
+// 판은 `E_INVALIDARG` 를 돌려준다 — 그때는 각진 모서리로 남는다.
+const HRESULT = c_long;
+extern "dwmapi" fn DwmSetWindowAttribute(HWND, DWORD, *const anyopaque, DWORD) callconv(.c) HRESULT;
+const DWMWA_WINDOW_CORNER_PREFERENCE: DWORD = 33;
+const DWMWA_BORDER_COLOR: DWORD = 34;
+const DWMWCP_ROUND: DWORD = 2;
+const DWMWA_COLOR_NONE: DWORD = 0xFFFFFFFE;
+
+/// #884 — 틀 없는 창의 모서리를 둥글게, 테두리 선을 없게 청한다. MS 문서가 틀 없는 창을
+/// "opt-in 대상" 으로 적고 *"a hint to the system and does not guarantee rounding"* 이라고
+/// 한다 (Apply rounded corners in desktop apps). 그래서 결과를 보지 않는다.
+fn applyDialogFrameLook(hwnd: HWND) void {
+    const corner: DWORD = DWMWCP_ROUND;
+    _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner, @sizeOf(DWORD));
+    const border: DWORD = DWMWA_COLOR_NONE;
+    _ = DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &border, @sizeOf(DWORD));
+}
+
+const WM_NCHITTEST: UINT = 0x0084;
+const HTCLIENT: LRESULT = 1;
+const HTCAPTION: LRESULT = 2;
+
+/// #884 — Tab 으로 본문에서 버튼으로 넘어간다. 여러 줄 `EDIT` 은 Tab 을 자기가 받고 부모에게
+/// `WM_NEXTDLGCTL` 을 보낸다. 표준 다이얼로그 창은 그것을 처리하지만 우리 창은 직접 만든
+/// 클래스라 처리하는 곳이 없었고, 그래서 포커스가 본문에 머물렀다.
+/// `lparam` 의 아래 word 가 0 이면 `wparam` 은 방향 (0 = 다음), 아니면 포커스를 줄 컨트롤이다.
+fn dialogNextControl(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) void {
+    const target: HWND = if ((lparam & 0xffff) != 0)
+        @ptrFromInt(wparam)
+    else
+        GetNextDlgTabItem(hwnd, GetFocus(), if (wparam != 0) 1 else 0);
+    if (target != null) _ = SetFocus(target);
+}
+
+/// #884 — 제목 줄이 없으니 창의 빈 자리를 잡고 끌어 옮기게 한다. 창 바탕을 제목 줄이라고
+/// 답하면 Windows 가 옮기기를 맡는다. STATIC 컨트롤 (아이콘 · 제목 · 구분선) 은 스스로
+/// `HTTRANSPARENT` 를 답해 이 창으로 넘어오므로 그 위에서도 끌린다. 본문 EDIT 과 버튼은
+/// 자기가 받아서 글자 선택 · 누르기가 그대로다.
+fn dialogHitTest(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) LRESULT {
+    const hit = DefWindowProcW(hwnd, WM_NCHITTEST, wparam, lparam);
+    return if (hit == HTCLIENT) HTCAPTION else hit;
+}
+
+// ---- #884 — 창 바탕색과 직접 그리는 버튼 --------------------------------------
+//
+// 틀이 없어지니 표준 회색 바탕 · 각진 표준 버튼이 Linux · macOS 와 가장 다른 곳으로 남았다.
+// 색과 버튼 크기는 Linux 와 같은 값이다 (`ui_metrics.zig` 의 `DIALOG_BG_COLOR` 이하).
+// 버튼은 여전히 `BUTTON` 컨트롤이다 — 글자 · 활성 여부 · 누르기 · Tab 이동이 그대로라
+// 검사 도구 (`key-tool-check_windows.ps1`) 가 읽는 것도 그대로다. 그리기만 우리가 한다.
+
+// 값은 WinUser.h (SDK 10.0.28000) 에서 읽었다.
+const BS_OWNERDRAW: DWORD = 0x000B;
+const WM_DRAWITEM: UINT = 0x002B;
+const WM_GETFONT: UINT = 0x0031;
+const ODS_SELECTED: UINT = 0x0001;
+const ODS_DISABLED: UINT = 0x0004;
+const ODS_FOCUS: UINT = 0x0010;
+const ODS_NOFOCUSRECT: UINT = 0x0200;
+const DT_CENTER: UINT = 0x0001;
+const DT_VCENTER: UINT = 0x0004;
+const DRAWITEMSTRUCT = extern struct {
+    CtlType: UINT,
+    CtlID: UINT,
+    itemID: UINT,
+    itemAction: UINT,
+    itemState: UINT,
+    hwndItem: HWND,
+    hDC: HDC,
+    rcItem: RECT,
+    itemData: usize,
+};
+const BITMAPINFOHEADER = extern struct {
+    biSize: DWORD,
+    biWidth: c_long,
+    biHeight: c_long,
+    biPlanes: u16,
+    biBitCount: u16,
+    biCompression: DWORD,
+    biSizeImage: DWORD,
+    biXPelsPerMeter: c_long,
+    biYPelsPerMeter: c_long,
+    biClrUsed: DWORD,
+    biClrImportant: DWORD,
+};
+extern "gdi32" fn SetDIBitsToDevice(HDC, c_int, c_int, DWORD, DWORD, c_int, c_int, UINT, UINT, *const anyopaque, *const BITMAPINFOHEADER, UINT) callconv(.c) c_int;
+
+const Rgb = struct { r: u8, g: u8, b: u8 };
+
+fn dialogBackgroundColor() DWORD {
+    const c = ui_metrics.DIALOG_BG_COLOR;
+    return rgb(c.r, c.g, c.b);
+}
+
+/// 창 바탕 브러시. 창 클래스가 들고 있어서 프로세스가 끝날 때까지 지우지 않는다.
+var dialog_bg_brush: HBRUSH = null;
+fn dialogBackgroundBrush() HBRUSH {
+    if (dialog_bg_brush == null) dialog_bg_brush = CreateSolidBrush(dialogBackgroundColor());
+    return dialog_bg_brush;
+}
+
+const ButtonLook = struct { fill: Rgb, text: Rgb };
+
+/// 버튼의 바탕 · 글자 색. 기본 버튼 (IDOK — OK · Create · Copy) 은 파랑, 나머지는 회색이다.
+/// 누르고 있는 동안은 바탕을 조금 어둡게 한다.
+fn dialogButtonLook(primary: bool, disabled: bool, pressed: bool) ButtonLook {
+    const m = ui_metrics;
+    var look: ButtonLook = if (disabled)
+        .{ .fill = toRgb(m.DIALOG_DISABLED_BUTTON_COLOR), .text = toRgb(m.DIALOG_DISABLED_BUTTON_TEXT_COLOR) }
+    else if (primary)
+        .{ .fill = toRgb(m.DIALOG_BUTTON_COLOR), .text = toRgb(m.DIALOG_BUTTON_TEXT_COLOR) }
+    else
+        .{ .fill = toRgb(m.DIALOG_SECONDARY_BUTTON_COLOR), .text = toRgb(m.DIALOG_SECONDARY_BUTTON_TEXT_COLOR) };
+    if (pressed and !disabled) look.fill = mixRgb(look.fill, .{ .r = 0, .g = 0, .b = 0 }, 0.14);
+    return look;
+}
+
+fn toRgb(c: anytype) Rgb {
+    return .{ .r = c.r, .g = c.g, .b = c.b };
+}
+
+fn mixRgb(a: Rgb, b: Rgb, t: f32) Rgb {
+    return .{ .r = mixChannel(a.r, b.r, t), .g = mixChannel(a.g, b.g, t), .b = mixChannel(a.b, b.b, t) };
+}
+
+fn mixChannel(a: u8, b: u8, t: f32) u8 {
+    const v = @as(f32, @floatFromInt(a)) + (@as(f32, @floatFromInt(b)) - @as(f32, @floatFromInt(a))) * t;
+    return @intFromFloat(@min(255.0, @max(0.0, @round(v))));
+}
+
+/// 알약 (양끝이 반원인 사각형) 이 픽셀 `(x, y)` 를 덮는 정도, 0..1. `inset` 만큼 안으로 줄인
+/// 알약을 잰다. 가장자리 한 픽셀이 부분값이라 계단이 안 보인다 — GDI 의 `RoundRect` 는
+/// 계단이 진다.
+fn pillCoverage(x: c_int, y: c_int, w: c_int, h: c_int, inset: f32) f32 {
+    const fw: f32 = @floatFromInt(w);
+    const fh: f32 = @floatFromInt(h);
+    const half = @min(fw, fh) / 2.0;
+    const px = @as(f32, @floatFromInt(x)) + 0.5;
+    const py = @as(f32, @floatFromInt(y)) + 0.5;
+    // 가운데 선분 (양끝 반원의 중심을 잇는다) 까지의 거리에서 반지름을 뺀다.
+    const cx = @min(@max(px, half), @max(half, fw - half));
+    const dx = px - cx;
+    const dy = py - fh / 2.0;
+    const d = @sqrt(dx * dx + dy * dy) - (half - inset);
+    return @min(1.0, @max(0.0, 0.5 - d));
+}
+
+/// `WM_DRAWITEM` — 버튼 하나를 그린다. 한 줄씩 만들어 보낸다 (할당이 없다).
+fn drawDialogButton(lparam: LPARAM) void {
+    const dis: *const DRAWITEMSTRUCT = @ptrFromInt(@as(usize, @bitCast(lparam)));
+    const w = dis.rcItem.right - dis.rcItem.left;
+    const h = dis.rcItem.bottom - dis.rcItem.top;
+    if (w <= 0 or h <= 0 or dis.hDC == null) return;
+
+    const disabled = (dis.itemState & ODS_DISABLED) != 0;
+    const look = dialogButtonLook(dis.CtlID == IDOK, disabled, (dis.itemState & ODS_SELECTED) != 0);
+    const bg = toRgb(ui_metrics.DIALOG_BG_COLOR);
+    // Tab 으로 버튼에 온 것을 알약 안쪽의 가는 선으로 보인다 (표준 버튼의 점선 자리).
+    const focus = (dis.itemState & ODS_FOCUS) != 0 and (dis.itemState & ODS_NOFOCUSRECT) == 0;
+    const dpi = GetDpiForWindow(dis.hwndItem);
+    const ring_inset: f32 = @floatFromInt(scaled(3, dpi));
+    const ring_w: f32 = @floatFromInt(@max(1, scaled(1, dpi)));
+
+    var row: [2048]u32 = undefined;
+    const draw_w: c_int = @min(w, @as(c_int, @intCast(row.len)));
+    const header = BITMAPINFOHEADER{
+        .biSize = @sizeOf(BITMAPINFOHEADER),
+        .biWidth = draw_w,
+        .biHeight = 1,
+        .biPlanes = 1,
+        .biBitCount = 32,
+        .biCompression = 0,
+        .biSizeImage = 0,
+        .biXPelsPerMeter = 0,
+        .biYPelsPerMeter = 0,
+        .biClrUsed = 0,
+        .biClrImportant = 0,
+    };
+    var y: c_int = 0;
+    while (y < h) : (y += 1) {
+        var x: c_int = 0;
+        while (x < draw_w) : (x += 1) {
+            var c = mixRgb(bg, look.fill, pillCoverage(x, y, w, h, 0));
+            if (focus) {
+                const ring = pillCoverage(x, y, w, h, ring_inset) - pillCoverage(x, y, w, h, ring_inset + ring_w);
+                c = mixRgb(c, look.text, @max(0.0, ring));
+            }
+            row[@intCast(x)] = (@as(u32, c.r) << 16) | (@as(u32, c.g) << 8) | c.b;
+        }
+        _ = SetDIBitsToDevice(dis.hDC, dis.rcItem.left, dis.rcItem.top + y, @intCast(draw_w), 1, 0, 0, 0, 1, &row, &header, 0);
+    }
+
+    var text: [128]WCHAR = undefined;
+    const len = GetWindowTextW(dis.hwndItem, &text, text.len);
+    if (len <= 0) return;
+    const font: HFONT = @ptrFromInt(@as(usize, @bitCast(SendMessageW(dis.hwndItem, WM_GETFONT, 0, 0))));
+    const previous = if (font != null) SelectObject(dis.hDC, font) else null;
+    _ = SetBkMode(dis.hDC, TRANSPARENT);
+    _ = SetTextColor(dis.hDC, rgb(look.text.r, look.text.g, look.text.b));
+    var rect = dis.rcItem;
+    _ = DrawTextW(dis.hDC, &text, len, &rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    if (previous != null) _ = SelectObject(dis.hDC, previous);
+}
+
+/// 버튼 폭 — 글자 폭에 양옆 여백을 더한 값, 다만 가장 좁은 폭보다 좁지 않다 (Linux 의
+/// `dialogButtonWidth` 와 같은 규칙). 못 재면 가장 좁은 폭이다.
+fn dialogButtonWidth(dc: HDC, font: HFONT, label: [*:0]const WCHAR, dpi: UINT) c_int {
+    const min_w = scaled(@intCast(ui_metrics.DIALOG_BUTTON_MIN_WIDTH_PT), dpi);
+    if (dc == null or font == null) return min_w;
+    const previous = SelectObject(dc, font);
+    defer {
+        if (previous != null) _ = SelectObject(dc, previous);
+    }
+    const text = std.mem.span(label);
+    var rect = RECT{ .left = 0, .top = 0, .right = 0, .bottom = 0 };
+    _ = DrawTextW(dc, text.ptr, @intCast(text.len), &rect, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+    return @max(min_w, (rect.right - rect.left) + 2 * scaled(@intCast(ui_metrics.DIALOG_BUTTON_PAD_PT), dpi));
+}
 
 fn scaled(value: c_int, dpi: UINT) c_int {
     return @intCast(@divTrunc(@as(i64, value) * dpi + 48, 96));
@@ -279,7 +506,7 @@ fn dialogEditHorizontalInset(hinstance: HINSTANCE, parent_class: [*:0]const WCHA
         hinstance,
         null,
     ) orelse return null;
-    setControlFont(edit, font);
+    setBodyEditFont(edit, font);
 
     var formatting = RECT{ .left = 0, .top = 0, .right = 0, .bottom = 0 };
     _ = SendMessageW(edit, EM_GETRECT, 0, @bitCast(@intFromPtr(&formatting)));
@@ -368,7 +595,24 @@ fn dialogMaxClientHeight(dpi: UINT, work: RECT, frame: FrameMetrics) c_int {
 const TextMetrics = struct {
     title_h: c_int,
     body_line_h: c_int,
+    /// #884 — 버튼 폭 (`dialogButtonWidth`). 0 은 "못 쟀다" 이고 가장 좁은 폭으로 간다.
+    /// `accept` 는 오른쪽 버튼 (OK · Create · Copy), `secondary` 는 그 왼쪽 버튼이다.
+    accept_w: c_int = 0,
+    secondary_w: c_int = 0,
 };
+
+const ButtonSizes = struct { h: c_int, accept_w: c_int, secondary_w: c_int };
+
+fn dialogButtonSizes(metrics: TextMetrics, dpi: UINT) ButtonSizes {
+    const min_w = scaled(@intCast(ui_metrics.DIALOG_BUTTON_MIN_WIDTH_PT), dpi);
+    // 버튼이 둘이면 긴 쪽에 맞춰 같은 폭이다 (Linux `dialogButtonWidth` 와 같은 규칙).
+    const w = @max(min_w, @max(metrics.accept_w, metrics.secondary_w));
+    return .{
+        .h = scaled(@intCast(ui_metrics.DIALOG_BUTTON_HEIGHT_PT), dpi),
+        .accept_w = w,
+        .secondary_w = w,
+    };
+}
 
 /// 본문 폭이 정해져야 wrap 높이가 나오므로 콜백으로 받는다. 지금 코드도 **필요할
 /// 때만** 두 번째 측정을 하고, 그 동작을 그대로 보존한다. 0 은 "못 쟀다" 는 뜻이고
@@ -461,8 +705,8 @@ fn dialogControlBackgroundMode(child: HWND, body: HWND) c_int {
 fn dialogControlBrush(dc: HDC, child: HWND, body: HWND) HBRUSH {
     const mode = dialogControlBackgroundMode(child, body);
     _ = SetBkMode(dc, mode);
-    if (mode == OPAQUE) _ = SetBkColor(dc, GetSysColor(COLOR_BTNFACE));
-    return GetSysColorBrush(COLOR_BTNFACE);
+    if (mode == OPAQUE) _ = SetBkColor(dc, dialogBackgroundColor());
+    return dialogBackgroundBrush();
 }
 
 fn brandedMessageBoxStyle(flags: c_uint) DWORD {
@@ -546,6 +790,25 @@ fn createDialogFont(dpi: UINT, point_size: u32, weight: c_int) HFONT {
 fn setControlFont(control: HWND, font: HFONT) void {
     if (control == null or font == null) return;
     _ = SendMessageW(control, WM_SETFONT, @intFromPtr(font.?), 1);
+}
+
+/// #884 — 본문 `EDIT` 의 글꼴을 정하고 좌우 여백을 0 으로 둔다. 기본 여백이 있으면 본문이
+/// 제목 · 구분선보다 안쪽에서 시작한다 (Linux · macOS 는 같은 선이다). `WM_SETFONT` 가 여백을
+/// 글꼴 기준으로 되돌리므로 글꼴을 정한 **뒤에** 보낸다. 폭을 재는 숨은 `EDIT`
+/// (`dialogEditHorizontalInset`) 도 이 함수를 써야 잰 폭과 실제 폭이 같다.
+fn setBodyEditFont(edit: HWND, font: HFONT) void {
+    if (edit == null) return;
+    setControlFont(edit, font);
+    _ = SendMessageW(edit, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, 0);
+}
+
+/// #884 — 읽기 전용 본문에 깜빡이는 커서를 보이지 않는다. `EDIT` 은 포커스를 받을 때 커서를
+/// 만들고 잃을 때 없애므로, 받을 때마다 한 번 숨긴다. 선택 강조와 복사는 그대로다.
+fn hideBodyCaret(wparam: WPARAM, lparam: LPARAM) bool {
+    if (((wparam >> 16) & 0xffff) != EN_SETFOCUS) return false;
+    const edit: HWND = @ptrFromInt(@as(usize, @bitCast(lparam)));
+    _ = HideCaret(edit);
+    return true;
 }
 
 fn rgb(r: u8, g: u8, b: u8) DWORD {
@@ -637,9 +900,9 @@ fn showNative(severity: dialog.Severity, title: []const u8, message: []const u8)
 
 test "Windows native and custom dialog icon metrics are branded and DPI-aware" {
     try std.testing.expect((brandedMessageBoxStyle(MB_OK) & MB_USERICON) != 0);
-    try std.testing.expectEqual(@as(c_int, 64), dialogIconSize(96));
-    try std.testing.expectEqual(@as(c_int, 96), dialogIconSize(144));
-    try std.testing.expectEqual(@as(c_int, 128), dialogIconSize(192));
+    try std.testing.expectEqual(@as(c_int, 56), dialogIconSize(96));
+    try std.testing.expectEqual(@as(c_int, 84), dialogIconSize(144));
+    try std.testing.expectEqual(@as(c_int, 112), dialogIconSize(192));
 
     const dpis = [_]UINT{ 96, 144, 192 };
     const separator_heights = [_]c_int{ 2, 3, 4 };
@@ -693,7 +956,8 @@ fn createScrollFonts(dpi: UINT) ScrollFonts {
     return .{
         .title = createDialogFont(dpi, ui_metrics.DIALOG_TITLE_FONT_PT, FW_NORMAL),
         .body = createDialogFont(dpi, ui_metrics.DIALOG_BODY_FONT_PT, FW_NORMAL),
-        .button = createDialogFont(dpi, 10, FW_NORMAL),
+        // #884 — 버튼 글자는 본문 크기 · 약간 굵게다 (Linux 는 본문 크기 · 굵게).
+        .button = createDialogFont(dpi, ui_metrics.DIALOG_BODY_FONT_PT, FW_BOLD),
     };
 }
 
@@ -712,7 +976,7 @@ fn destroyScrollFonts(fonts: ScrollFonts) void {
 
 fn setScrollFonts(controls: ScrollControls, fonts: ScrollFonts) void {
     setControlFont(controls.title, fonts.title);
-    setControlFont(controls.body, fonts.body);
+    setBodyEditFont(controls.body, fonts.body);
     setControlFont(controls.ok, fonts.button);
     setControlFont(controls.cancel, fonts.button);
 }
@@ -770,6 +1034,7 @@ var scroll_inline_action: ?*const fn () void = null;
 
 fn scrollWndProc(hwnd: HWND, msg: UINT, wparam: WPARAM, lparam: LPARAM) callconv(.c) LRESULT {
     if (msg == WM_COMMAND) {
+        if (hideBodyCaret(wparam, lparam)) return 0;
         const id = wparam & 0xffff;
         if (id == IDOK) {
             scroll_result = true;
@@ -793,6 +1058,15 @@ fn scrollWndProc(hwnd: HWND, msg: UINT, wparam: WPARAM, lparam: LPARAM) callconv
         scroll_result = false;
         scroll_done = true;
         return 0;
+    }
+    if (msg == WM_NEXTDLGCTL) {
+        dialogNextControl(hwnd, wparam, lparam);
+        return 0;
+    }
+    if (msg == WM_NCHITTEST) return dialogHitTest(hwnd, wparam, lparam);
+    if (msg == WM_DRAWITEM) {
+        drawDialogButton(lparam);
+        return 1;
     }
     if (msg == WM_DPICHANGED) {
         // 우리 다이얼로그일 때만 다시 놓는다. 같은 클래스로 만드는 inset 측정용
@@ -845,8 +1119,8 @@ fn scrollLayout(
     const header = dialogHeaderGeometry(top, metrics.title_h, metrics.body_line_h, dpi);
     const body_y = header.body_y;
     const gap = scaled(16, dpi);
-    const button_h = scaled(32, dpi);
-    const button_w = scaled(96, dpi);
+    const buttons = dialogButtonSizes(metrics, dpi);
+    const button_h = buttons.h;
     const bottom = scaled(20, dpi);
     const max_client_h = dialogMaxClientHeight(dpi, work, frame);
     // #655 — 본문은 화면의 절반을 넘지 않는다. 넘치면 EDIT 이 스크롤하므로 목록은
@@ -897,10 +1171,12 @@ fn scrollLayout(
     const win_w = client_w + frame.w;
     const win_h = client_h + frame.h;
     const icon_size = dialogIconSize(dpi);
+    // #884 — 버튼은 늘 가운데다 (Linux 와 같다). 둘이면 보조 버튼이 왼쪽이다.
+    const pair_w = buttons.secondary_w + dialog_button_gap_px(dpi) + buttons.accept_w;
     const ok_x = if (confirm)
-        client_w - margin - button_w
+        @divTrunc(client_w - pair_w, 2) + pair_w - buttons.accept_w
     else
-        @divTrunc(client_w - button_w, 2);
+        @divTrunc(client_w - buttons.accept_w, 2);
 
     return .{
         .win_x = work.left + @divTrunc((work.right - work.left) - win_w, 2),
@@ -914,11 +1190,11 @@ fn scrollLayout(
         .title = .{ .x = margin, .y = header.title_y, .w = content_w, .h = header.title_h },
         .separator = .{ .x = margin, .y = header.separator_y, .w = content_w, .h = header.separator_h },
         .body = .{ .x = margin, .y = body_y, .w = content_w, .h = body_h },
-        .ok = .{ .x = ok_x, .y = button_y, .w = button_w, .h = button_h },
+        .ok = .{ .x = ok_x, .y = button_y, .w = buttons.accept_w, .h = button_h },
         .cancel = if (confirm) .{
-            .x = ok_x - dialog_button_gap_px(dpi) - button_w,
+            .x = ok_x - dialog_button_gap_px(dpi) - buttons.secondary_w,
             .y = button_y,
-            .w = button_w,
+            .w = buttons.secondary_w,
             .h = button_h,
         } else .{},
         .overflow = wrapped_h > body_h,
@@ -951,6 +1227,8 @@ fn measureScrollLayout(
     body_w: [:0]const WCHAR,
     fonts: ScrollFonts,
     confirm: bool,
+    /// 보조 버튼의 글자. `null` 이면 표준 `Cancel` (`confirm` 일 때만 버튼이 있다).
+    secondary_label: ?[:0]const WCHAR,
 ) ?ScrollLayout {
     const edit_inset = dialogEditHorizontalInset(hinstance, scroll_class_name, fonts.body, dpi, work) orelse return null;
     const frame = dialogFrameMetrics(dpi);
@@ -964,6 +1242,8 @@ fn measureScrollLayout(
     const dc = GetDC(null);
     var previous: ?*anyopaque = null;
     if (dc != null) {
+        metrics.accept_w = dialogButtonWidth(dc, fonts.button, std.unicode.utf8ToUtf16LeStringLiteral(messages.button_ok), dpi);
+        if (confirm) metrics.secondary_w = dialogButtonWidth(dc, fonts.button, scrollSecondaryLabel(secondary_label), dpi);
         previous = if (fonts.title != null)
             SelectObject(dc, fonts.title)
         else if (fonts.body != null)
@@ -1003,6 +1283,11 @@ fn measureScrollLayout(
         _ = ReleaseDC(null, dc);
     }
     return layout;
+}
+
+/// 보조 버튼의 글자 — 안내 다이얼로그는 `Open Config` (#655), 그 밖은 `Cancel`.
+fn scrollSecondaryLabel(label: ?[:0]const WCHAR) [*:0]const WCHAR {
+    return if (label) |l| l.ptr else std.unicode.utf8ToUtf16LeStringLiteral(messages.button_cancel);
 }
 
 fn applyScrollLayout(hwnd: HWND, controls: ScrollControls, layout: ScrollLayout) void {
@@ -1065,6 +1350,7 @@ fn relayoutScrollForDpi(ctx: *ScrollContext, new_dpi: UINT, suggested: RECT) voi
         ctx.body_text,
         fonts,
         ctx.confirm,
+        ctx.secondary_label,
     ) orelse {
         _ = DestroyIcon(icon);
         destroyScrollFonts(fonts);
@@ -1098,7 +1384,7 @@ fn ensureScrollClass(hinstance: HINSTANCE) bool {
         .hInstance = hinstance,
         .hIcon = class_icon,
         .hCursor = LoadCursorW(null, IDC_ARROW),
-        .hbrBackground = @ptrFromInt(COLOR_BTNFACE + 1),
+        .hbrBackground = dialogBackgroundBrush(),
         .lpszMenuName = null,
         .lpszClassName = scroll_class_name,
         .hIconSm = class_icon,
@@ -1248,7 +1534,7 @@ fn showScrollableTextLabeled(gpa: std.mem.Allocator, title: []const u8, body: []
     const ctx = &scroll_ctx.?;
 
     const work = dialogWorkArea(owner);
-    const layout = measureScrollLayout(hinstance, dpi, work, title_w, body_w, ctx.fonts, confirm) orelse return null;
+    const layout = measureScrollLayout(hinstance, dpi, work, title_w, body_w, ctx.fonts, confirm, ctx.secondary_label) orelse return null;
 
     ctx.icon = loadDialogIcon(hinstance, dpi) orelse return null;
     ctx.separator_brush = CreateSolidBrush(dialogSeparatorColor()) orelse return null;
@@ -1268,6 +1554,7 @@ fn showScrollableTextLabeled(gpa: std.mem.Allocator, title: []const u8, body: []
         null,
     ) orelse return null;
     defer _ = DestroyWindow(hwnd);
+    applyDialogFrameLook(hwnd);
     ctx.hwnd = hwnd;
     // owner 를 다이얼로그가 닫힐 때까지 비활성으로 둔다 — 이것이 modal 이다 (#567).
     //
@@ -1320,31 +1607,15 @@ fn showScrollableTextLabeled(gpa: std.mem.Allocator, title: []const u8, body: []
     if (SetWindowTextW(ctx.controls.body, body_w.ptr) == 0) return null;
     _ = SendMessageW(ctx.controls.body, EM_SETSEL, 0, 0);
 
-    ctx.controls.ok = CreateWindowExW(
-        0,
-        std.unicode.utf8ToUtf16LeStringLiteral("BUTTON"),
-        std.unicode.utf8ToUtf16LeStringLiteral(messages.button_ok),
-        WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON,
-        0,
-        0,
-        0,
-        0,
-        hwnd,
-        @ptrFromInt(IDOK),
-        hinstance,
-        null,
-    ) orelse return null;
+    // #884 — 보조 버튼을 먼저 만든다. Tab 순서가 만든 순서라서, 화면의 왼쪽 → 오른쪽과 같아진다.
     if (confirm) {
         // #655 — 안내 다이얼로그는 이 자리에 `Open Config` 를 세운다. 기본은 `Cancel`.
-        const secondary: [*:0]const WCHAR = if (ctx.secondary_label) |label|
-            label.ptr
-        else
-            std.unicode.utf8ToUtf16LeStringLiteral(messages.button_cancel);
+        const secondary = scrollSecondaryLabel(ctx.secondary_label);
         ctx.controls.cancel = CreateWindowExW(
             0,
             std.unicode.utf8ToUtf16LeStringLiteral("BUTTON"),
             secondary,
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
             0,
             0,
             0,
@@ -1355,6 +1626,20 @@ fn showScrollableTextLabeled(gpa: std.mem.Allocator, title: []const u8, body: []
             null,
         ) orelse return null;
     }
+    ctx.controls.ok = CreateWindowExW(
+        0,
+        std.unicode.utf8ToUtf16LeStringLiteral("BUTTON"),
+        std.unicode.utf8ToUtf16LeStringLiteral(messages.button_ok),
+        WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
+        0,
+        0,
+        0,
+        0,
+        hwnd,
+        @ptrFromInt(IDOK),
+        hinstance,
+        null,
+    ) orelse return null;
     setScrollFonts(ctx.controls, ctx.fonts);
     applyScrollLayout(hwnd, ctx.controls, layout);
 
@@ -1367,6 +1652,12 @@ fn showScrollableTextLabeled(gpa: std.mem.Allocator, title: []const u8, body: []
         if ((msg.message == WM_KEYDOWN or msg.message == WM_SYSKEYDOWN) and
             (msg.wParam == VK_RETURN or msg.wParam == VK_ESCAPE))
         {
+            // #884 — 포커스가 보조 버튼에 있으면 Enter 는 그 버튼을 누른다 (Windows 관례).
+            // 그 밖에는 예전대로 Enter 가 기본 버튼이다.
+            if (msg.wParam == VK_RETURN and ctx.controls.cancel != null and GetFocus() == ctx.controls.cancel) {
+                _ = SendMessageW(hwnd, WM_COMMAND, IDCANCEL, @bitCast(@intFromPtr(ctx.controls.cancel.?)));
+                continue;
+            }
             scroll_result = msg.wParam == VK_RETURN;
             scroll_done = true;
             continue;
@@ -1441,10 +1732,12 @@ const PromptControls = struct {
 
 const PromptFonts = struct {
     title: HFONT = null,
-    /// 메시지 · 상태 · 버튼이 함께 쓴다.
+    /// 메시지 · 상태가 함께 쓴다.
     body: HFONT = null,
     /// 캡처한 조합 표시 — 크고 굵다.
     capture: HFONT = null,
+    /// #884 — 버튼. 본문 크기 · 약간 굵게.
+    button: HFONT = null,
 };
 
 fn createPromptFonts(dpi: UINT) PromptFonts {
@@ -1452,27 +1745,29 @@ fn createPromptFonts(dpi: UINT) PromptFonts {
         .title = createDialogFont(dpi, ui_metrics.DIALOG_TITLE_FONT_PT, FW_NORMAL),
         .body = createDialogFont(dpi, ui_metrics.DIALOG_BODY_FONT_PT, FW_NORMAL),
         .capture = createDialogFont(dpi, ui_metrics.DIALOG_CAPTURE_FONT_PT, FW_SEMIBOLD),
+        .button = createDialogFont(dpi, ui_metrics.DIALOG_BODY_FONT_PT, FW_BOLD),
     };
 }
 
 /// `scrollFontsComplete` 와 같은 이유 — 배율 변화 경로에서만 본다.
 fn promptFontsComplete(fonts: PromptFonts) bool {
-    return fonts.title != null and fonts.body != null and fonts.capture != null;
+    return fonts.title != null and fonts.body != null and fonts.capture != null and fonts.button != null;
 }
 
 fn destroyPromptFonts(fonts: PromptFonts) void {
     if (fonts.title != null) _ = DeleteObject(fonts.title);
     if (fonts.body != null) _ = DeleteObject(fonts.body);
     if (fonts.capture != null) _ = DeleteObject(fonts.capture);
+    if (fonts.button != null) _ = DeleteObject(fonts.button);
 }
 
 fn setPromptFonts(controls: PromptControls, fonts: PromptFonts) void {
     setControlFont(controls.title, fonts.title);
-    setControlFont(controls.message, fonts.body);
+    setBodyEditFont(controls.message, fonts.body);
     setControlFont(controls.capture, fonts.capture);
     setControlFont(controls.status, fonts.body);
-    setControlFont(controls.cancel, fonts.body);
-    setControlFont(controls.create, fonts.body);
+    setControlFont(controls.cancel, fonts.button);
+    setControlFont(controls.create, fonts.button);
 }
 
 /// `ScrollContext` 와 같은 역할 · 같은 소유 규칙이다 (#540).
@@ -1496,6 +1791,7 @@ fn promptControls() PromptControls {
 
 fn promptWndProc(hwnd: HWND, msg: UINT, wparam: WPARAM, lparam: LPARAM) callconv(.c) LRESULT {
     if (msg == WM_COMMAND) {
+        if (hideBodyCaret(wparam, lparam)) return 0;
         const id = wparam & 0xffff;
         if (id == IDOK) {
             if (!promptAccept()) return 0;
@@ -1512,6 +1808,11 @@ fn promptWndProc(hwnd: HWND, msg: UINT, wparam: WPARAM, lparam: LPARAM) callconv
         prompt_ok = false;
         prompt_done = true;
         return 0;
+    } else if (msg == WM_NCHITTEST) {
+        return dialogHitTest(hwnd, wparam, lparam);
+    } else if (msg == WM_DRAWITEM) {
+        drawDialogButton(lparam);
+        return 1;
     } else if (msg == WM_DPICHANGED) {
         // `scrollWndProc` 와 같은 규칙 — 우리 창일 때만 다시 놓는다.
         if (prompt_ctx) |*ctx| {
@@ -1733,7 +2034,7 @@ fn handlePromptKey(vkey: usize, lparam: LPARAM) bool {
 fn ensurePromptClass(hinstance: HINSTANCE) bool {
     if (prompt_class_registered) return true;
     const class_icon = LoadIconW(hinstance, tildaz_icon_resource);
-    const wc = WNDCLASSEXW{ .cbSize = @sizeOf(WNDCLASSEXW), .style = 0, .lpfnWndProc = promptWndProc, .cbClsExtra = 0, .cbWndExtra = 0, .hInstance = hinstance, .hIcon = class_icon, .hCursor = LoadCursorW(null, IDC_ARROW), .hbrBackground = @ptrFromInt(COLOR_BTNFACE + 1), .lpszMenuName = null, .lpszClassName = prompt_class_name, .hIconSm = class_icon };
+    const wc = WNDCLASSEXW{ .cbSize = @sizeOf(WNDCLASSEXW), .style = 0, .lpfnWndProc = promptWndProc, .cbClsExtra = 0, .cbWndExtra = 0, .hInstance = hinstance, .hIcon = class_icon, .hCursor = LoadCursorW(null, IDC_ARROW), .hbrBackground = dialogBackgroundBrush(), .lpszMenuName = null, .lpszClassName = prompt_class_name, .hIconSm = class_icon };
     if (RegisterClassExW(&wc) == 0) return false;
     prompt_class_registered = true;
     return true;
@@ -1788,8 +2089,8 @@ fn promptLayout(
     // #721 — 에러 상태 텍스트. 후보 중 가장 긴 것까지 들어가게 미리 잡는다 — 키를 누를
     // 때마다 창이 바뀌지 않게. 한 줄짜리는 예전 높이를 그대로 둔다.
     const status_h = @max(scaled(28, dpi), status_text_h);
-    const button_h = scaled(32, dpi);
-    const button_w = scaled(96, dpi);
+    const buttons = dialogButtonSizes(metrics, dpi);
+    const button_h = buttons.h;
     const icon_y = scaled(20, dpi);
     const header = dialogHeaderGeometry(icon_y, metrics.title_h, metrics.body_line_h, dpi);
     const msg_y = header.body_y;
@@ -1831,8 +2132,10 @@ fn promptLayout(
     const button_y = status_y + status_h + gap;
     const client_h = button_y + button_h + bottom;
     const client_w = margin + content_w + margin;
-    const create_x = client_w - margin - button_w;
-    const cancel_x = create_x - dialog_button_gap_px(dpi) - button_w;
+    // #884 — 두 버튼을 가운데에 둔다 (`scrollLayout` 과 같다).
+    const pair_w = buttons.secondary_w + dialog_button_gap_px(dpi) + buttons.accept_w;
+    const cancel_x = @divTrunc(client_w - pair_w, 2);
+    const create_x = cancel_x + buttons.secondary_w + dialog_button_gap_px(dpi);
     const win_w = client_w + frame.w;
     const win_h = client_h + frame.h;
     const icon_size = dialogIconSize(dpi);
@@ -1858,9 +2161,24 @@ fn promptLayout(
             .w = @min(content_w, widths.preferred_content_w),
             .h = status_h,
         },
-        .cancel = .{ .x = cancel_x, .y = button_y, .w = button_w, .h = button_h },
-        .create = .{ .x = create_x, .y = button_y, .w = button_w, .h = button_h },
+        .cancel = .{ .x = cancel_x, .y = button_y, .w = buttons.secondary_w, .h = button_h },
+        .create = .{ .x = create_x, .y = button_y, .w = buttons.accept_w, .h = button_h },
         .message_overflow = message_overflow,
+    };
+}
+
+/// 캡처 창의 두 버튼 글자. 만드는 쪽과 폭을 재는 쪽이 같은 것을 본다.
+fn promptSecondaryLabel() [*:0]const WCHAR {
+    return switch (promptPurpose()) {
+        .new_instance => std.unicode.utf8ToUtf16LeStringLiteral(messages.button_cancel),
+        .identify => std.unicode.utf8ToUtf16LeStringLiteral(messages.button_close),
+    };
+}
+
+fn promptAcceptLabel() [*:0]const WCHAR {
+    return switch (promptPurpose()) {
+        .new_instance => std.unicode.utf8ToUtf16LeStringLiteral(messages.button_create),
+        .identify => std.unicode.utf8ToUtf16LeStringLiteral(messages.button_copy),
     };
 }
 
@@ -1885,6 +2203,8 @@ fn measurePromptLayout(
     const dc = GetDC(null);
     var previous: ?*anyopaque = null;
     if (dc != null) {
+        metrics.accept_w = dialogButtonWidth(dc, fonts.button, promptAcceptLabel(), dpi);
+        metrics.secondary_w = dialogButtonWidth(dc, fonts.button, promptSecondaryLabel(), dpi);
         previous = if (fonts.title != null)
             SelectObject(dc, fonts.title)
         else if (fonts.body != null)
@@ -2047,6 +2367,7 @@ pub fn promptHotkey(rt: Runtime, allocator: std.mem.Allocator, title: []const u8
         null,
     ) orelse return null;
     defer _ = DestroyWindow(hwnd);
+    applyDialogFrameLook(hwnd);
     ctx.hwnd = hwnd;
     // #870 — 캡처 창에서 입력기를 뗀다. 이 창에는 글자를 넣는 칸이 없고, 읽어야 하는 것은
     // 눌린 키 자체다. 한국어 · 일본어 IME 가 켜진 채면 Windows 가 키 메시지의 가상 키를
@@ -2105,14 +2426,8 @@ pub fn promptHotkey(rt: Runtime, allocator: std.mem.Allocator, title: []const u8
     // #721 — `SS_CENTERIMAGE` 를 두지 않는다. 그 스타일은 글자를 한 줄로만 그려서 긴 문구가
     // 잘렸다. 줄바꿈은 `SS_CENTER` 의 기본 동작이다.
     ctx.controls.status = CreateWindowExW(0, std.unicode.utf8ToUtf16LeStringLiteral("STATIC"), std.unicode.utf8ToUtf16LeStringLiteral(""), WS_CHILD | WS_VISIBLE | SS_CENTER, 0, 0, 0, 0, hwnd, null, hinstance, null);
-    ctx.controls.cancel = CreateWindowExW(0, std.unicode.utf8ToUtf16LeStringLiteral("BUTTON"), switch (promptPurpose()) {
-        .new_instance => std.unicode.utf8ToUtf16LeStringLiteral(messages.button_cancel),
-        .identify => std.unicode.utf8ToUtf16LeStringLiteral(messages.button_close),
-    }, WS_CHILD | WS_VISIBLE | WS_TABSTOP, 0, 0, 0, 0, hwnd, @ptrFromInt(IDCANCEL), hinstance, null);
-    ctx.controls.create = CreateWindowExW(0, std.unicode.utf8ToUtf16LeStringLiteral("BUTTON"), switch (promptPurpose()) {
-        .new_instance => std.unicode.utf8ToUtf16LeStringLiteral(messages.button_create),
-        .identify => std.unicode.utf8ToUtf16LeStringLiteral(messages.button_copy),
-    }, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON, 0, 0, 0, 0, hwnd, @ptrFromInt(IDOK), hinstance, null);
+    ctx.controls.cancel = CreateWindowExW(0, std.unicode.utf8ToUtf16LeStringLiteral("BUTTON"), promptSecondaryLabel(), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 0, 0, hwnd, @ptrFromInt(IDCANCEL), hinstance, null);
+    ctx.controls.create = CreateWindowExW(0, std.unicode.utf8ToUtf16LeStringLiteral("BUTTON"), promptAcceptLabel(), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 0, 0, hwnd, @ptrFromInt(IDOK), hinstance, null);
     if (ctx.controls.create != null) _ = EnableWindow(ctx.controls.create, 0);
     setPromptFonts(ctx.controls, ctx.fonts);
     applyPromptLayout(hwnd, ctx.controls, layout);
@@ -2198,6 +2513,10 @@ test "#540 본문 다이얼로그 배치는 어느 배율에서도 화면 안에
         try std.testing.expect(layout.ok.y + layout.ok.h <= layout.client_h);
         try std.testing.expect(layout.cancel.x >= 0);
         try std.testing.expect(layout.cancel.x + layout.cancel.w <= layout.ok.x);
+        // #884 — 두 버튼은 가운데다. 왼쪽 · 오른쪽 남는 폭이 같다 (홀수면 1 px 차이).
+        const left_gap = layout.cancel.x;
+        const right_gap = layout.client_w - (layout.ok.x + layout.ok.w);
+        try std.testing.expect(@abs(left_gap - right_gap) <= 1);
 
         // 세로 순서 — 아이콘 → 제목 → 구분선 → 본문 → 버튼.
         try std.testing.expect(layout.icon.y + layout.icon.h <= layout.title.y);
@@ -2270,6 +2589,10 @@ test "#540 핫키 캡처 다이얼로그도 같은 규칙을 지킨다" {
         try std.testing.expect(layout.create.x + layout.create.w <= layout.client_w);
         try std.testing.expect(layout.cancel.x >= 0);
         try std.testing.expect(layout.cancel.x + layout.cancel.w <= layout.create.x);
+        // #884 — 두 버튼은 가운데다.
+        const left_gap = layout.cancel.x;
+        const right_gap = layout.client_w - (layout.create.x + layout.create.w);
+        try std.testing.expect(@abs(left_gap - right_gap) <= 1);
         try std.testing.expect(layout.create.y + layout.create.h <= layout.client_h);
     }
 }
@@ -2277,7 +2600,9 @@ test "#540 핫키 캡처 다이얼로그도 같은 규칙을 지킨다" {
 test "#721 상태 문구가 여러 줄이면 그만큼 자리를 잡고 버튼을 내린다" {
     for ([_]UINT{ 96, 144, 192 }) |dpi| {
         const frame = testFrame(dpi);
-        var wrap = FakeWrap{ .total_px = 200_000 };
+        // 메시지는 짧게 둔다 — 두 경우 모두 높이 상한 아래여야 "늘어난 만큼 내려간다" 를 잴 수 있다.
+        // (#884 로 버튼이 12pt 커지며 200_000 은 192 dpi 의 큰 쪽이 상한을 넘었다.)
+        var wrap = FakeWrap{ .total_px = 120_000 };
         // #795 — prompt 폭은 글을 따라간다. 이 테스트는 상태 칸만 보므로 메시지를 기본 폭 글로 둬서
         // 높이 상한에 걸리지 않게 한다 (못 잰 자연 폭 0 이면 하한 360 에서 접혀 메시지가 길어진다).
         const natural = dialogWidths(dpi, test_work, frame).preferred_content_w;
@@ -2312,4 +2637,50 @@ test "#540 화면이 작으면 본문을 줄여서라도 버튼을 남긴다" {
     try std.testing.expect(layout.overflow);
     try std.testing.expect(layout.ok.y + layout.ok.h <= layout.client_h);
     try std.testing.expect(layout.cancel.x >= 0);
+}
+
+test "#884 버튼 색 — 기본은 파랑, 보조는 회색, 못 누르면 옅은 회색" {
+    const m = ui_metrics;
+    const primary = dialogButtonLook(true, false, false);
+    try std.testing.expectEqual(@as(u8, m.DIALOG_BUTTON_COLOR.b), primary.fill.b);
+    try std.testing.expectEqual(@as(u8, 0xFF), primary.text.r);
+    const secondary = dialogButtonLook(false, false, false);
+    try std.testing.expectEqual(@as(u8, m.DIALOG_SECONDARY_BUTTON_COLOR.r), secondary.fill.r);
+    // 못 누르는 버튼은 기본 버튼이어도 파랑이 아니고, 눌러도 어두워지지 않는다.
+    const disabled = dialogButtonLook(true, true, true);
+    try std.testing.expectEqual(@as(u8, m.DIALOG_DISABLED_BUTTON_COLOR.r), disabled.fill.r);
+    // 누르는 동안은 어두워진다.
+    try std.testing.expect(dialogButtonLook(true, false, true).fill.b < primary.fill.b);
+}
+
+test "#884 알약 — 가운데는 다 덮고, 네 귀퉁이는 비우고, 가장자리는 부분값이다" {
+    const w: c_int = 150;
+    const h: c_int = 66;
+    try std.testing.expectEqual(@as(f32, 1.0), pillCoverage(75, 33, w, h, 0));
+    try std.testing.expectEqual(@as(f32, 1.0), pillCoverage(75, 0, w, h, 0));
+    for ([_][2]c_int{ .{ 0, 0 }, .{ w - 1, 0 }, .{ 0, h - 1 }, .{ w - 1, h - 1 } }) |p| {
+        try std.testing.expectEqual(@as(f32, 0.0), pillCoverage(p[0], p[1], w, h, 0));
+    }
+    // 왼쪽 끝 가운데 줄의 첫 픽셀은 반원의 끝이라 반쯤 덮인다.
+    const edge = pillCoverage(0, 33, w, h, 0);
+    try std.testing.expect(edge > 0.0 and edge < 1.0);
+    // 안으로 줄인 알약은 같은 자리를 덜 덮는다 (포커스 선이 이것으로 그려진다).
+    try std.testing.expectEqual(@as(f32, 0.0), pillCoverage(1, 33, w, h, 4));
+    // 폭이 높이보다 좁아도 죽지 않는다.
+    _ = pillCoverage(3, 3, 10, 40, 0);
+}
+
+test "#884 버튼 폭 — 못 잰 값은 가장 좁은 폭으로 가고, 두 버튼은 긴 쪽에 맞춰 같다" {
+    for ([_]UINT{ 96, 144 }) |dpi| {
+        const min_w = scaled(@intCast(ui_metrics.DIALOG_BUTTON_MIN_WIDTH_PT), dpi);
+        const none = dialogButtonSizes(testMetrics(dpi), dpi);
+        try std.testing.expectEqual(min_w, none.accept_w);
+        try std.testing.expectEqual(min_w, none.secondary_w);
+        try std.testing.expectEqual(scaled(@intCast(ui_metrics.DIALOG_BUTTON_HEIGHT_PT), dpi), none.h);
+        var metrics = testMetrics(dpi);
+        metrics.secondary_w = min_w + 40;
+        // 두 버튼은 긴 쪽에 맞춰 같은 폭이다.
+        try std.testing.expectEqual(min_w + 40, dialogButtonSizes(metrics, dpi).secondary_w);
+        try std.testing.expectEqual(min_w + 40, dialogButtonSizes(metrics, dpi).accept_w);
+    }
 }
