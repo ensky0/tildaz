@@ -27,3 +27,4 @@ Internal changes belong in neither.
 - New **Key Identifier Tool** (in the `⋯` menu, or `tildaz --key`): press any key to see the name to write in the config file. ([#869](https://github.com/ensky0/tildaz/issues/869))
 - The global hotkey works again on Cinnamon 6.8. ([#880](https://github.com/ensky0/tildaz/issues/880))
 - On Cinnamon, the window now takes keyboard focus as soon as it opens. ([#883](https://github.com/ensky0/tildaz/issues/883))
+- Dialogs look the same on Linux and Windows: a frameless rounded box with pill buttons. On Windows, Tab now moves between the text and the buttons. ([#872](https://github.com/ensky0/tildaz/issues/872), [#884](https://github.com/ensky0/tildaz/issues/884))
