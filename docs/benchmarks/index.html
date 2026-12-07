@@ -103,8 +103,8 @@
         <p class="eyebrow">Ryzen AI 7 350 laptop · 120 Hz</p>
         <h2>Linux</h2>
       </div>
-      <p class="perf-lede">TildaZ is first on four of the six throughput workloads: Hangul, CJK, emoji with VS-16, and ZWJ emoji. On plain text and ANSI color, it is second to foot, within 3%. It starts first. foot has the lowest latency and uses the least memory; TildaZ is second on latency. Once scrollback is full, TildaZ uses 2% more memory than foot and less than the other terminals with matching settings.</p>
-      <p class="bench-machine">Lenovo Yoga Slim 7 14AKP10 · AMD Ryzen AI 7 350 · CachyOS · built-in display, 2880x1800 at 120 Hz · AC power · KDE Plasma 6.8.1 · November 4, 2026<br>TildaZ v0.10.9 release · foot 1.28.0 · Alacritty 0.17.0 · kitty 0.49.2 · WezTerm 20240203-110809-5046fc22 · Ghostty 1.3.1 · Konsole 26.08.2 · GNOME Terminal 3.60.0 · COSMIC Terminal 1.10.0</p>
+      <p class="perf-lede">TildaZ is first on four of the six throughput workloads: ANSI color, CJK, emoji with VS-16, and ZWJ emoji. On plain text and Hangul it is within 2% of the fastest; on plain text the four fastest terminals are within 1% of each other. It starts first. foot has the lowest latency and uses the least memory; TildaZ is second on latency. Among the terminals that draw with the GPU, TildaZ uses the least memory.</p>
+      <p class="bench-machine">Lenovo Yoga Slim 7 14AKP10 · AMD Ryzen AI 7 350 · CachyOS · built-in display, 2880x1800 at 120 Hz · AC power · KDE Plasma 6.8.4 · December 7, 2026<br>TildaZ v0.10.11 release · foot 1.28.0 · Alacritty 0.17.0 · kitty 0.51.1 · WezTerm 20240203-110809-5046fc22 · Ghostty 1.4.0 · Konsole 26.08.3 · GNOME Terminal 3.60.0 · COSMIC Terminal 1.12.0</p>
       <h3>Throughput · MiB/s, higher is better</h3>
       <div class="table-wrap">
         <table class="perf-table bench-table">
@@ -113,12 +113,12 @@
             <tr><th scope="col">Workload</th><th scope="col" class="tz">TildaZ</th><th scope="col">foot</th><th scope="col">kitty</th><th scope="col">Alacritty</th><th scope="col">Ghostty</th><th scope="col">WezTerm</th><th scope="col">GNOME Terminal<sup class="bench-mark">†</sup></th><th scope="col">Konsole</th><th scope="col">COSMIC Terminal<sup class="bench-mark">†</sup></th></tr>
           </thead>
           <tbody>
-            <tr><th scope="row">Plain ASCII</th><td class="tz">174.7</td><td><strong>179.7</strong></td><td>155.3</td><td>111.8</td><td>125.2</td><td>30.0</td><td>58.8</td><td>17.0</td><td>(101.6)</td></tr>
-            <tr><th scope="row">ANSI color escapes</th><td class="tz">211.3</td><td><strong>215.5</strong></td><td>128.9</td><td>126.5</td><td>58.1</td><td>30.4</td><td>45.9</td><td>21.3</td><td>(112.7)</td></tr>
-            <tr><th scope="row">Hangul, wide cells</th><td class="tz"><strong>125.6</strong></td><td>121.7</td><td>109.2</td><td>123.9</td><td>104.6</td><td>40.2</td><td>46.3</td><td>13.6</td><td>(105.5)</td></tr>
-            <tr><th scope="row">Mixed CJK and emoji</th><td class="tz"><strong>156.7</strong></td><td>139.7</td><td>114.7</td><td>120.2<sup class="bench-mark">‡</sup></td><td>63.8</td><td>40.7<sup class="bench-mark">‡</sup></td><td>38.6<sup class="bench-mark">‡</sup></td><td>17.5</td><td>(106.2)</td></tr>
-            <tr><th scope="row">Emoji with VS-16</th><td class="tz"><strong>125.5</strong></td><td>105.3</td><td>120.7</td><td>121.3<sup class="bench-mark">‡</sup></td><td>26.6</td><td>57.2<sup class="bench-mark">‡</sup></td><td>31.9<sup class="bench-mark">‡</sup></td><td>21.7</td><td>(105.7)</td></tr>
-            <tr><th scope="row">ZWJ emoji sequences</th><td class="tz"><strong>141.1</strong></td><td>131.6</td><td>118.0</td><td>108.6<sup class="bench-mark">‡</sup></td><td>34.2</td><td>58.7</td><td>34.5<sup class="bench-mark">‡</sup></td><td>40.4</td><td>(96.0)</td></tr>
+            <tr><th scope="row">Plain ASCII</th><td class="tz">146.2</td><td>147.7</td><td>146.8</td><td>110.3</td><td><strong>147.8</strong></td><td>30.1</td><td>54.5</td><td>17.1</td><td>(99.4)</td></tr>
+            <tr><th scope="row">ANSI color escapes</th><td class="tz"><strong>169.4</strong></td><td>168.5</td><td>126.1</td><td>118.8</td><td>130.2</td><td>30.1</td><td>47.7</td><td>21.4</td><td>(108.0)</td></tr>
+            <tr><th scope="row">Hangul, wide cells</th><td class="tz">116.3</td><td>113.3</td><td>106.8</td><td>115.3</td><td><strong>117.8</strong></td><td>39.4</td><td>36.5</td><td>13.6</td><td>(100.7)</td></tr>
+            <tr><th scope="row">Mixed CJK and emoji</th><td class="tz"><strong>140.4</strong></td><td>126.4</td><td>109.5</td><td>120.6<sup class="bench-mark">‡</sup></td><td>79.8</td><td>39.8<sup class="bench-mark">‡</sup></td><td>34.4<sup class="bench-mark">‡</sup></td><td>17.2</td><td>(103.4)</td></tr>
+            <tr><th scope="row">Emoji with VS-16</th><td class="tz"><strong>122.7</strong></td><td>102.3</td><td>118.6</td><td>121.9<sup class="bench-mark">‡</sup></td><td>72.7</td><td>54.5<sup class="bench-mark">‡</sup></td><td>34.3<sup class="bench-mark">‡</sup></td><td>21.6</td><td>(104.8)</td></tr>
+            <tr><th scope="row">ZWJ emoji sequences</th><td class="tz"><strong>139.4</strong></td><td>129.1</td><td>113.3</td><td>107.1<sup class="bench-mark">‡</sup></td><td>99.2</td><td>56.2</td><td>52.0<sup class="bench-mark">‡</sup></td><td>40.2</td><td>(97.2)</td></tr>
           </tbody>
         </table>
       </div>
@@ -130,15 +130,15 @@
             <tr><th scope="col">Terminal</th><th scope="col">Median</th><th scope="col">p95</th></tr>
           </thead>
           <tbody>
-            <tr><th scope="row">foot</th><td><strong>9.26</strong></td><td><strong>13.33</strong></td></tr>
-            <tr class="tz-row"><th scope="row" class="tz">TildaZ</th><td class="tz">9.98</td><td class="tz">13.67</td></tr>
-            <tr><th scope="row">Alacritty</th><td>10.98</td><td>14.82</td></tr>
-            <tr><th scope="row">kitty</th><td>11.41</td><td>15.74</td></tr>
-            <tr><th scope="row">COSMIC Terminal</th><td>12.93</td><td>18.10</td></tr>
-            <tr><th scope="row">GNOME Terminal</th><td>13.02</td><td>16.77</td></tr>
-            <tr><th scope="row">WezTerm</th><td>13.82</td><td>19.21</td></tr>
-            <tr><th scope="row">Konsole</th><td>19.70</td><td>23.48</td></tr>
-            <tr><th scope="row">Ghostty</th><td>20.91</td><td>26.73</td></tr>
+            <tr><th scope="row">foot</th><td><strong>8.77</strong></td><td><strong>12.87</strong></td></tr>
+            <tr class="tz-row"><th scope="row" class="tz">TildaZ</th><td class="tz">10.49</td><td class="tz">14.80</td></tr>
+            <tr><th scope="row">Alacritty</th><td>10.91</td><td>14.28</td></tr>
+            <tr><th scope="row">kitty</th><td>11.71</td><td>15.53</td></tr>
+            <tr><th scope="row">GNOME Terminal</th><td>12.92</td><td>17.51</td></tr>
+            <tr><th scope="row">COSMIC Terminal</th><td>13.64</td><td>18.57</td></tr>
+            <tr><th scope="row">WezTerm</th><td>13.91</td><td>19.41</td></tr>
+            <tr><th scope="row">Ghostty</th><td>17.58</td><td>24.40</td></tr>
+            <tr><th scope="row">Konsole</th><td>20.02</td><td>23.22</td></tr>
           </tbody>
         </table>
       </div>
@@ -150,15 +150,15 @@
             <tr><th scope="col">Terminal</th><th scope="col">Empty MiB</th><th scope="col">Filled MiB</th><th scope="col">Idle CPU %</th></tr>
           </thead>
           <tbody>
-            <tr><th scope="row">foot</th><td><strong>31.9</strong></td><td><strong>88.7</strong></td><td><strong>0.00</strong></td></tr>
-            <tr><th scope="row">GNOME Terminal<sup class="bench-mark">†</sup></th><td>54.4</td><td>58.5</td><td>0.07</td></tr>
-            <tr class="tz-row"><th scope="row" class="tz">TildaZ</th><td class="tz">55.3</td><td class="tz">90.6</td><td class="tz"><strong>0.00</strong></td></tr>
-            <tr><th scope="row">Konsole</th><td>58.6</td><td>112.8</td><td><strong>0.00</strong></td></tr>
-            <tr><th scope="row">Alacritty</th><td>63.3</td><td>155.8</td><td><strong>0.00</strong></td></tr>
-            <tr><th scope="row">WezTerm</th><td>87.2</td><td>116.2</td><td>0.03</td></tr>
-            <tr><th scope="row">Ghostty</th><td>108.6</td><td>112.3</td><td>0.53</td></tr>
-            <tr><th scope="row">kitty</th><td>130.9</td><td>252.4</td><td>0.07</td></tr>
-            <tr><th scope="row">COSMIC Terminal<sup class="bench-mark">†</sup></th><td>(77.4)</td><td>(188.0)</td><td>(0.00)</td></tr>
+            <tr><th scope="row">foot</th><td><strong>35.6</strong></td><td><strong>92.5</strong></td><td><strong>0.00</strong></td></tr>
+            <tr><th scope="row">Konsole</th><td>59.8</td><td>113.9</td><td><strong>0.00</strong></td></tr>
+            <tr><th scope="row">GNOME Terminal<sup class="bench-mark">†</sup></th><td>62.8</td><td>66.7</td><td>0.07</td></tr>
+            <tr class="tz-row"><th scope="row" class="tz">TildaZ</th><td class="tz">140.9</td><td class="tz">175.0</td><td class="tz"><strong>0.00</strong></td></tr>
+            <tr><th scope="row">Alacritty</th><td>152.6</td><td>245.1</td><td><strong>0.00</strong></td></tr>
+            <tr><th scope="row">WezTerm</th><td>172.0</td><td>201.0</td><td>0.07</td></tr>
+            <tr><th scope="row">Ghostty</th><td>212.7</td><td>216.2</td><td>0.47</td></tr>
+            <tr><th scope="row">kitty</th><td>227.6</td><td>349.1</td><td>0.03</td></tr>
+            <tr><th scope="row">COSMIC Terminal<sup class="bench-mark">†</sup></th><td>(149.3)</td><td>(259.8)</td><td>(0.00)</td></tr>
           </tbody>
         </table>
       </div>
@@ -170,17 +170,18 @@
             <tr><th scope="col">Terminal</th><th scope="col">Median</th></tr>
           </thead>
           <tbody>
-            <tr class="tz-row"><th scope="row" class="tz">TildaZ</th><td class="tz"><strong>103.2</strong></td></tr>
-            <tr><th scope="row">Alacritty</th><td>121.8</td></tr>
-            <tr><th scope="row">Konsole</th><td>161.2</td></tr>
+            <tr class="tz-row"><th scope="row" class="tz">TildaZ</th><td class="tz"><strong>100.9</strong></td></tr>
+            <tr><th scope="row">Alacritty</th><td>113.6</td></tr>
+            <tr><th scope="row">Konsole</th><td>152.7</td></tr>
           </tbody>
         </table>
       </div>
       <ul class="perf-notes">
         <li><strong>Alacritty draws VS-16 emoji wrong.</strong> It draws ❤️ as a white outline in one cell, not a color emoji in two cells.</li>
         <li><sup class="bench-mark">‡</sup> The terminal drew that workload incorrectly, so the value is left out when picking the best. Alacritty and GNOME Terminal split the family emoji into three people. WezTerm and GNOME Terminal squeeze ❤️ into one cell. TildaZ, foot, kitty, Ghostty and Konsole drew every workload correctly; kitty uses much wider cells. <a href="renders/#linux">See the screenshots</a>.</li>
-        <li>GNOME Terminal jumps between about 30 and 75 MiB/s from run to run, under the same conditions.</li>
-        <li>CJK and emoji with VS-16 were run five times for every terminal. The table shows the mean of the middle three (<a href="https://github.com/ensky0/tildaz/issues/857" target="_blank" rel="noopener">#857</a>).</li>
+        <li>Every workload was run five times for every terminal. The table shows the mean of the middle three.</li>
+        <li><strong>Throughput is lower than in the v0.10.9 round for the fastest terminals.</strong> The system changed, not the terminals: foot, at the same version, dropped by the same ratio, and TildaZ v0.10.10 measures the same as v0.10.11 on this system (<a href="https://github.com/ensky0/tildaz/issues/890" target="_blank" rel="noopener">#890</a>).</li>
+        <li><strong>Memory is about 90 MiB higher than in the v0.10.9 round for every terminal that draws with the GPU.</strong> The graphics driver (Mesa 26.3) now loads the LLVM library into each of them. foot and Konsole do not draw with the GPU and stayed the same. TildaZ v0.10.10 measures the same as v0.10.11 (<a href="https://github.com/ensky0/tildaz/issues/890" target="_blank" rel="noopener">#890</a>).</li>
         <li>Starting the output right away, without the one-second wait, changed every terminal by 3% or less, measured with v0.10.8 (<a href="https://github.com/ensky0/tildaz/issues/852" target="_blank" rel="noopener">#852</a>).</li>
         <li><strong>Everything on Linux was measured on KDE Plasma.</strong> Earlier rounds also measured latency and startup on GNOME and COSMIC (<a href="https://github.com/ensky0/tildaz/issues/826" target="_blank" rel="noopener">#826</a>).</li>
         <li>Latency ends when KDE Plasma hands the frame to the capture tool, right after composing it. It does not include the panel's power-saving delay after a still screen (Panel Self Refresh, <a href="https://github.com/ensky0/tildaz/issues/836" target="_blank" rel="noopener">#836</a>).</li>
