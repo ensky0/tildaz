@@ -58,6 +58,8 @@ extern "user32" fn GetKeyNameTextW(c_long, [*]WCHAR, c_int) callconv(.c) c_int;
 extern "user32" fn GetKeyboardLayout(DWORD) callconv(.c) ?*anyopaque;
 extern "user32" fn SetFocus(HWND) callconv(.c) HWND;
 extern "user32" fn HideCaret(HWND) callconv(.c) c_int;
+extern "user32" fn GetFocus() callconv(.c) HWND;
+extern "user32" fn GetNextDlgTabItem(HWND, HWND, c_int) callconv(.c) HWND;
 extern "user32" fn GetMessageW(*MSG, HWND, UINT, UINT) callconv(.c) c_int;
 extern "user32" fn TranslateMessage(*const MSG) callconv(.c) c_int;
 extern "user32" fn DispatchMessageW(*const MSG) callconv(.c) LRESULT;
@@ -146,6 +148,7 @@ const IDOK: c_int = 1;
 const IDCANCEL: usize = 2;
 const WM_COMMAND: UINT = 0x0111;
 const WM_CLOSE: UINT = 0x0010;
+const WM_NEXTDLGCTL: UINT = 0x0028;
 /// #540 — per-monitor v2 프로세스라 창이 다른 배율의 모니터로 옮겨가거나 사용자가
 /// 배율을 바꾸면 이 메시지가 온다. `wParam` 하위 워드가 새 DPI, `lParam` 이 OS 가
 /// 제안하는 창 rect (화면 좌표) 다.
@@ -238,6 +241,18 @@ fn applyDialogFrameLook(hwnd: HWND) void {
 const WM_NCHITTEST: UINT = 0x0084;
 const HTCLIENT: LRESULT = 1;
 const HTCAPTION: LRESULT = 2;
+
+/// #884 — Tab 으로 본문에서 버튼으로 넘어간다. 여러 줄 `EDIT` 은 Tab 을 자기가 받고 부모에게
+/// `WM_NEXTDLGCTL` 을 보낸다. 표준 다이얼로그 창은 그것을 처리하지만 우리 창은 직접 만든
+/// 클래스라 처리하는 곳이 없었고, 그래서 포커스가 본문에 머물렀다.
+/// `lparam` 의 아래 word 가 0 이면 `wparam` 은 방향 (0 = 다음), 아니면 포커스를 줄 컨트롤이다.
+fn dialogNextControl(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) void {
+    const target: HWND = if ((lparam & 0xffff) != 0)
+        @ptrFromInt(wparam)
+    else
+        GetNextDlgTabItem(hwnd, GetFocus(), if (wparam != 0) 1 else 0);
+    if (target != null) _ = SetFocus(target);
+}
 
 /// #884 — 제목 줄이 없으니 창의 빈 자리를 잡고 끌어 옮기게 한다. 창 바탕을 제목 줄이라고
 /// 답하면 Windows 가 옮기기를 맡는다. STATIC 컨트롤 (아이콘 · 제목 · 구분선) 은 스스로
@@ -590,10 +605,12 @@ const ButtonSizes = struct { h: c_int, accept_w: c_int, secondary_w: c_int };
 
 fn dialogButtonSizes(metrics: TextMetrics, dpi: UINT) ButtonSizes {
     const min_w = scaled(@intCast(ui_metrics.DIALOG_BUTTON_MIN_WIDTH_PT), dpi);
+    // 버튼이 둘이면 긴 쪽에 맞춰 같은 폭이다 (Linux `dialogButtonWidth` 와 같은 규칙).
+    const w = @max(min_w, @max(metrics.accept_w, metrics.secondary_w));
     return .{
         .h = scaled(@intCast(ui_metrics.DIALOG_BUTTON_HEIGHT_PT), dpi),
-        .accept_w = @max(min_w, metrics.accept_w),
-        .secondary_w = @max(min_w, metrics.secondary_w),
+        .accept_w = w,
+        .secondary_w = w,
     };
 }
 
@@ -1040,6 +1057,10 @@ fn scrollWndProc(hwnd: HWND, msg: UINT, wparam: WPARAM, lparam: LPARAM) callconv
     if (msg == WM_CLOSE) {
         scroll_result = false;
         scroll_done = true;
+        return 0;
+    }
+    if (msg == WM_NEXTDLGCTL) {
+        dialogNextControl(hwnd, wparam, lparam);
         return 0;
     }
     if (msg == WM_NCHITTEST) return dialogHitTest(hwnd, wparam, lparam);
@@ -1586,20 +1607,7 @@ fn showScrollableTextLabeled(gpa: std.mem.Allocator, title: []const u8, body: []
     if (SetWindowTextW(ctx.controls.body, body_w.ptr) == 0) return null;
     _ = SendMessageW(ctx.controls.body, EM_SETSEL, 0, 0);
 
-    ctx.controls.ok = CreateWindowExW(
-        0,
-        std.unicode.utf8ToUtf16LeStringLiteral("BUTTON"),
-        std.unicode.utf8ToUtf16LeStringLiteral(messages.button_ok),
-        WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
-        0,
-        0,
-        0,
-        0,
-        hwnd,
-        @ptrFromInt(IDOK),
-        hinstance,
-        null,
-    ) orelse return null;
+    // #884 — 보조 버튼을 먼저 만든다. Tab 순서가 만든 순서라서, 화면의 왼쪽 → 오른쪽과 같아진다.
     if (confirm) {
         // #655 — 안내 다이얼로그는 이 자리에 `Open Config` 를 세운다. 기본은 `Cancel`.
         const secondary = scrollSecondaryLabel(ctx.secondary_label);
@@ -1618,6 +1626,20 @@ fn showScrollableTextLabeled(gpa: std.mem.Allocator, title: []const u8, body: []
             null,
         ) orelse return null;
     }
+    ctx.controls.ok = CreateWindowExW(
+        0,
+        std.unicode.utf8ToUtf16LeStringLiteral("BUTTON"),
+        std.unicode.utf8ToUtf16LeStringLiteral(messages.button_ok),
+        WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
+        0,
+        0,
+        0,
+        0,
+        hwnd,
+        @ptrFromInt(IDOK),
+        hinstance,
+        null,
+    ) orelse return null;
     setScrollFonts(ctx.controls, ctx.fonts);
     applyScrollLayout(hwnd, ctx.controls, layout);
 
@@ -1630,6 +1652,12 @@ fn showScrollableTextLabeled(gpa: std.mem.Allocator, title: []const u8, body: []
         if ((msg.message == WM_KEYDOWN or msg.message == WM_SYSKEYDOWN) and
             (msg.wParam == VK_RETURN or msg.wParam == VK_ESCAPE))
         {
+            // #884 — 포커스가 보조 버튼에 있으면 Enter 는 그 버튼을 누른다 (Windows 관례).
+            // 그 밖에는 예전대로 Enter 가 기본 버튼이다.
+            if (msg.wParam == VK_RETURN and ctx.controls.cancel != null and GetFocus() == ctx.controls.cancel) {
+                _ = SendMessageW(hwnd, WM_COMMAND, IDCANCEL, @bitCast(@intFromPtr(ctx.controls.cancel.?)));
+                continue;
+            }
             scroll_result = msg.wParam == VK_RETURN;
             scroll_done = true;
             continue;
@@ -2642,7 +2670,7 @@ test "#884 알약 — 가운데는 다 덮고, 네 귀퉁이는 비우고, 가�
     _ = pillCoverage(3, 3, 10, 40, 0);
 }
 
-test "#884 버튼 폭 — 못 잰 값은 가장 좁은 폭으로 가고, 긴 글자는 그만큼 넓다" {
+test "#884 버튼 폭 — 못 잰 값은 가장 좁은 폭으로 가고, 두 버튼은 긴 쪽에 맞춰 같다" {
     for ([_]UINT{ 96, 144 }) |dpi| {
         const min_w = scaled(@intCast(ui_metrics.DIALOG_BUTTON_MIN_WIDTH_PT), dpi);
         const none = dialogButtonSizes(testMetrics(dpi), dpi);
@@ -2651,6 +2679,8 @@ test "#884 버튼 폭 — 못 잰 값은 가장 좁은 폭으로 가고, 긴 글
         try std.testing.expectEqual(scaled(@intCast(ui_metrics.DIALOG_BUTTON_HEIGHT_PT), dpi), none.h);
         var metrics = testMetrics(dpi);
         metrics.secondary_w = min_w + 40;
+        // 두 버튼은 긴 쪽에 맞춰 같은 폭이다.
         try std.testing.expectEqual(min_w + 40, dialogButtonSizes(metrics, dpi).secondary_w);
+        try std.testing.expectEqual(min_w + 40, dialogButtonSizes(metrics, dpi).accept_w);
     }
 }
