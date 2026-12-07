@@ -61,6 +61,7 @@ const sway_ipc = @import("sway_ipc.zig");
 const hyprland_ipc = @import("hyprland_ipc.zig");
 const signal_exit = @import("../../signal_exit.zig");
 const frame_wake = @import("../../frame_wake.zig");
+const frame_gate = @import("../../frame_gate.zig");
 const gsettings_hotkey = @import("gsettings_hotkey.zig");
 const shortcut_sync_linux = @import("../../shortcut_sync/linux.zig");
 const about = @import("../../about.zig");
@@ -1244,14 +1245,15 @@ const Client = struct {
     font_size: terminal_size.TerminalFontSize,
     session: ?session_core.SessionCore = null,
     shell_exited: std.atomic.Value(bool) = std.atomic.Value(bool).init(false),
-    needs_redraw: bool = false,
+    /// 그리기 게이트. 규칙은 세 host 공통이다 (`frame_gate.zig`, #887). 첫 그리기는 configure 가 연다.
+    gate: frame_gate.Gate = .{ .open = false },
     // Frame callback throttling (issue #196 — KDE Plasma 6 fractional scaling
     // 환경에서 타이핑마다 짧은 flicker). compositor 의 next-frame timing 에
     // commit 을 정렬해서 60Hz 보다 빠른 commit (fast typing 시) 을 차단. foot
     // / alacritty / wezterm 등 표준 Wayland client 패턴. `attachAndCommit` 가
     // commit 직전 `wl_surface.frame(id)` request 보내고 `awaiting_frame=true`
-    // 표시. 다음 `redraw` 호출은 `awaiting_frame` 면 skip (needs_redraw 는
-    // true 로 남아 다음 iter 에 재시도). `wl_callback.done` 도착 시 false.
+    // 표시. 다음 `redraw` 호출은 `awaiting_frame` 면 skip (게이트는
+    // 열린 채 남아 다음 iter 에 재시도). `wl_callback.done` 도착 시 false.
     frame_callback_id: u32 = 0,
     awaiting_frame: bool = false,
     active_buffer: ?SurfaceBuffer = null,
@@ -1756,10 +1758,6 @@ const Client = struct {
     /// scrollback 까지 선택 연장. 선택 종료(button release)에서 0 으로.
     sel_autoscroll_dir: i8 = 0,
     sel_autoscroll_next_ms: i64 = 0,
-    /// #376 — 직전 tick 의 blink 위상. 이 값이 **바뀌는 tick 에만** redraw 를
-    /// 요청한다. "화면에 blink 셀이 있다" 로 열면 매 tick(16ms) 그리게 되지만,
-    /// 위상 전환은 1초에 두 번뿐이라 추가 렌더가 초당 2프레임이다.
-    last_blink_phase: bool = false,
     /// L12-γ-3 — tab drag-and-drop reorder state. cross-platform
     /// `tab_interaction.DragState` — mac / win 공유. `handleTabBarClick`
     /// 의 본체 single-click 에서 `begin`, `handlePointerMotion` 에서 `move`
@@ -2306,20 +2304,15 @@ const Client = struct {
                 self.running = false;
                 break;
             }
-            if (self.session) |*session| {
-                if (session.drainOutputForRender()) {
-                    self.requestRedraw();
-                }
-            }
-            // #376 — blink 위상이 뒤집힌 **그 tick 에만**, 그리고 직전 프레임에
-            // blink 셀이 실제로 보였을 때만 요청한다. 둘을 함께 봐야 blink 이 없는
-            // 화면에서 공짜로 초당 2프레임을 낭비하지 않는다. dialog inner pump 는
-            // 터미널이 가려진 상태라 넣지 않는다 — 닫히면 이 루프가 다시 잡는다.
-            const blink_phase_now = ui_metrics.blinkFaintPhase(self.rt.nowMs());
-            if (blink_phase_now != self.last_blink_phase and self.renderer.saw_blink_cell) {
-                self.requestRedraw();
-            }
-            self.last_blink_phase = blink_phase_now;
+            // #887 — 출력 · blink 를 게이트에 넣는다 (`frame_gate.zig`, 세 host 공통).
+            // #376 — blink 는 위상이 뒤집힌 그 tick 에만, 직전 프레임에 blink 셀이 실제로
+            // 보였을 때만 연다. dialog inner pump 는 터미널이 가려진 상태라 넣지 않는다 —
+            // 닫히면 이 루프가 다시 잡는다.
+            _ = self.gate.tick(.{
+                .had_output = if (self.session) |*session| session.drainOutputForRender() else false,
+                .now_ms = self.rt.nowMs(),
+                .saw_blink_cell = self.renderer.saw_blink_cell,
+            });
             try self.maybeRedraw();
             // #193 — command menu 열림/닫힘 등 state 변화 후 mouse 안 움직여도 즉시
             // cursor 갱신. cached `last_cursor_shape` 비교라 no-op 자주.
@@ -2354,7 +2347,7 @@ const Client = struct {
         //   (`redraw` 의 `disableGpu`). 숨김 · configure 전 · frame callback 대기 · 버퍼 상한은
         //   Wayland 사건이 깨우지만, 이 경우는 깨울 사건이 없다.
         // - D-Bus 를 watch 로 잇지 못했다 — KDE hotkey 가 오는 길이 매 바퀴 긁는 것뿐이다.
-        const must_poll = (self.needs_redraw and !self.surface_hidden and self.configured and !self.awaiting_frame) or
+        const must_poll = (self.gate.open and !self.surface_hidden and self.configured and !self.awaiting_frame) or
             (self.dbus_session != null and !self.dbus_watches_installed);
         if (must_poll and (deadline < 0 or deadline > frame_poll_ms)) return frame_poll_ms;
         return deadline;
@@ -2643,7 +2636,7 @@ const Client = struct {
                 // 메뉴 동작). 안 하면 마우스로 건너뛴 뒤 ↑↓ 가 옛 위치에서 출발.
                 if (hover) |h| self.command_menu_focus = h;
                 self.tab_hover = .none;
-                self.needs_redraw = true;
+                self.gate.request();
             }
             return;
         }
@@ -2681,7 +2674,7 @@ const Client = struct {
         };
         if (new_hover != self.tab_hover) {
             self.tab_hover = new_hover;
-            self.needs_redraw = true;
+            self.gate.request();
         }
     }
 
@@ -3859,18 +3852,20 @@ const Client = struct {
     }
 
     fn requestRedraw(self: *Client) void {
-        self.needs_redraw = true;
+        self.gate.request();
     }
 
     fn maybeRedraw(self: *Client) !void {
-        if (!self.needs_redraw) return;
+        if (!self.gate.open) return;
         // #473 · #481 ② — Windows · macOS 의 frame tick 과 같은 자리다. Linux 는 tick 을
         // 기다리지 않고 **같은 poll 반복에서 바로** 그리므로 이 값이 0 에 가까워야 한다 —
         // 그래서 이 host 가 계측 자체의 대조군이 된다 (#473 본문 표).
         perf.noteFrameTick();
-        if (try self.redraw()) {
-            self.needs_redraw = false;
-        }
+        // 그리기 시작할 때 닫고, 못 그렸으면 (숨김 · configure 전 · frame callback 대기 ·
+        // 버퍼 상한 · GL 실패) 다시 연다. 그리는 도중의 요청은 닫은 뒤에 열려 남는다.
+        self.gate.begin();
+        errdefer self.gate.notDrawn();
+        if (!try self.redraw()) self.gate.notDrawn();
     }
 
     fn gridSize(self: *const Client) struct { cols: u16, rows: u16 } {
@@ -4246,7 +4241,7 @@ const Client = struct {
         if (!self.configured) return false;
         // issue #196: compositor 의 frame callback 받기 전엔 다음 commit skip
         // — fast typing 시 over-commit 차단 (60Hz 보다 빠르게 commit 안 함).
-        // `needs_redraw` 는 true 로 유지되어 callback 도착 후 다음 main loop
+        // 게이트는 열린 채 남아 (`maybeRedraw`) callback 도착 후 다음 main loop
         // iter 가 자연스럽게 redraw 진행.
         if (self.awaiting_frame) return false;
         self.applyPendingSize();
@@ -5336,7 +5331,7 @@ const Client = struct {
                 // IME 조합 글자는 키보드가 가는 pane (활성) 에만. #530 — IME preedit 이 없으면 dead key 조합 중 표시
                 // (`compose_preview`) 를 같은 자리에 (둘 다 있으면 IME 가 우선).
                 .preedit_utf8 = if (!is_active) "" else if (self.renderer.preedit_text.len > 0) self.renderer.preedit_text else self.renderer.compose_preview,
-                .blink_faint = self.last_blink_phase,
+                .blink_faint = self.gate.blink_phase,
                 .search = &t.search,
                 // #647 — hover 는 창에 하나뿐이라 활성 pane 에만 싣는다.
                 .link_hover = if (is_active) &self.link_hover else null,
@@ -5392,7 +5387,7 @@ const Client = struct {
             .menu_hints = &self.menu_hints,
             // #376 — main loop 의 blink 게이트가 방금 갱신한 값을 그대로 내린다. 렌더러가
             // 시계를 다시 읽으면 500 ms 경계에서 게이트와 화면이 갈릴 수 있다.
-            .blink_faint = self.last_blink_phase,
+            .blink_faint = self.gate.blink_phase,
             // #646 — 검색바는 활성 pane 의 상태를 비춘다. 배치는 바로 위에서 잰 값이다.
             .search_ui = search_bar.uiFrom(
                 &group.activeTab().search,
@@ -6460,7 +6455,7 @@ const Client = struct {
             self.text_input_enabled = false;
             self.enableTextInput() catch {};
         }
-        self.needs_redraw = true;
+        self.gate.request();
     }
 
     /// #544 — 마우스 chrome 의 `×` 가 부르는 자리. **탭바의 `×` 와 단일 탭 컨트롤 스트립의 `×`
@@ -6532,7 +6527,7 @@ const Client = struct {
             h.syncGrids();
         }
         pub fn layoutChanged(h: *LinuxActionHost) void {
-            h.client.needs_redraw = true;
+            h.client.gate.request();
         }
         /// `-size` 회차는 격자를 요청값에 고정한다. 글자가 커져 화면에 안 들어가면
         /// `guardRequestedGridFits` 가 실행을 끝내므로 글자 크기 단축키를 받지 않는다.
@@ -6610,7 +6605,7 @@ const Client = struct {
         } else {
             log.logPaneSeparatorUnchanged(d.node);
         }
-        self.needs_redraw = true;
+        self.gate.request();
     }
 
     /// #483 4b — 포인터 아래 pane 이 활성 pane 이 아니면 그 pane 으로 포커스를 옮기고 true. 분할선 위 ·
@@ -6626,7 +6621,7 @@ const Client = struct {
         self.sel_autoscroll_dir = 0;
         _ = session.setActivePane(id);
         log.logPaneFocusByClick(id);
-        self.needs_redraw = true;
+        self.gate.request();
         return true;
     }
 
@@ -6675,7 +6670,7 @@ const Client = struct {
             self.ensureSessionGrid() catch |err| {
                 log.appendLine("tab", "ensureSessionGrid after drain failed: {s}", .{@errorName(err)});
             };
-            self.needs_redraw = true;
+            self.gate.request();
         }
     }
 
@@ -6710,7 +6705,7 @@ const Client = struct {
                 if (tab_layout.scrollByArrow(layout_inputs, layout, .left)) |sx| {
                     self.tab_scroll_x = sx;
                     self.tab_scroll_override = true;
-                    self.needs_redraw = true;
+                    self.gate.request();
                 }
             },
             .right_arrow => {
@@ -6718,7 +6713,7 @@ const Client = struct {
                 if (tab_layout.scrollByArrow(layout_inputs, layout, .right)) |sx| {
                     self.tab_scroll_x = sx;
                     self.tab_scroll_override = true;
-                    self.needs_redraw = true;
+                    self.gate.request();
                 }
             },
             // #329 — MAX_TABS 도달 시 비활성 `+` 클릭은 완전 noop (dialog
@@ -6730,7 +6725,7 @@ const Client = struct {
                 self.commitPendingInput();
                 self.command_menu_open = !self.command_menu_open;
                 self.command_menu_hover = null;
-                self.needs_redraw = true;
+                self.gate.request();
             },
             .tab_area => {
                 const hit_index = tab_layout.hitTab(
@@ -6798,7 +6793,7 @@ const Client = struct {
         // 과 같은 좌표계. surface_x - tab_area_x + scroll_x.
         const world_x: f32 = px_f - layout.tab_area_x + self.tab_scroll_x;
         _ = self.tab_drag.move(@trunc(world_x));
-        self.needs_redraw = true;
+        self.gate.request();
     }
 
     /// L10-α — `text_input.enable()` + content_type + cursor_rect + commit 한
@@ -7030,14 +7025,14 @@ const Client = struct {
         }
         // IME 활성 시 wl_keyboard.key event 는 IME 로 raised 되어 우리한테 안
         // 온다. text_input event 만 들어오는 동안 다른 갱신 트리거가 없어
-        // `needs_redraw` 가 자동으로 안 켜진다. preedit 변화가 화면에 보이려면
+        // 그리기 게이트가 자동으로 안 열린다. preedit 변화가 화면에 보이려면
         // 명시 트리거 필수 — commit batch 면 PTY echo 가 다음 frame 을 어차피
         // 끌고 오지만 preedit 만 변하는 경우는 이 줄이 유일 트리거.
         //
         // #763 — 다만 **바뀐 것이 있을 때만** 켠다. fcitx5 는 키마다 preedit 이 빈 채로 batch 를
         // 보내는데, 그때마다 그리면 그 빈 프레임이 에코 commit 을 대신해 8.5 ms 늦춘다 (#763 ②).
         // 확정 글자의 화면 변화는 위 `queueInput` 과 에코가 맡는다.
-        if (preedit_changed or moved) self.needs_redraw = true;
+        if (preedit_changed or moved) self.gate.request();
     }
 
     /// #530 — 조합 중 표시에 dead key 문자를 덧붙인다 (`^` 다음 `´` 면 `^´`). 표시할 문자가
@@ -7053,7 +7048,7 @@ const Client = struct {
         // #242 — IME preedit 과 같은 규칙: 조합 중 표시도 사용자 입력이라 맨 아래로.
         // 표시가 늘었으니 viewport 와 무관하게 그린다.
         if (self.session) |*session| _ = session.scrollActiveToBottom();
-        self.needs_redraw = true;
+        self.gate.request();
     }
 
     /// #530 — 조합 중 표시를 지운다. 표시가 있었을 때만 다시 그린다.
@@ -7061,7 +7056,7 @@ const Client = struct {
         if (self.compose_preview_len == 0) return;
         self.compose_preview_len = 0;
         self.renderer.compose_preview = "";
-        self.needs_redraw = true;
+        self.gate.request();
     }
 
     /// #494 · #530 — 조합 중이던 dead key 를 버린다: 상태 기계와 화면 표시를 함께.
@@ -7379,7 +7374,7 @@ const Client = struct {
                         self.pending_commit.clearRetainingCapacity();
                         self.preedit_text.clearRetainingCapacity();
                         self.renderer.preedit_text = "";
-                        self.needs_redraw = true;
+                        self.gate.request();
                     },
                 }
                 switch (disp.target) {
@@ -7602,7 +7597,7 @@ const Client = struct {
         // #692 — 실행은 공통 처리부. 조합 정리는 각 액션이 `leaveShell` 훅으로 한다.
         var h = self.actionHost() orelse return;
         app_actions.runMenuCommand(&h, command);
-        self.needs_redraw = true;
+        self.gate.request();
     }
 
     /// #329 — 현재 viewport / scroll 기준의 menu View (renderer 와 같은 계산).
@@ -7624,7 +7619,7 @@ const Client = struct {
         self.command_menu_focus = null;
         self.command_menu_first = 0;
         self.command_menu_axis_remainder = 0;
-        self.needs_redraw = true;
+        self.gate.request();
     }
 
     fn commandMenuHit(self: *const Client, x: i32, y: i32) ?command_menu.Command {
@@ -7688,7 +7683,7 @@ const Client = struct {
                         focused,
                     );
                 }
-                self.needs_redraw = true;
+                self.gate.request();
             },
             .close => self.closeCommandMenu(),
             .activate => |command| {
@@ -7799,13 +7794,13 @@ const Client = struct {
         // #268 2b — 창 밖으로 나가면 hover 해제 (안 하면 강조 박스가 남음).
         if (self.tab_hover != .none) {
             self.tab_hover = .none;
-            self.needs_redraw = true;
+            self.gate.request();
         }
         // #334 재감사 — 메뉴 항목 hover 도 창 이탈 시 해제 (keyboard focus
         // 는 유지 — 표준 메뉴의 마지막 selection 기억과 동일).
         if (self.command_menu_hover != null) {
             self.command_menu_hover = null;
-            self.needs_redraw = true;
+            self.gate.request();
         }
         // #646 — 포인터가 창을 떠나면 "바에서 시작한 누름" 도 푼다. Wayland 는 leave 뒤의
         // 뗌이 우리에게 오지 않을 수 있어, 안 풀면 터미널 마우스가 영영 죽는다.
@@ -7813,13 +7808,13 @@ const Client = struct {
         // #646 — 검색바 컨트롤 hover 도 같은 이유로 푼다.
         if (self.search_hover != null) {
             self.search_hover = null;
-            self.needs_redraw = true;
+            self.gate.request();
         }
         // #647 — 링크 hover 도 같은 이유로 푼다. 안 풀면 **창을 떠난 뒤에도 밑줄이 남는다**
         // (2026-09-15 Linux 실기 — 216 px 이 그대로 있었다). 창 안에서 링크 밖 칸으로 옮기는
         // 것은 `motion` 이 와서 이미 풀리고, 빠지는 것은 이 경로뿐이다.
         // macOS `tildazMouseExited` 가 `g_link_hover.clear` 를 부르는 것과 같다.
-        if (self.link_hover.clear(self.allocator)) self.needs_redraw = true;
+        if (self.link_hover.clear(self.allocator)) self.gate.request();
     }
 
     /// wl_pointer.motion(time, surface_x_fixed, surface_y_fixed). 좌표 = logical.
@@ -7850,7 +7845,7 @@ const Client = struct {
             const new_hover: ?search_bar.Control = if (v) |vv| search_bar.hit(vv, hx, hy) else null;
             if (new_hover != self.search_hover) {
                 self.search_hover = new_hover;
-                self.needs_redraw = true;
+                self.gate.request();
             }
             if (v) |vv| if (search_bar.contains(vv, hx, hy)) return;
         }
@@ -7868,7 +7863,7 @@ const Client = struct {
         // #483 4c — 분할선 드래그 중: 좌표만 기억하고 고스트를 다시 그린다. 트리는 놓을 때.
         if (self.sep_drag) |*d| {
             d.px = if (d.axis == .side_by_side) self.pointer_x_px else self.pointer_y_px;
-            self.needs_redraw = true;
+            self.gate.request();
             return;
         }
 
@@ -8046,7 +8041,7 @@ const Client = struct {
                         const py_pt = @as(f32, @floatFromInt(self.pointer_y_px)) / s;
                         if (command_menu.hitScrollIndicator(menu_view, px_pt, py_pt)) |dir| {
                             self.command_menu_first = command_menu.scrollStep(menu_view, dir == .down);
-                            self.needs_redraw = true;
+                            self.gate.request();
                             return;
                         }
                     }
@@ -8087,7 +8082,7 @@ const Client = struct {
                             self.commitPendingInput();
                             self.command_menu_open = !self.command_menu_open;
                             self.command_menu_hover = null;
-                            self.needs_redraw = true;
+                            self.gate.request();
                             return;
                         },
                         else => {},
@@ -8104,7 +8099,7 @@ const Client = struct {
                 if (self.separatorUnderPointer()) |s| {
                     self.commitPendingInput();
                     self.sep_drag = .{ .node = s.node, .axis = s.axis, .px = if (s.axis == .side_by_side) self.pointer_x_px else self.pointer_y_px };
-                    self.needs_redraw = true;
+                    self.gate.request();
                     return;
                 }
                 // #483 4b — 다른 pane 을 눌렀으면 먼저 그 pane 으로 포커스를 옮기고, 그 pane 기준으로
@@ -8308,7 +8303,7 @@ const Client = struct {
                 const next = command_menu.scrollStep(self.commandMenuView(), down);
                 if (next == self.command_menu_first) break;
                 self.command_menu_first = next;
-                self.needs_redraw = true;
+                self.gate.request();
                 steps += if (down) @as(i64, -1) else 1;
             }
             return;
@@ -8732,7 +8727,7 @@ const Client = struct {
 
         tab.render_state.update(self.allocator, &tab.terminal) catch return;
         const changed = self.link_hover.update(self.allocator, &tab.render_state, probe) catch return;
-        if (changed) self.needs_redraw = true;
+        if (changed) self.gate.request();
     }
 
     /// 포인터 아래 링크의 URL. 없으면 `null`. 판정을 먼저 갱신하므로 포인터를 움직이지 않고
@@ -10027,7 +10022,7 @@ const Client = struct {
         while (!self.configured and tries < 64) : (tries += 1) {
             self.readAndDispatch() catch break;
         }
-        self.needs_redraw = true;
+        self.gate.request();
         _ = self.redraw() catch |err| {
             log.appendLine("dialog", "swapMainSurface: redraw failed: {s}", .{@errorName(err)});
         };
@@ -11462,7 +11457,7 @@ fn linuxOutputFull(userdata: ?*anyopaque) void {
 
 fn linuxTabInvalidate(host: *tab_actions.Host) void {
     const client: *Client = @ptrCast(@alignCast(host.user_data.?));
-    client.needs_redraw = true;
+    client.gate.request();
 }
 
 /// `tab_actions.copyActiveSelection` 이 고른 텍스트를 Wayland clipboard 로 넘긴다 (#692 — 예전에는

@@ -62,10 +62,6 @@ pub const App = struct {
     /// 아니라 **탭 수가 1↔2 로 바뀔 때마다 다시 정해야** 해서 (탭바가 세로 공간을
     /// 먹거나 돌려준다) App 이 요청을 들고 있어야 한다.
     grid: ?run_options.Grid = null,
-    /// #376 — 직전 tick 의 blink 위상. 이 값이 **바뀌는 프레임에만** 렌더 게이트를
-    /// 연다. "화면에 blink 셀이 있다" 로 열면 매 tick(16ms) 그리게 되지만, 위상
-    /// 전환은 1초에 두 번뿐이라 추가 렌더가 초당 2프레임이다.
-    last_blink_phase: bool = false,
     /// 탭 drag-and-drop reorder state. cross-platform `tab_interaction.DragState`
     /// — macOS `g_drag` / Linux `tab_drag` 와 같은 모듈.
     tab_drag: tab_interaction.DragState = .{},
@@ -476,7 +472,7 @@ pub const App = struct {
         pub fn syncAfterTabCountChange(h: ActionHost) void {
             h.app.syncGeometryAfterTabCountChange();
         }
-        /// 다시 그리기는 `wndProc` 이 tick 이 아닌 모든 메시지에서 이미 연다 (`Window.needs_render`) —
+        /// 다시 그리기는 `wndProc` 이 tick 이 아닌 모든 메시지에서 이미 연다 (`Window.gate`) —
         /// 다른 host 와 같은 자리에서 부르도록 둔다.
         ///
         /// 커서는 다시 정해야 한다. `WM_SETCURSOR` 는 마우스가 움직일 때만 와서, 분할 · 검색바처럼
@@ -812,21 +808,24 @@ pub const App = struct {
             // #386 ② — 화면이 바뀌지 않았으면 GPU 작업 (render + present) 을 건너뛴다.
             // macOS #255 Phase 2 동등. 이전에는 출력이 없을 때도 `true` 라 **유휴에도 매
             // 프레임 그렸다** — 출력 0 인 10 초 동안 588 프레임 전부 그린 것이 #386 의 ②다.
-            // `needs_render` 는 `wndProc` 이 프레임 tick 이 아닌 모든 메시지에서 연다
+            // 게이트는 `wndProc` 이 프레임 tick 이 아닌 모든 메시지에서 연다
             // (window.zig). **이것이 렌더를 줄이는 유일한 게이트다** (#388).
-            const should_render = had_output or self.window.needs_render;
+            //
+            // #887 — 출력 · blink 도 게이트에 넣는다 (`frame_gate.zig`, 세 host 공통). 이
+            // tick 이 그리지 못해도 이유가 남아 다음 tick 이 그린다.
+            //
+            // #376 — blink 는 위상이 뒤집힌 그 프레임에만, 직전 프레임에 blink 셀이 실제로
+            // 보였을 때만 연다 (`Gate.tick`).
+            const want_render = self.window.gate.tick(.{
+                .had_output = had_output,
+                .now_ms = self.rt.nowMs(),
+                .saw_blink_cell = r.saw_blink_cell,
+            });
             // #770 — 예전에는 IME preedit 이 열려 있는 동안 매 tick 그렸다 (`force_render`). 그
             // 우회가 막던 #164 회귀의 원인은 **throttle** 이었고 #388 에서 지웠다. 지금은
             // `WM_IME_COMPOSITION` 이 `wndProc` 에서 게이트를 열어 주므로 필요 없고, 남겨 두면
             // 조합하는 동안 clock 이 잠들지 못하고 주사율만큼 그린다 (macOS 실측: 조합을 연 채
             // 3 초에 384 번). 한글 · 일본어 IME 로 preedit 이 즉시 따라오는지는 #770 Windows 실기에서 본다.
-
-            // #376 — blink 위상이 뒤집힌 **그 프레임에만**, 그리고 직전 프레임에
-            // blink 셀이 실제로 보였을 때만 연다. 둘을 함께 봐야 blink 이 없는
-            // 화면에서 공짜로 초당 2프레임을 낭비하지 않는다.
-            const blink_phase_now = ui_metrics.blinkFaintPhase(self.rt.nowMs());
-            const blink_tick = blink_phase_now != self.last_blink_phase and r.saw_blink_cell;
-            self.last_blink_phase = blink_phase_now;
 
             // #117 — 활성 탭이 viewport 에 보이도록 scroll 갱신. drag 중인 동안은
             // handleDragMove 가 직접 auto-scroll 하므로 skip. 사용자 화살표
@@ -844,13 +843,11 @@ pub const App = struct {
             // 1:1 이다). 그릴지 정하기 전에 물으면 유휴 프레임이 카운트만 먹고 present 를
             // 안 해서 카운트가 영영 안 돌아오고, 몇 프레임 뒤부터 화면이 멈춘다.
             //
-            // **`needs_render` 를 지우지 않는 것도 핵심이다** — 아래 게이트를 통과했을
-            // 때만 닫는다. 여기서 닫으면 "그릴 이유가 있었는데 안 그린" 프레임의 이유가
-            // 사라져, 다음 출력이 올 때까지 화면이 멈춘다.
+            // **건너뛴 tick 은 게이트를 닫지 않는다** — 아래에서 그리기로 했을 때만 닫는다.
+            // 이유는 위 `tick` 이 이미 게이트에 넣어서, 다음 tick 이 다시 묻고 그린다 (#887).
             //
             // waitable 이 없는 경로 (legacy DISCARD · DirectComposition) 는 `frameReady`
             // 가 항상 true 라 동작이 이 이슈 이전과 완전히 같다.
-            const want_render = should_render or blink_tick;
             // #439 — 그릴 것이 없으면 유휴다. read thread 가 이 값을 보고 통보 여부를 정한다
             // (`Window.notifyPtyOutput` — 폭포에서 통보하면 사양 A 드레인이 굶는다).
             self.window.frame_idle.store(!want_render, .release);
@@ -869,7 +866,7 @@ pub const App = struct {
             if (swap_ready) {
                 // 그리기로 했으니 게이트를 닫는다. 렌더 중에 도착한 메시지는 큐에 있다가
                 // 이 프레임 뒤에 처리되면서 다시 열므로 변화를 놓치지 않는다.
-                self.window.needs_render = false;
+                self.window.gate.begin();
                 // 탭바 + 터미널 함께 렌더 (glClear는 renderTabBar에 포함).
                 // count<=1 이면 tab_bar_h=0 → 렌더러가 탭바 자체를 그리지 않고
                 // 터미널 영역만 (#127 — 단일 탭에서 cell 영역 reserve 안 함).
@@ -944,7 +941,7 @@ pub const App = struct {
                             .preedit_utf8 = if (is_active and !search_focused_now) self.window.activePreeditSlice() else &.{},
                             // #376 — 위쪽 게이트가 이미 구한 위상을 그대로 내린다. 렌더러가
                             // 시계를 다시 읽으면 500 ms 경계에서 둘이 갈릴 수 있다.
-                            .blink_faint = blink_phase_now,
+                            .blink_faint = self.window.gate.blink_phase,
                             .search = &t.search,
                             // #647 — hover 는 창에 하나뿐이라 활성 pane 에만 싣는다.
                             .link_hover = if (is_active) &self.link_hover else null,

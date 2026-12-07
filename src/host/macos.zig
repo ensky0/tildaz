@@ -54,6 +54,7 @@ const log = @import("../log.zig");
 const key_tool = @import("../key_tool.zig");
 const perf = @import("../perf.zig");
 const frame_wake = @import("../frame_wake.zig");
+const frame_gate = @import("../frame_gate.zig");
 const instance_context = @import("../instance_context.zig");
 const instances = @import("../instances.zig");
 
@@ -596,13 +597,10 @@ var g_pending_close_mutex: std.Io.Mutex = .init;
 /// 셋 다 아니고 화면 표시까지 확정(frameWasPresented)되면 그 frame 의 render 작업을
 /// skip(GPU 안 씀) — displayLink 는 visible 동안 계속 돌아 다음 변화를 다음 frame 이
 /// 즉시 잡는다. 입력 핸들러·renderFrameTick 모두 main thread 라 atomic 불필요.
-/// init=true(첫 프레임). requestRender() 로 set, render 후 clear.
-var g_needs_render: bool = true;
-
-/// #376 — 직전 tick 의 blink 위상. 이 값이 **바뀌는 프레임에만** 렌더 게이트를
-/// 연다. "화면에 blink 셀이 있다" 로 열면 매 vsync 그리게 돼 #255 의 절전이
-/// 사라지지만, 위상 전환은 1초에 두 번뿐이라 추가 렌더가 초당 2프레임이다.
-var g_last_blink_phase: bool = false;
+/// init=열림(첫 프레임). requestRender() 로 열고, 그리기 시작할 때 닫는다.
+///
+/// 규칙은 세 host 공통이다 (`frame_gate.zig`, #887). blink 위상 (#376) 도 여기가 기억한다.
+var g_gate: frame_gate.Gate = .{};
 
 /// #245 — drag-select auto-scroll (mac). 선택 드래그 중 포인터가 grid 위/아래 경계
 /// 밖이면 방향(-1=위/older, +1=아래/newer, 0=비활성) + 마지막 drag px 저장. 60fps
@@ -664,7 +662,7 @@ var g_host: tab_actions.Host = .{
 
 fn macHostInvalidate(_: *tab_actions.Host) void {
     // #763 — 탭 전환 · reset 같은 탭 동작이 화면을 바꾼다. displayLink 는 vsync 마다 불리지만
-    // 그리기 게이트 (`g_needs_render`) 가 닫혀 있으면 그리지 않는다. 예전에는 단축키가 지나는
+    // 그리기 게이트 (`g_gate`) 가 닫혀 있으면 그리지 않는다. 예전에는 단축키가 지나는
     // `commitPendingInput` 의 요청에 우연히 기대고 있었다.
     requestRender();
 }
@@ -5264,7 +5262,7 @@ fn macOutputFull(_: ?*anyopaque) void {
 /// #770 — display link 가 유휴로 멈춰 있으면 다시 켠다. 그릴 것이 생기는 길은 전부 여기를
 /// 지나야 한다 — 플래그만 세우면 다음 vsync 가 오지 않아 화면이 안 바뀐다.
 fn requestRender() void {
-    g_needs_render = true;
+    g_gate.request();
     wakeFrameClock();
 }
 
@@ -5385,22 +5383,23 @@ fn renderFrameTick() void {
     // 반환값은 활성 탭 본문 또는 어느 탭이든 제목이 바뀌어 현재 화면 redraw가
     // 필요한지 나타낸다. 비활성 탭 본문만 바뀌면 parse하되 GPU render는 생략한다.
     const had_output = g_session.drainOutputForRender();
-    // 렌더 게이트: ① PTY 출력 ② 로컬 UI 변화(g_needs_render) ③ autoscroll
+    // 렌더 게이트: ① PTY 출력 ② 로컬 UI 변화(`requestRender`) ③ autoscroll
     // ④ blink 위상 전환 (#376).
     //
     // #770 — 예전에는 조합 (preedit) 이 열려 있는 동안 매 vsync 그렸다 (`g_preedit_len > 0`).
     // 그리기 요청 게이트가 생기기 전 (#245 시절 `renderTimerFire`) 의 잔재다. #763 이 조합 표시가
     // 바뀌는 자리마다 `requestRender` 를 부르게 해서 더 필요 없고, 남겨 두면 한글을 치는 동안
     // display link 가 멈추지 못하고 120 fps 로 그린다.
-    const force_render = did_autoscroll;
-    // #376 — 위상이 뒤집힌 **그 프레임에만**, 그리고 직전 프레임에 blink 셀이
-    // 실제로 보였을 때만 연다. 둘을 함께 봐야 blink 이 없는 화면에서 공짜로
-    // 초당 2프레임을 낭비하지 않는다.
-    const blink_phase_now = ui_metrics.blinkFaintPhase(g_rt.nowMs());
-    const blink_tick = blink_phase_now != g_last_blink_phase and
-        (if (g_renderer) |r| r.saw_blink_cell else false);
-    g_last_blink_phase = blink_phase_now;
-    if (!had_output and !force_render and !g_needs_render and !blink_tick) {
+    //
+    // #887 — 이유를 모두 게이트에 넣는다 (`frame_gate.zig`, 세 host 공통). blink 는 위상이
+    // 뒤집힌 그 프레임에만, 직전 프레임에 blink 셀이 실제로 보였을 때만 연다 (#376).
+    const want_render = g_gate.tick(.{
+        .had_output = had_output,
+        .now_ms = g_rt.nowMs(),
+        .saw_blink_cell = if (g_renderer) |r| r.saw_blink_cell else false,
+        .force = did_autoscroll,
+    });
+    if (!want_render) {
         // 변화 없음(idle) → 비싼 render 작업(GPU encode/present) skip. displayLink
         // 는 계속 돌므로 다음 출력/입력은 다음 frame 이 즉시 잡는다(별도 wake 불필요).
         // 단 show 직후 화면 표시(합성)가 확정되기 *전* 이면 skip 하지 않고 정적
@@ -5419,7 +5418,7 @@ fn renderFrameTick() void {
         }
         // 표시 미확정 → fall through 해 한 프레임 더 그림(present handler 재부착).
     } else {
-        g_needs_render = false;
+        g_gate.begin();
     }
     // #439 — 여기부터는 실제로 그린다 = 타이머가 이미 화면을 몰고 있다. 통보를 멈춘다.
     g_frame_idle.store(false, .release);
@@ -5515,7 +5514,7 @@ fn renderFrameTick() void {
             .is_active = is_active,
             // #376 — 위쪽 게이트가 이미 구한 위상을 그대로 내린다. 렌더러가 시계를 다시
             // 읽으면 500 ms 경계에서 둘이 갈릴 수 있다.
-            .blink_faint = blink_phase_now,
+            .blink_faint = g_gate.blink_phase,
         });
     }
     // 분할선 · amber · 드래그 고스트 (Linux 와 같은 규칙). 고스트는 트리 복사본에 놓아 본 자리 —
@@ -5559,7 +5558,10 @@ fn renderFrameTick() void {
     );
     // #769 — 표시 대상이 다 잡혀 있어 렌더러가 이 프레임을 미뤘다. 게이트는 위에서 이미 닫았으니
     // 다시 열어야 다음 vsync 가 그린다 (display link 는 이 프레임에서 이미 켜져 있다).
-    if (g_renderer.?.takeFrameDeferred()) requestRender();
+    if (g_renderer.?.takeFrameDeferred()) {
+        g_gate.notDrawn();
+        wakeFrameClock();
+    }
 
     // #255 · #591 — 예전에는 "이번 frame 에 처음 본 글리프는 다음 frame 에 올라간다" (2-frame)
     // 라 atlas 가 dirty 면 한 frame 을 더 요청했다. 이제 `endFrame` 이 본문 · 탭 atlas 를 모두

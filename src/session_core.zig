@@ -2462,7 +2462,7 @@ pub const SessionCore = struct {
     /// 반환값은 **"화면이 바뀌었나" 하나**다. *"출력이 밀렸으니 이 프레임은 건너뛴다"*
     /// 는 판단을 여기서 하지 않는다 — 밀린 출력은 그릴 이유이지 안 그릴 이유가 아니다.
     /// 렌더를 줄이는 게이트는 #386 ② 의 "안 바뀌면 안 그린다" 하나뿐이다 (host 쪽
-    /// `needs_render` / `g_needs_render` / `needs_redraw`).
+    /// `frame_gate.Gate`).
     ///
     /// #388 — 이전에는 Windows 만 이 함수 대신 `prepareActiveFrame` 을 거쳤고, 그 안에
     /// **밀린 출력이 있으면 직전 렌더 8 ms 안이면 렌더를 건너뛰는** throttle 이 있었다

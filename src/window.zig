@@ -7,6 +7,7 @@ const log = @import("log.zig");
 const messages = @import("messages.zig");
 const paths = @import("paths.zig");
 const perf = @import("perf.zig");
+const frame_gate = @import("frame_gate.zig");
 const dwrite_font = @import("font/windows/font.zig");
 const font_spec = @import("font/spec.zig");
 const terminal_size = @import("font/terminal_size.zig");
@@ -551,7 +552,7 @@ pub const Window = struct {
     frame_clock_wake: ?*anyopaque = null,
     /// #772 — 마지막으로 IME 에 알린 caret 사각형. 같으면 다시 알리지 않는다 (`imeSetCaretArea`).
     ime_caret_area: ?RECT = null,
-    /// #386 ② — 유휴 렌더 게이트. macOS `g_needs_render` · Linux `needs_redraw` 동등.
+    /// #386 ② — 유휴 렌더 게이트. macOS `g_gate` · Linux `Client.gate` 동등.
     ///
     /// **기본이 "그린다"** 이다 (`true` 로 시작하고 `wndProc` 이 프레임 tick 이 아닌 모든
     /// 메시지에서 연다). macOS 처럼 20 여 곳에 `requestRender()` 를 흩으면 한 곳만 빠져도
@@ -559,8 +560,9 @@ pub const Window = struct {
     /// 지나므로 **범위로 열고 tick 만 막는** 편이 안전하다. 한 프레임 더 그리는 쪽으로
     /// 치우쳐도 유휴에는 tick 말고 오는 메시지가 없어서 절전 효과는 그대로다.
     ///
-    /// 렌더한 프레임에서 `app_controller` 가 clear 한다.
-    needs_render: bool = true,
+    /// 규칙 (이유를 게이트에 모으고, 그리기 시작할 때 닫는다) 은 세 host 공통이다
+    /// (`frame_gate.zig`, #887). `app_controller` 의 `onRender` 가 쓴다.
+    gate: frame_gate.Gate = .{},
     /// 사용자가 윈도우 닫기를 요청 (Alt+F4 / 시스템 메뉴 / WM_CLOSE) 했을 때
     /// 호출. true 반환 = 종료 진행 (DestroyWindow), false 반환 = 종료 취소.
     /// macOS `applicationShouldTerminate:` 와 같은 역할 (#116). 다중 탭 confirm
@@ -1591,13 +1593,13 @@ pub const Window = struct {
         if (self.resize_fn) |resize_fn| resize_fn(self.userdata);
     }
 
-    /// #386 ② — 다음 프레임을 그리게 한다. `needs_render` 주석 참고.
+    /// #386 ② — 다음 프레임을 그리게 한다. `gate` 주석 참고.
     ///
     /// #770 — clock 이 유휴로 잠들어 있으면 깨운다. 게이트를 여는 길은 전부 여기를 지나므로
     /// (`wndProc` 이 tick 이 아닌 메시지마다 · 앱의 액션 · 유휴 드레인 · `show`), 깨우는 자리도
     /// 하나다.
     pub fn requestRender(self: *Window) void {
-        self.needs_render = true;
+        self.gate.request();
         self.wakeFrameClock();
     }
 

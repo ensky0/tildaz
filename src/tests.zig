@@ -20,6 +20,7 @@ test "aggregate root imports every common and native-host test module" {
     _ = @import("desktop_setup.zig");
     _ = @import("exe_path.zig");
     _ = @import("frame_wake.zig");
+    _ = @import("frame_gate.zig");
     _ = @import("desktop_setup/autostart_notice.zig");
     _ = @import("dialog.zig");
     _ = @import("dialog_fit.zig");
