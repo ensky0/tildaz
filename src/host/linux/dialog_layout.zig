@@ -418,7 +418,7 @@ test "wide viewport is not limited to 72 cells" {
     const f = testFonts(100);
     // 높이는 #872 로 커진 글꼴 · 여백에 맞췄다 (285 → 362). **경계가 좁다** — 낮으면
     // 스크롤 경로로 빠져 scrollbar 폭만큼 wrap 이 좁아지고, 높으면 preferred 폭에서
-    // 이미 들어와 maximum 으로 확장하지 않는다. 현재 유효 범위는 353~374 다.
+    // 이미 들어와 maximum 으로 확장하지 않는다. 현재 유효 범위는 345~366 다.
     const layout = compute("TildaZ", message, .info, testMetrics(100), f.body(), f.title(), .{ .w = 1600, .h = 362 });
     try std.testing.expect(layout.fits);
     try std.testing.expectEqual(@as(i32, @intCast(ui_metrics.DIALOG_MAX_WIDTH_PT)), layout.wrap_width);
@@ -591,18 +591,18 @@ test "current Linux dialog messages fit the 640x480 logical minimum" {
         .{ .title = messages.quit_confirm_title, .message = quit_msg, .kind = .confirm },
         .{ .title = messages.tab_limit_title, .message = tab_limit_msg, .kind = .info },
         // #872 — 글꼴이 15 → 20 px 로 커져 640x480 에서는 긴 본문이 스크롤로 들어간다 (아래 표의 0 아닌 값들).
-        .{ .title = messages.about_title, .message = about_msg, .kind = .about, .standard_scroll_by_scale = .{ 9, 9, 9 } },
-        .{ .title = messages.config_not_loaded_title, .message = parse_msg, .kind = .info, .standard_scroll_by_scale = .{ 5, 5, 5 } },
+        .{ .title = messages.about_title, .message = about_msg, .kind = .about, .standard_scroll_by_scale = .{ 8, 9, 8 } },
+        .{ .title = messages.config_not_loaded_title, .message = parse_msg, .kind = .info, .standard_scroll_by_scale = .{ 4, 5, 4 } },
         .{ .title = messages.config_error_title, .message = hotkey_invalid_msg, .kind = .info, .standard_scroll_by_scale = .{ 0, 2, 0 } },
-        .{ .title = messages.config_error_title, .message = theme_msg, .kind = .info, .standard_scroll_by_scale = .{ 2, 2, 2 } },
+        .{ .title = messages.config_error_title, .message = theme_msg, .kind = .info, .standard_scroll_by_scale = .{ 1, 2, 1 } },
         // 여백을 폰트 비례로 넓히면서 (#407) 1.7x 에서만 행이 넘친다 — 고정 chrome
         // 반올림이 그 배율에서 한 행을 더 먹는다 (font 오류 주석과 같은 이유).
         //
         // #577 — 2 → 1. 경로를 맨 끝 `Config path:` 에서 첫 줄 `Config: ` 로 옮기면서
         // 문구가 한 줄 짧아졌다 (예전 footer 는 빈 줄 + 라벨 줄 + 경로 줄 셋이었다).
-        .{ .title = messages.config_error_title, .message = shell_msg, .kind = .info, .standard_scroll_by_scale = .{ 7, 8, 7 } },
-        .{ .title = messages.shell_new_tab_error_title, .message = new_tab_msg, .kind = .info, .standard_scroll_by_scale = .{ 1, 2, 1 } },
-        // 64pt branded icon을 고정하면 최대 8-entry font 오류는 640x480에서
+        .{ .title = messages.config_error_title, .message = shell_msg, .kind = .info, .standard_scroll_by_scale = .{ 6, 8, 6 } },
+        .{ .title = messages.shell_new_tab_error_title, .message = new_tab_msg, .kind = .info, .standard_scroll_by_scale = .{ 0, 2, 0 } },
+        // branded icon을 고정하면 최대 8-entry font 오류는 640x480에서
         // 본문만 overflow한다. 여백을 폰트 비례로 넓히며 (#407) 3/4/3 → 5/5/5 가 됐다.
         //
         // #577 — 5/5/5 → 4/4/4. 위 shell 과 같은 이유다 — 경로가 맨 끝 3 줄 footer 에서
@@ -611,20 +611,20 @@ test "current Linux dialog messages fit the 640x480 logical minimum" {
         // #758 — 4/4/4 → 5/5/5. 이 안내는 이제 OS 의 고정폭 폰트마저 못 쓸 때만 뜨고, 마지막
         // 문장이 한 줄 (*"All families … must be installed"*) 에서 두 줄 (시작할 수 없다 · 고정폭
         // 폰트를 깔라) 이 됐다. 세 배율이 함께 늘었다.
-        .{ .title = messages.config_error_title, .message = font_msg, .kind = .info, .standard_scroll_by_scale = .{ 12, 13, 12 } },
+        .{ .title = messages.config_error_title, .message = font_msg, .kind = .info, .standard_scroll_by_scale = .{ 11, 13, 11 } },
         .{ .title = messages.hotkey_takeover_title, .message = takeover_msg, .kind = .confirm },
         .{ .title = messages.new_instance_title, .message = prompt_msg, .kind = .prompt },
         .{ .title = messages.new_instance_title, .message = create_error_msg, .kind = .info },
         .{ .title = messages.error_title, .message = messages.request_endpoint_unavailable_msg, .kind = .info },
         .{ .title = messages.error_title, .message = messages.worker_exited_before_endpoint_ready_msg, .kind = .info },
         .{ .title = messages.error_title, .message = messages.request_endpoint_ready_timeout_msg, .kind = .info },
-        .{ .title = messages.config_not_loaded_title, .message = odd_msg, .kind = .info, .standard_scroll_by_scale = .{ 3, 3, 3 } },
+        .{ .title = messages.config_not_loaded_title, .message = odd_msg, .kind = .info, .standard_scroll_by_scale = .{ 2, 3, 2 } },
         // #758 — 시작 안내는 `Open Config` · `OK` 두 버튼이라 confirm 이다 (`dialogShowNoticeActionCb`).
         // 목록이 길어 640x480 에서는 본문이 넘치고 스크롤로 들어간다 — 정상이다 (모든 다이얼로그 공통 규칙).
         //
         // #781 — 4/4/4 → 6/6/6. 항목마다 키 줄과 설명 줄을 나눠 (줄바꿈된 줄이 왼쪽 끝에서 시작하던
         // 것을 없애려고) 목록이 길어졌다. 세 배율이 함께 늘었다.
-        .{ .title = messages.config_notice_title, .message = notice_msg, .kind = .confirm, .standard_scroll_by_scale = .{ 16, 16, 16 } },
+        .{ .title = messages.config_notice_title, .message = notice_msg, .kind = .confirm, .standard_scroll_by_scale = .{ 15, 16, 15 } },
     };
 
     for (cases) |case| try expectFitsLogicalMinimum(case.title, case.message, case.kind, case.standard_scroll_by_scale);

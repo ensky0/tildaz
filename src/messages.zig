@@ -173,7 +173,7 @@ pub const about_format =
     \\config: {s}
     \\log   : {s}
     \\{s}
-    \\https://github.com/ensky0/tildaz
+    \\https://tildaz.dev
 ;
 /// #682 — About 의 Tip 블록. 키는 실제 `[keys]` 바인딩에서 온다 (메뉴 hint 와 같은 글자).
 /// 바인딩이 없는 줄은 뺀다 — 없는 단축키를 안내하지 않는다. 둘 다 없으면 블록이 빈다.

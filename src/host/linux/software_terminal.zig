@@ -3287,7 +3287,7 @@ test "#213 about dialog paint — scale 1.7 + 긴 multi-line + URL" {
         \\  Ctrl+Shift+P opens config in default editor.
         \\  Ctrl+Shift+L opens log.
         \\
-        \\https://github.com/ensky0/tildaz
+        \\https://tildaz.dev
     ;
 
     const layout = r.computeDialogLayout(title, msg, .info, null, 1920, 1080);

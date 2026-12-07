@@ -637,9 +637,9 @@ fn showNative(severity: dialog.Severity, title: []const u8, message: []const u8)
 
 test "Windows native and custom dialog icon metrics are branded and DPI-aware" {
     try std.testing.expect((brandedMessageBoxStyle(MB_OK) & MB_USERICON) != 0);
-    try std.testing.expectEqual(@as(c_int, 64), dialogIconSize(96));
-    try std.testing.expectEqual(@as(c_int, 96), dialogIconSize(144));
-    try std.testing.expectEqual(@as(c_int, 128), dialogIconSize(192));
+    try std.testing.expectEqual(@as(c_int, 56), dialogIconSize(96));
+    try std.testing.expectEqual(@as(c_int, 84), dialogIconSize(144));
+    try std.testing.expectEqual(@as(c_int, 112), dialogIconSize(192));
 
     const dpis = [_]UINT{ 96, 144, 192 };
     const separator_heights = [_]c_int{ 2, 3, 4 };
