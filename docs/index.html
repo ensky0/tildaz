@@ -241,6 +241,24 @@
           </tbody>
         </table>
       </div>
+      <div class="perf-renders">
+        <p class="perf-renders-lede"><strong>A number only counts if the terminal drew the right thing.</strong> This is the mixed CJK and emoji workload on macOS, as each terminal left the screen.</p>
+        <div class="render-grid perf-render-grid">
+          <figure class="render-card">
+            <a href="benchmarks/renders/#macos-cjk"><img src="benchmarks/renders/macos/cjk-tildaz-crop.png" alt="TildaZ drawing the mixed CJK and emoji workload" loading="lazy" width="560" height="380"></a>
+            <figcaption><strong>TildaZ</strong><span class="render-verdict ok">Correct</span></figcaption>
+          </figure>
+          <figure class="render-card">
+            <a href="benchmarks/renders/#macos-cjk"><img src="benchmarks/renders/macos/cjk-ghostty-crop.png" alt="Ghostty drawing the mixed CJK and emoji workload" loading="lazy" width="560" height="380"></a>
+            <figcaption><strong>Ghostty</strong><span class="render-verdict ok">Correct</span></figcaption>
+          </figure>
+          <figure class="render-card">
+            <a href="benchmarks/renders/#macos-cjk"><img src="benchmarks/renders/macos/cjk-alacritty-crop.png" alt="Alacritty drawing the mixed CJK and emoji workload" loading="lazy" width="560" height="380"></a>
+            <figcaption><strong>Alacritty</strong><span class="render-verdict issue">Monochrome ❤️ · skin tone as a box · family split into people</span></figcaption>
+          </figure>
+        </div>
+        <p class="perf-renders-more"><a href="benchmarks/renders/">See what every terminal drew, on each OS →</a></p>
+      </div>
       <ul class="perf-notes">
         <li><strong>Read each column on its own.</strong> Linux and Windows are the same dual-boot laptop, so those two columns differ only in host implementation. macOS is a different machine, so reading straight across a row mixes in a CPU difference.</li>
         <li>Built ReleaseFast with SIMD, on AC power, with a 32,767-line scrollback. The output starts one second after the window is ready, as in a window that is already open. Every figure is the trimmed mean of five runs.</li>

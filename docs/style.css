@@ -637,6 +637,42 @@ td {
   text-decoration: underline;
 }
 
+/* Home page: three screenshots under the throughput table, linking to the
+   renders page. Reuses .render-grid / .render-card from that page. */
+.perf-renders {
+  margin: 26px 0 0;
+}
+
+.perf-renders-lede {
+  max-width: 760px;
+  margin: 0 0 14px;
+  color: var(--muted);
+}
+
+.perf-renders-lede strong {
+  color: var(--ink);
+}
+
+.render-grid.perf-render-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (max-width: 760px) {
+  .render-grid.perf-render-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.perf-renders-more {
+  margin: 14px 0 0;
+  font-weight: 600;
+}
+
+.perf-renders-more a {
+  color: var(--forest);
+  text-decoration: underline;
+}
+
 /* Benchmarks page: one section per OS. TildaZ's column and row get a faint
    tint, and the best value in a row or column is bold amber. */
 .bench-os h3 {
@@ -758,6 +794,11 @@ td {
 .render-os-nav small {
   color: var(--muted);
   font-size: 0.75rem;
+}
+
+/* Deep links from the home page land on a workload heading. */
+.bench-os h3[id] {
+  scroll-margin-top: 84px;
 }
 
 .render-sample {
