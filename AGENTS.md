@@ -1233,6 +1233,17 @@ tool\render-ab-shot\render-ab-shot_windows.ps1 … -NewTab        # Ctrl+Shift+T
   - 일부러 만들려면 관리자 PowerShell 에서 `FontCache` 서비스를 멈추고
     `%WINDIR%\ServiceProfiles\LocalService\AppData\Local\FontCache\*FontCache*.dat` 를 지운 뒤 다시 켜요. 서비스가 도는 동안은
     파일 이름 앞에 `~` 가 붙고 멈추면 떨어져서, `~FontCache-*` 로 지우면 아무것도 안 지워져요 (오류도 안 나요).
+- **판이 둘 이상이면 `-File` 이 아니라 `-Command` 로 불러요.** `powershell -File … -Bins a,b` 는 쉼표를 배열로 나누지 않아
+  `바이너리 없음: a,b` 로 멈춰요. `powershell -Command "& toolender-ab-shotender-ab-shot_windows.ps1 … -Bins 'a','b'"` 로 불러요
+  (2026-12-07 · [#887](https://github.com/ensky0/tildaz/issues/887)).
+- **빈 화면 캡처는 파일 크기로 먼저 갈려요.** 88x33 창에서 `render-test` 는 130 KB 쯤이고 빈 화면은 7 KB 쯤이에요.
+  #887 (swap chain 이 준비 안 돼 건너뛴 프레임을 다시 그리지 않던 결함) 이 9 장 중 2 장을 그렇게 만들었어요. 두 판에서 다
+  나와서 판 차이로 읽을 뻔했어요. `render-test` 는 스스로 UTF-8 로 바꾸고 기다리므로 `.cmd` 래퍼 없이 `-Screen` 에 바로 줘도 돼요.
+- **`-e` 화면에서 기다릴 때 `timeout /t` 을 쓰지 않아요.** 기다리지 않고 바로 끝나서 창이 0.1 초 만에 닫혀요. `ping -n <초+1> 127.0.0.1 >nul`
+  을 써요. #887 의 유휴 측정 첫 회차가 그래서 통째로 무효였어요 — 3 초 판과 13 초 판의 값이 같아 통과로 읽힐 뻔했어요.
+  창이 실제로 산 시간은 로그의 `show window` 와 `shell exited` 시각으로 확인해요.
+- **유휴 · blink 때 그린 횟수는 종료 덤프로 재요.** `-e` 창은 끝날 때 perf 덤프를 남겨요. 화면을 찍고 3 초 · 13 초 기다리는 두 판의
+  `render calls` 차이가 10 초 동안 그린 횟수예요 (유휴 0 · blink `ESC[5m` 화면 20).
 - **`-e` 회차는 config 를 만들지도 hotkey 를 등록하지도 않아요** (`global hotkey not registered (stress run)`) — 사용자의
   `F1` 과 충돌하지 않고 `config_9.toml` 도 남지 않아요. 로그는 `%APPDATA%\tildaz\tildaz_stress.log` (개발 빌드는 `%APPDATA%\tildaz-dev\`) 예요. 단축키가
   필요한 회차 (`-NewTab`) 만 `config_0.toml` 을 복사해 `config_9.toml` 을 잠깐 만들고 (`auto_start = false`) 끝나면 지워요.

@@ -89,7 +89,10 @@ jobs:
       - name: Cache zig build outputs
         uses: actions/cache@v6
         with:
-          path: .zig-cache
+          # 로컬 · 글로벌 두 폴더 (#889 — 같은 폴더면 zig 빌드 실행기가 죽는다. action 파일 머리).
+          path: |
+            .zig-cache
+            .zig-global-cache
           key: zig-build-${{ matrix.name }}-${{ hashFiles('build.zig.zon', 'build.zig') }}-${{ github.sha }}
           # 접두사는 **의존성 해시까지** 만 둔다. 여기에 `zig-build-<os>-` 를 더하면
           # `build.zig.zon` 이 바뀐 회차 (= zig 버전 · 의존성 변경) 가 **옛 캐시를 통째로
@@ -135,4 +138,4 @@ jobs:
       - name: Report zig cache size
         if: ${{ always() }}
         shell: bash
-        run: du -sh .zig-cache 2>/dev/null || echo "(no .zig-cache)"
+        run: du -sh .zig-cache .zig-global-cache 2>/dev/null || echo "(no zig cache)"

@@ -60,7 +60,7 @@ jobs:
           fetch-depth: 1
 
       # zig 설치는 `.github/actions/setup-zig` 한 벌 (#607) — 버전은 build.zig.zon 에서 읽는다. zig 캐시는
-      # 세 OS 모두 checkout 안의 `.zig-cache` 라 Windows 도 같은 D: 드라이브다 ([#704](https://github.com/ensky0/tildaz/issues/704) — #80 의 cross-drive
+      # 세 OS 모두 checkout 안의 `.zig-cache` · `.zig-global-cache` 라 Windows 도 같은 D: 드라이브다 ([#704](https://github.com/ensky0/tildaz/issues/704) — #80 의 cross-drive
       # convertPathArg assert 가 생기지 않는다). 자세한 이력은 action 파일 머리에 있다.
       - uses: ./.github/actions/setup-zig   # 버전은 build.zig.zon (#607)
 
