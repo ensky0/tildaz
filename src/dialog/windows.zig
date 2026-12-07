@@ -167,8 +167,7 @@ const VK_LWIN: usize = 0x5B;
 const VK_RWIN: usize = 0x5C;
 const WS_VISIBLE: DWORD = 0x10000000;
 const WS_CHILD: DWORD = 0x40000000;
-const WS_CAPTION: DWORD = 0x00C00000;
-const WS_SYSMENU: DWORD = 0x00080000;
+const WS_POPUP: DWORD = 0x80000000;
 const WS_TABSTOP: DWORD = 0x00010000;
 const WS_BORDER: DWORD = 0x00800000;
 const WS_VSCROLL: DWORD = 0x00200000;
@@ -208,8 +207,44 @@ const tildaz_icon_resource: ?*const anyopaque = @ptrFromInt(1);
 
 /// 두 다이얼로그 창이 같은 frame 을 쓴다 — 예전엔 두 함수가 각자 지역 상수로
 /// 들고 있었다. `AdjustWindowRectExForDpi` 에 넘기는 값이라 한 곳에 둔다.
-const dialog_frame_style: DWORD = WS_CAPTION | WS_SYSMENU;
+///
+/// #884 — 제목 줄 · 닫기 버튼 · 테두리가 없는 창이다 (`WS_POPUP`). Linux · macOS 의
+/// 다이얼로그가 틀 없는 둥근 상자라서 맞췄다. 닫기는 버튼 · Esc · Alt+F4 로 하고,
+/// 옮기기는 `dialogHitTest` 가 맡는다. 둥근 모서리는 `applyDialogFrameLook` 이 청한다.
+const dialog_frame_style: DWORD = WS_POPUP;
 const dialog_frame_ex_style: DWORD = WS_EX_TOPMOST;
+
+// dwmapi.h (SDK 10.0.28000) 의 값이다. 둘 다 Windows 11 (build 22000) 부터 있고, 그 전
+// 판은 `E_INVALIDARG` 를 돌려준다 — 그때는 각진 모서리로 남는다.
+const HRESULT = c_long;
+extern "dwmapi" fn DwmSetWindowAttribute(HWND, DWORD, *const anyopaque, DWORD) callconv(.c) HRESULT;
+const DWMWA_WINDOW_CORNER_PREFERENCE: DWORD = 33;
+const DWMWA_BORDER_COLOR: DWORD = 34;
+const DWMWCP_ROUND: DWORD = 2;
+const DWMWA_COLOR_NONE: DWORD = 0xFFFFFFFE;
+
+/// #884 — 틀 없는 창의 모서리를 둥글게, 테두리 선을 없게 청한다. MS 문서가 틀 없는 창을
+/// "opt-in 대상" 으로 적고 *"a hint to the system and does not guarantee rounding"* 이라고
+/// 한다 (Apply rounded corners in desktop apps). 그래서 결과를 보지 않는다.
+fn applyDialogFrameLook(hwnd: HWND) void {
+    const corner: DWORD = DWMWCP_ROUND;
+    _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner, @sizeOf(DWORD));
+    const border: DWORD = DWMWA_COLOR_NONE;
+    _ = DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &border, @sizeOf(DWORD));
+}
+
+const WM_NCHITTEST: UINT = 0x0084;
+const HTCLIENT: LRESULT = 1;
+const HTCAPTION: LRESULT = 2;
+
+/// #884 — 제목 줄이 없으니 창의 빈 자리를 잡고 끌어 옮기게 한다. 창 바탕을 제목 줄이라고
+/// 답하면 Windows 가 옮기기를 맡는다. STATIC 컨트롤 (아이콘 · 제목 · 구분선) 은 스스로
+/// `HTTRANSPARENT` 를 답해 이 창으로 넘어오므로 그 위에서도 끌린다. 본문 EDIT 과 버튼은
+/// 자기가 받아서 글자 선택 · 누르기가 그대로다.
+fn dialogHitTest(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) LRESULT {
+    const hit = DefWindowProcW(hwnd, WM_NCHITTEST, wparam, lparam);
+    return if (hit == HTCLIENT) HTCAPTION else hit;
+}
 
 fn scaled(value: c_int, dpi: UINT) c_int {
     return @intCast(@divTrunc(@as(i64, value) * dpi + 48, 96));
@@ -794,6 +829,7 @@ fn scrollWndProc(hwnd: HWND, msg: UINT, wparam: WPARAM, lparam: LPARAM) callconv
         scroll_done = true;
         return 0;
     }
+    if (msg == WM_NCHITTEST) return dialogHitTest(hwnd, wparam, lparam);
     if (msg == WM_DPICHANGED) {
         // 우리 다이얼로그일 때만 다시 놓는다. 같은 클래스로 만드는 inset 측정용
         // scratch 창 (`dialogEditHorizontalInset`) 도 이 프로시저를 쓰므로 hwnd 를
@@ -1268,6 +1304,7 @@ fn showScrollableTextLabeled(gpa: std.mem.Allocator, title: []const u8, body: []
         null,
     ) orelse return null;
     defer _ = DestroyWindow(hwnd);
+    applyDialogFrameLook(hwnd);
     ctx.hwnd = hwnd;
     // owner 를 다이얼로그가 닫힐 때까지 비활성으로 둔다 — 이것이 modal 이다 (#567).
     //
@@ -1512,6 +1549,8 @@ fn promptWndProc(hwnd: HWND, msg: UINT, wparam: WPARAM, lparam: LPARAM) callconv
         prompt_ok = false;
         prompt_done = true;
         return 0;
+    } else if (msg == WM_NCHITTEST) {
+        return dialogHitTest(hwnd, wparam, lparam);
     } else if (msg == WM_DPICHANGED) {
         // `scrollWndProc` 와 같은 규칙 — 우리 창일 때만 다시 놓는다.
         if (prompt_ctx) |*ctx| {
@@ -2047,6 +2086,7 @@ pub fn promptHotkey(rt: Runtime, allocator: std.mem.Allocator, title: []const u8
         null,
     ) orelse return null;
     defer _ = DestroyWindow(hwnd);
+    applyDialogFrameLook(hwnd);
     ctx.hwnd = hwnd;
     // #870 — 캡처 창에서 입력기를 뗀다. 이 창에는 글자를 넣는 칸이 없고, 읽어야 하는 것은
     // 눌린 키 자체다. 한국어 · 일본어 IME 가 켜진 채면 Windows 가 키 메시지의 가상 키를
