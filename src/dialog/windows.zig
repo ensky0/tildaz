@@ -57,6 +57,7 @@ extern "imm32" fn ImmAssociateContext(HWND, ?*anyopaque) callconv(.c) ?*anyopaqu
 extern "user32" fn GetKeyNameTextW(c_long, [*]WCHAR, c_int) callconv(.c) c_int;
 extern "user32" fn GetKeyboardLayout(DWORD) callconv(.c) ?*anyopaque;
 extern "user32" fn SetFocus(HWND) callconv(.c) HWND;
+extern "user32" fn HideCaret(HWND) callconv(.c) c_int;
 extern "user32" fn GetMessageW(*MSG, HWND, UINT, UINT) callconv(.c) c_int;
 extern "user32" fn TranslateMessage(*const MSG) callconv(.c) c_int;
 extern "user32" fn DispatchMessageW(*const MSG) callconv(.c) LRESULT;
@@ -187,9 +188,14 @@ const OPAQUE: c_int = 2;
 const CLEARTYPE_QUALITY: DWORD = 5;
 const FW_NORMAL: c_int = 400;
 const FW_SEMIBOLD: c_int = 600;
+const FW_BOLD: c_int = 700;
 const IDC_ARROW: ?*const anyopaque = @ptrFromInt(32512);
 const EM_SETSEL: UINT = 0x00B1;
 const EM_GETRECT: UINT = 0x00B2;
+const EM_SETMARGINS: UINT = 0x00D3;
+const EC_LEFTMARGIN: WPARAM = 0x0001;
+const EC_RIGHTMARGIN: WPARAM = 0x0002;
+const EN_SETFOCUS: WPARAM = 0x0100;
 const STM_SETIMAGE: UINT = 0x0172;
 const IMAGE_ICON: UINT = 1;
 const LR_DEFAULTCOLOR: UINT = 0;
@@ -485,7 +491,7 @@ fn dialogEditHorizontalInset(hinstance: HINSTANCE, parent_class: [*:0]const WCHA
         hinstance,
         null,
     ) orelse return null;
-    setControlFont(edit, font);
+    setBodyEditFont(edit, font);
 
     var formatting = RECT{ .left = 0, .top = 0, .right = 0, .bottom = 0 };
     _ = SendMessageW(edit, EM_GETRECT, 0, @bitCast(@intFromPtr(&formatting)));
@@ -769,6 +775,25 @@ fn setControlFont(control: HWND, font: HFONT) void {
     _ = SendMessageW(control, WM_SETFONT, @intFromPtr(font.?), 1);
 }
 
+/// #884 — 본문 `EDIT` 의 글꼴을 정하고 좌우 여백을 0 으로 둔다. 기본 여백이 있으면 본문이
+/// 제목 · 구분선보다 안쪽에서 시작한다 (Linux · macOS 는 같은 선이다). `WM_SETFONT` 가 여백을
+/// 글꼴 기준으로 되돌리므로 글꼴을 정한 **뒤에** 보낸다. 폭을 재는 숨은 `EDIT`
+/// (`dialogEditHorizontalInset`) 도 이 함수를 써야 잰 폭과 실제 폭이 같다.
+fn setBodyEditFont(edit: HWND, font: HFONT) void {
+    if (edit == null) return;
+    setControlFont(edit, font);
+    _ = SendMessageW(edit, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, 0);
+}
+
+/// #884 — 읽기 전용 본문에 깜빡이는 커서를 보이지 않는다. `EDIT` 은 포커스를 받을 때 커서를
+/// 만들고 잃을 때 없애므로, 받을 때마다 한 번 숨긴다. 선택 강조와 복사는 그대로다.
+fn hideBodyCaret(wparam: WPARAM, lparam: LPARAM) bool {
+    if (((wparam >> 16) & 0xffff) != EN_SETFOCUS) return false;
+    const edit: HWND = @ptrFromInt(@as(usize, @bitCast(lparam)));
+    _ = HideCaret(edit);
+    return true;
+}
+
 fn rgb(r: u8, g: u8, b: u8) DWORD {
     return @as(DWORD, r) | (@as(DWORD, g) << 8) | (@as(DWORD, b) << 16);
 }
@@ -915,7 +940,7 @@ fn createScrollFonts(dpi: UINT) ScrollFonts {
         .title = createDialogFont(dpi, ui_metrics.DIALOG_TITLE_FONT_PT, FW_NORMAL),
         .body = createDialogFont(dpi, ui_metrics.DIALOG_BODY_FONT_PT, FW_NORMAL),
         // #884 — 버튼 글자는 본문 크기 · 약간 굵게다 (Linux 는 본문 크기 · 굵게).
-        .button = createDialogFont(dpi, ui_metrics.DIALOG_BODY_FONT_PT, FW_SEMIBOLD),
+        .button = createDialogFont(dpi, ui_metrics.DIALOG_BODY_FONT_PT, FW_BOLD),
     };
 }
 
@@ -934,7 +959,7 @@ fn destroyScrollFonts(fonts: ScrollFonts) void {
 
 fn setScrollFonts(controls: ScrollControls, fonts: ScrollFonts) void {
     setControlFont(controls.title, fonts.title);
-    setControlFont(controls.body, fonts.body);
+    setBodyEditFont(controls.body, fonts.body);
     setControlFont(controls.ok, fonts.button);
     setControlFont(controls.cancel, fonts.button);
 }
@@ -992,6 +1017,7 @@ var scroll_inline_action: ?*const fn () void = null;
 
 fn scrollWndProc(hwnd: HWND, msg: UINT, wparam: WPARAM, lparam: LPARAM) callconv(.c) LRESULT {
     if (msg == WM_COMMAND) {
+        if (hideBodyCaret(wparam, lparam)) return 0;
         const id = wparam & 0xffff;
         if (id == IDOK) {
             scroll_result = true;
@@ -1124,8 +1150,10 @@ fn scrollLayout(
     const win_w = client_w + frame.w;
     const win_h = client_h + frame.h;
     const icon_size = dialogIconSize(dpi);
+    // #884 — 버튼은 늘 가운데다 (Linux 와 같다). 둘이면 보조 버튼이 왼쪽이다.
+    const pair_w = buttons.secondary_w + dialog_button_gap_px(dpi) + buttons.accept_w;
     const ok_x = if (confirm)
-        client_w - margin - buttons.accept_w
+        @divTrunc(client_w - pair_w, 2) + pair_w - buttons.accept_w
     else
         @divTrunc(client_w - buttons.accept_w, 2);
 
@@ -1689,7 +1717,7 @@ fn createPromptFonts(dpi: UINT) PromptFonts {
         .title = createDialogFont(dpi, ui_metrics.DIALOG_TITLE_FONT_PT, FW_NORMAL),
         .body = createDialogFont(dpi, ui_metrics.DIALOG_BODY_FONT_PT, FW_NORMAL),
         .capture = createDialogFont(dpi, ui_metrics.DIALOG_CAPTURE_FONT_PT, FW_SEMIBOLD),
-        .button = createDialogFont(dpi, ui_metrics.DIALOG_BODY_FONT_PT, FW_SEMIBOLD),
+        .button = createDialogFont(dpi, ui_metrics.DIALOG_BODY_FONT_PT, FW_BOLD),
     };
 }
 
@@ -1707,7 +1735,7 @@ fn destroyPromptFonts(fonts: PromptFonts) void {
 
 fn setPromptFonts(controls: PromptControls, fonts: PromptFonts) void {
     setControlFont(controls.title, fonts.title);
-    setControlFont(controls.message, fonts.body);
+    setBodyEditFont(controls.message, fonts.body);
     setControlFont(controls.capture, fonts.capture);
     setControlFont(controls.status, fonts.body);
     setControlFont(controls.cancel, fonts.button);
@@ -1735,6 +1763,7 @@ fn promptControls() PromptControls {
 
 fn promptWndProc(hwnd: HWND, msg: UINT, wparam: WPARAM, lparam: LPARAM) callconv(.c) LRESULT {
     if (msg == WM_COMMAND) {
+        if (hideBodyCaret(wparam, lparam)) return 0;
         const id = wparam & 0xffff;
         if (id == IDOK) {
             if (!promptAccept()) return 0;
@@ -2075,8 +2104,10 @@ fn promptLayout(
     const button_y = status_y + status_h + gap;
     const client_h = button_y + button_h + bottom;
     const client_w = margin + content_w + margin;
-    const create_x = client_w - margin - buttons.accept_w;
-    const cancel_x = create_x - dialog_button_gap_px(dpi) - buttons.secondary_w;
+    // #884 — 두 버튼을 가운데에 둔다 (`scrollLayout` 과 같다).
+    const pair_w = buttons.secondary_w + dialog_button_gap_px(dpi) + buttons.accept_w;
+    const cancel_x = @divTrunc(client_w - pair_w, 2);
+    const create_x = cancel_x + buttons.secondary_w + dialog_button_gap_px(dpi);
     const win_w = client_w + frame.w;
     const win_h = client_h + frame.h;
     const icon_size = dialogIconSize(dpi);
@@ -2454,6 +2485,10 @@ test "#540 본문 다이얼로그 배치는 어느 배율에서도 화면 안에
         try std.testing.expect(layout.ok.y + layout.ok.h <= layout.client_h);
         try std.testing.expect(layout.cancel.x >= 0);
         try std.testing.expect(layout.cancel.x + layout.cancel.w <= layout.ok.x);
+        // #884 — 두 버튼은 가운데다. 왼쪽 · 오른쪽 남는 폭이 같다 (홀수면 1 px 차이).
+        const left_gap = layout.cancel.x;
+        const right_gap = layout.client_w - (layout.ok.x + layout.ok.w);
+        try std.testing.expect(@abs(left_gap - right_gap) <= 1);
 
         // 세로 순서 — 아이콘 → 제목 → 구분선 → 본문 → 버튼.
         try std.testing.expect(layout.icon.y + layout.icon.h <= layout.title.y);
@@ -2526,6 +2561,10 @@ test "#540 핫키 캡처 다이얼로그도 같은 규칙을 지킨다" {
         try std.testing.expect(layout.create.x + layout.create.w <= layout.client_w);
         try std.testing.expect(layout.cancel.x >= 0);
         try std.testing.expect(layout.cancel.x + layout.cancel.w <= layout.create.x);
+        // #884 — 두 버튼은 가운데다.
+        const left_gap = layout.cancel.x;
+        const right_gap = layout.client_w - (layout.create.x + layout.create.w);
+        try std.testing.expect(@abs(left_gap - right_gap) <= 1);
         try std.testing.expect(layout.create.y + layout.create.h <= layout.client_h);
     }
 }
