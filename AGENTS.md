@@ -3177,7 +3177,7 @@ GitHub 이 **OS 최신 2 개 버전만** 지원하므로 핀은 주기적으로 
 ## AUR `tildaz-bin` — 릴리즈가 나가면 CI 가 고쳐요 ([#862](https://github.com/ensky0/tildaz/issues/862))
 
 AUR 은 Arch 사용자가 `yay -S tildaz-bin` 으로 까는 곳이에요. 패키지는 Release 의 Linux tarball 을 받아 사용자 기기에서 묶어요.
-그래서 Arch aarch64 `.pkg.tar.zst` 가 없어도 x86_64 · aarch64 둘 다 돼요.
+Arch 패키지 (`.pkg.tar.zst`) 를 받지 않아도 x86_64 · aarch64 둘 다 돼요.
 
 - PKGBUILD 틀은 [`dist/linux/aur/PKGBUILD`](dist/linux/aur/PKGBUILD) 예요. 판과 sha256 두 줄만 자리표시예요.
 - [`dist/linux/aur/update.sh`](dist/linux/aur/update.sh) 가 sha256 을 받아 채우고, `.SRCINFO` 를 만들고, 한 번 묶어 본 뒤 push 해요.
