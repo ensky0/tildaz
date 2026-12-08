@@ -458,11 +458,16 @@ const read_retry_max = 16;
 /// #744 — master 가 EOF (`read` 0 · 오류 — Linux 는 slave 를 쥔 프로세스가 다 사라지면 `EIO`) 로
 /// 끝나면 `eof_cb` 를 부른다. shutdown pipe 로 멈출 때는 출력이 끝난 것이 아니라 부르지 않는다.
 ///
-/// #839 — master 는 non-blocking 이다 (`Pty.init`). `poll` 로 깬 뒤 읽을 수 있는 만큼 읽고, 읽을
-/// 때마다 넘긴다. `EAGAIN` 이 나오면 그 깨움 뒤 `read_retry_threshold` 이상 읽었을 때만
+/// #839 — master 는 non-blocking 이다 (`Pty.init`). `poll` 로 깬 뒤 읽을 수 있는 만큼 읽는다.
+/// `EAGAIN` 이 나오면 그 깨움 뒤 `read_retry_threshold` 이상 읽었을 때만
 /// `read_retry_max` 번까지 바로 다시 읽는다. macOS 에서 처리량이 두 배 가까이 오른다 — 잠들고
 /// 깨는 왕복이 상한이던 자리다 (SPEC §13.6). 다시 보기를 `poll(…, 0)` 으로 하면 이 효과가
 /// 사라진다 (실측) — 그래서 `read` 를 직접 부른다.
+///
+/// #893 — 읽은 것은 `buf` 에 모았다가 `poll` 로 돌아가기 직전이나 `buf` 가 찼을 때 한 번에
+/// 넘긴다 (ghostty 1.4.0 `ReadThread` 와 같은 64 KiB). Linux 커널은 줄마다 끊어 주어 읽을 때마다
+/// 넘기면 `hangul` 에서 평균 137 byte 씩 약 400 만 번 넘겼고, 받는 쪽의 호출 비용이 처리량을
+/// 깎았다 (모으면 512 MiB `hangul` +4.3 %). macOS 는 이득도 손해도 없다 (SPEC §13.6).
 fn readLoop(master_fd: posix.fd_t, shutdown_fd: posix.fd_t, callback: Pty.ReadCallback, eof_cb: ?Pty.ExitCallback, userdata: ?*anyopaque) void {
     var buf: [65536]u8 = undefined;
     var fds = [_]posix.pollfd{
@@ -479,6 +484,11 @@ fn readLoop(master_fd: posix.fd_t, shutdown_fd: posix.fd_t, callback: Pty.ReadCa
         var retries: usize = 0;
         // 한 번 깨운 뒤 `buf.len` 을 읽으면 `poll` 로 돌아간다 — 출력이 끊이지 않아도 위의
         // shutdown 확인 (#223) 을 지나게.
+        //
+        // #893 — `since_wake` 가 곧 모은 양이다. 이 블록을 어떻게 떠나든 (`poll` 로 돌아감 ·
+        // `buf` 가 참 · EOF · 오류) 모은 것을 먼저 넘긴다. 타이핑 에코는 1 KiB 보다 작아 바로
+        // `EAGAIN` → `poll` 로 가므로 늦어지지 않는다.
+        defer if (since_wake > 0) callback(buf[0..since_wake], userdata);
         while (since_wake < buf.len) {
             // #160/#254 — poll 대기 (idle) 는 계측 밖, read 복사 시간만.
             // #394 로 **Windows 도 같은 범위**다 (`terminal/windows/pty.zig` 의 readLoop
@@ -487,7 +497,7 @@ fn readLoop(master_fd: posix.fd_t, shutdown_fd: posix.fd_t, callback: Pty.ReadCa
             // `calls` · `bytes` 는 남는다 — 같은 범위이되 Windows 가 과소 계상이다.
             // #839 — `EAGAIN` 으로 끝난 읽기는 세지 않는다.
             const t0 = perf.now();
-            const rc = posix.system.read(master_fd, &buf, buf.len);
+            const rc = posix.system.read(master_fd, buf[since_wake..].ptr, buf.len - since_wake);
             if (sysFailed(rc)) switch (posix.errno(rc)) {
                 .INTR => continue,
                 .AGAIN => {
@@ -502,7 +512,6 @@ fn readLoop(master_fd: posix.fd_t, shutdown_fd: posix.fd_t, callback: Pty.ReadCa
             if (n == 0) break :wait;
             retries = 0;
             since_wake += n;
-            callback(buf[0..n], userdata);
         }
     }
     if (eof_cb) |cb| cb(userdata);
