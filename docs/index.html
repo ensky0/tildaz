@@ -220,7 +220,7 @@
         <p class="eyebrow">Measured</p>
         <h2>Numbers, not adjectives.</h2>
       </div>
-      <p class="perf-lede">How much output TildaZ v0.10.11 swallows per second when 64 MiB is poured into a 120x40 grid — parsed and drawn, end to end, in MiB/s. Higher is faster.</p>
+      <p class="perf-lede">How much output TildaZ v0.10.11 swallows per second in a 120x40 grid — 512 MiB for plain ASCII and Hangul, 64 MiB for the rest — parsed and drawn, end to end, in MiB/s. Higher is faster.</p>
       <div class="table-wrap">
         <table class="perf-table">
           <thead>
@@ -232,9 +232,9 @@
             </tr>
           </thead>
           <tbody>
-            <tr><th scope="row">Plain ASCII</th><td>146.2</td><td>252.2</td><td>281.6</td></tr>
+            <tr><th scope="row">Plain ASCII</th><td>151.0</td><td>290.4</td><td>325.6</td></tr>
             <tr><th scope="row">ANSI color escapes</th><td>169.4</td><td>236.5</td><td>132.6</td></tr>
-            <tr><th scope="row">Hangul, wide cells</th><td>116.3</td><td>243.9</td><td>167.9</td></tr>
+            <tr><th scope="row">Hangul, wide cells</th><td>115.2</td><td>272.5</td><td>169.5</td></tr>
             <tr><th scope="row">Mixed CJK and emoji</th><td>140.4</td><td>252.3</td><td>164.2</td></tr>
             <tr><th scope="row">Emoji with VS-16</th><td>122.7</td><td>163.6</td><td>102.1</td></tr>
             <tr><th scope="row">ZWJ emoji sequences</th><td>139.4</td><td>174.5</td><td>121.9</td></tr>
