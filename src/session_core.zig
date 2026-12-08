@@ -40,6 +40,10 @@ const RingBuffer = struct {
     producer_waiting: std.atomic.Value(bool) = std.atomic.Value(bool).init(false),
     /// futex 를 쓰려고 담는다 (`WriteQueue.io` 와 같은 이유). `Tab.init` 이 넣는다.
     io: std.Io,
+    /// #892 — read thread 가 쌓아 둘 수 있는 양 (byte). UI thread 가 해석 속도를 재서 정하고
+    /// (`Tab.noteParseRate`) read thread 가 읽는다. 처음에는 `MIN_FILL` 이다 — 속도를 모를 때는
+    /// 좁게 잡는다.
+    fill_limit: std.atomic.Value(usize) = std.atomic.Value(usize).init(MIN_FILL),
 
     /// #728 — 256 KiB. 폭포 중 키의 에코는 ring 에 밀린 출력 뒤에서 기다리므로 그 대기가
     /// *ring 크기 ÷ 파싱 속도* 다. 4 MiB 는 파싱이 느린 출력에서 에코를 0.1 초 넘게 늦췄다
@@ -47,7 +51,40 @@ const RingBuffer = struct {
     /// 내려오고 (Windows `cjk` 19 ms · macOS 6 ms), 처리량은 판끼리 흔들림 폭 안이었다 — ring 이
     /// 차면 UI 를 깨우는 통보 (`output_full_fn`) 가 있어야 성립한다 (macOS 는 그것 없이 `plain`
     /// 이 최대 +205 % 느렸다). 실측과 다른 터미널의 관례 (24 KiB ~ 1 MiB) 는 #728 결과 댓글.
-    const SIZE = 256 * 1024;
+    ///
+    /// #892 — 물리 크기는 4 MiB 이고, 쌓을 수 있는 양을 **시간**으로 묶는다 (`fill_limit` =
+    /// 해석 속도 × `FILL_BUDGET_NS`). 에코가 기다리는 시간은 *쌓인 양 ÷ 해석 속도* 라서, 양을
+    /// 고정하면 해석이 빠른 출력은 필요 없이 좁고 느린 출력은 길게 기다린다. UI thread 가 그리는
+    /// 동안 (프레임마다 1~2 ms) ring 을 못 비우는데, `plain` 은 256 KiB 를 0.8 ms 에 채워 그동안
+    /// read thread 가 멈췄다 (Windows 실측: 256 KiB 328 · 4 MiB 343 MiB/s). 해석이 느린
+    /// `emoji_vs16` 은 ring 이 늘 차 있어 에코가 크기에 비례했다 (256 KiB 10 ms · 4 MiB 52 ms).
+    /// 실측은 #892.
+    const SIZE = 4 * 1024 * 1024;
+    /// 쌓을 수 있는 양의 아래 끝. #728 이 고른 크기라, 해석이 아무리 느려도 그때보다 나빠지지 않는다.
+    const MIN_FILL = 256 * 1024;
+    /// 쌓인 출력을 해석하는 데 걸려도 되는 시간. 3 ms 는 `MIN_FILL` 을 가장 느린 워크로드
+    /// (`emoji_vs16`, 해석 100 MiB/s 안팎) 가 비우는 시간과 같은 자리다.
+    const FILL_BUDGET_NS = 3 * std.time.ns_per_ms;
+
+    /// 해석 속도 (byte/s) 에서 쌓을 수 있는 양을 낸다.
+    fn fillLimitForRate(bytes_per_s: u64) usize {
+        const budget = (bytes_per_s *| FILL_BUDGET_NS) / std.time.ns_per_s;
+        return @intCast(std.math.clamp(budget, MIN_FILL, SIZE - 1));
+    }
+
+    /// 지금 더 넣을 수 있는 양. `limit` 을 넘겨 쌓여 있으면 (속도가 내려가 제한이 줄었다) 0 이다.
+    fn freeSpace(pos: usize, t: usize, limit: usize) usize {
+        const used = if (pos >= t) pos - t else SIZE - t + pos;
+        return @min(limit, SIZE - 1) -| used;
+    }
+
+    /// UI thread 가 부른다. 제한이 늘면 기다리던 read thread 를 깨운다 — `pop` 이 이미 깨우지만
+    /// (쌓인 것이 있으면 UI 는 계속 비운다) 이 값만으로 풀리는 경우를 `pop` 순서에 기대지 않는다.
+    fn setFillLimit(self: *RingBuffer, limit: usize) void {
+        const new = std.math.clamp(limit, MIN_FILL, SIZE - 1);
+        const old = self.fill_limit.swap(new, .seq_cst);
+        if (new > old and self.producer_waiting.load(.seq_cst)) self.wakeProducer();
+    }
 
     /// **실제로 ring 에 넣은 byte 수**를 돌려준다 (#398). `closed` 면 중간에 그만두므로
     /// `data.len` 보다 작을 수 있고, 호출자는 이 값을 세야 카운터가 사실과 맞는다.
@@ -69,7 +106,7 @@ const RingBuffer = struct {
             if (self.closed.load(.acquire)) return i;
             const pos = self.head.load(.monotonic);
             const t = self.tail.load(.acquire);
-            const free = if (t <= pos) (SIZE - pos + t - 1) else (t - pos - 1);
+            const free = freeSpace(pos, t, self.fill_limit.load(.acquire));
             if (free == 0) {
                 perf.incExtra(&perf.push);
                 if (!full_notified) {
@@ -111,8 +148,7 @@ const RingBuffer = struct {
         if (self.closed.load(.seq_cst)) return;
         const pos = self.head.load(.monotonic);
         const t = self.tail.load(.seq_cst);
-        const free = if (t <= pos) (SIZE - pos + t - 1) else (t - pos - 1);
-        if (free != 0) return;
+        if (freeSpace(pos, t, self.fill_limit.load(.seq_cst)) != 0) return;
         self.io.futexWaitUncancelable(u32, &self.space_seq.raw, seq);
     }
 
@@ -346,6 +382,8 @@ pub const Tab = struct {
     render_state: ghostty.RenderState = .empty,
     /// #639 — `io` 를 담아야 해서 기본값이 없다. `Tab.init` 이 `rt.io` 로 채운다.
     output_ring: RingBuffer,
+    /// #892 — 최근 해석 속도 (byte/s). UI thread 만 쓴다 (`noteParseRate`). 0 은 아직 안 쟀다는 뜻이다.
+    parse_rate: u64 = 0,
     /// stress 하네스가 pane별 공정성을 직접 재는 누적값. `drainOutputChunk`를 호출하는
     /// UI thread 하나만 쓰고 하네스가 같은 thread에서 읽으므로 atomic이 필요 없다.
     stress_drain_chunks: u64 = 0,
@@ -636,6 +674,7 @@ pub const Tab = struct {
 
         const parse_t0 = perf.now();
         tab.stream.nextSlice(buf[0..n]);
+        tab.noteParseRate(n, perf.nsSince(parse_t0));
         // #269 — Windows 는 #266 의 ConPTY 응답 누출을 막기 위해 응답 effect 를
         // 걸지 않는다 (OSC 52 쓰기만 건다). effect 가 없어도 OSC 0/2 는
         // Terminal.title 에 저장되므로 parse 직후 공통 제목 상태만 읽어 동기화한다.
@@ -651,6 +690,28 @@ pub const Tab = struct {
             perf.noteEchoBytes(buf[0..n]);
         }
         return n;
+    }
+
+    /// #892 — 방금 해석한 조각의 속도로 ring 에 쌓을 수 있는 양을 다시 정한다 (`RingBuffer.SIZE` 주석).
+    ///
+    /// - 작은 조각은 재지 않는다. 시계 눈금 (Windows 100 ns) 에 비해 짧아 속도가 튄다. 그리고 조각이
+    ///   작다는 것은 밀린 것이 없다는 뜻이라 제한이 쓰일 일도 없다.
+    /// - **느려지면 바로 따라가고, 빨라지면 천천히 올린다.** 출력이 `plain` 에서 이모지로 바뀌는 순간
+    ///   넓은 제한이 남아 있으면 그만큼 에코가 늦는다. 거꾸로 늦게 넓히는 쪽은 처리량을 잠깐 덜 얻을 뿐이다.
+    fn noteParseRate(tab: *Tab, bytes: usize, elapsed_ns: ?u64) void {
+        if (bytes < PARSE_RATE_MIN_BYTES) return;
+        const ns = elapsed_ns orelse return;
+        if (ns == 0) return;
+        const rate = @as(u64, bytes) * std.time.ns_per_s / ns;
+        tab.parse_rate = nextParseRate(tab.parse_rate, rate);
+        tab.output_ring.setFillLimit(RingBuffer.fillLimitForRate(tab.parse_rate));
+    }
+
+    const PARSE_RATE_MIN_BYTES = 16 * 1024;
+
+    fn nextParseRate(prev: u64, sample: u64) u64 {
+        if (prev == 0 or sample <= prev) return sample;
+        return prev + (sample - prev) / 4;
     }
 
     fn writeLoop(tab: *Tab) void {
@@ -934,8 +995,8 @@ test "#728 — ring 이 차면 기다리기 전에 한 번 알리고, 비면 마
     defer allocator.destroy(state);
     state.* = .{};
 
-    // ring 은 SIZE - 1 byte 까지 담는다 (head == tail 이 빈 상태라서).
-    const fill = try allocator.alloc(u8, RingBuffer.SIZE - 1);
+    // 속도를 재기 전의 ring 은 `MIN_FILL` 까지 담는다 (#892).
+    const fill = try allocator.alloc(u8, RingBuffer.MIN_FILL);
     defer allocator.free(fill);
     @memset(fill, 'x');
     try std.testing.expectEqual(fill.len, state.ring.push(fill, State.onFull, state));
@@ -962,7 +1023,7 @@ test "#639 — ring 이 차서 잠든 read thread 를 close 가 깨운다" {
     defer allocator.destroy(state);
     state.* = .{};
 
-    const fill = try allocator.alloc(u8, RingBuffer.SIZE - 1);
+    const fill = try allocator.alloc(u8, RingBuffer.MIN_FILL);
     defer allocator.free(fill);
     @memset(fill, 'x');
     try std.testing.expectEqual(fill.len, state.ring.push(fill, null, null));
@@ -1019,6 +1080,66 @@ test "#639 — 잠들고 깨우는 동안 byte 를 잃거나 순서가 바뀌지
     thread.join();
     try std.testing.expectEqual(@as(?usize, null), mismatch);
     try std.testing.expect(state.ring.isEmpty());
+}
+
+test "#892 — 쌓을 수 있는 양은 해석 속도의 3 ms 치이고, 256 KiB 와 ring 크기 사이다" {
+    const mib = 1024 * 1024;
+    // 200 MB/s 면 3 ms 에 600 kB 다.
+    try std.testing.expectEqual(@as(usize, 600_000), RingBuffer.fillLimitForRate(200_000_000));
+    // 아래 끝 — #728 의 크기보다 좁아지지 않는다.
+    try std.testing.expectEqual(@as(usize, RingBuffer.MIN_FILL), RingBuffer.fillLimitForRate(0));
+    try std.testing.expectEqual(@as(usize, RingBuffer.MIN_FILL), RingBuffer.fillLimitForRate(50 * mib));
+    // 위 끝 — ring 이 담을 수 있는 양 (head == tail 이 빈 상태라 SIZE - 1).
+    try std.testing.expectEqual(@as(usize, RingBuffer.SIZE - 1), RingBuffer.fillLimitForRate(2000 * mib));
+    try std.testing.expectEqual(@as(usize, RingBuffer.SIZE - 1), RingBuffer.fillLimitForRate(std.math.maxInt(u64)));
+}
+
+test "#892 — 제한을 넘겨 쌓여 있으면 더 넣을 자리가 없다" {
+    const S = RingBuffer.SIZE;
+    try std.testing.expectEqual(@as(usize, 1000), RingBuffer.freeSpace(0, 0, 1000));
+    try std.testing.expectEqual(@as(usize, 400), RingBuffer.freeSpace(600, 0, 1000));
+    try std.testing.expectEqual(@as(usize, 0), RingBuffer.freeSpace(1000, 0, 1000));
+    // 속도가 내려가 제한이 줄었다 — 이미 쌓인 것은 그대로 두고 더 넣지 않는다.
+    try std.testing.expectEqual(@as(usize, 0), RingBuffer.freeSpace(5000, 0, 1000));
+    // head 가 끝을 돌아 tail 앞에 있다.
+    try std.testing.expectEqual(@as(usize, 1000 - 200), RingBuffer.freeSpace(100, S - 100, 1000));
+    // 제한이 ring 보다 커도 ring 이 담는 양 (SIZE - 1) 을 넘지 않는다.
+    try std.testing.expectEqual(@as(usize, S - 1), RingBuffer.freeSpace(0, 0, std.math.maxInt(usize)));
+    try std.testing.expectEqual(@as(usize, 0), RingBuffer.freeSpace(S - 1, 0, std.math.maxInt(usize)));
+}
+
+test "#892 — 해석 속도는 느려지면 바로 따라가고, 빨라지면 천천히 오른다" {
+    try std.testing.expectEqual(@as(u64, 800), Tab.nextParseRate(0, 800));
+    try std.testing.expectEqual(@as(u64, 100), Tab.nextParseRate(800, 100));
+    try std.testing.expectEqual(@as(u64, 275), Tab.nextParseRate(100, 800));
+    try std.testing.expectEqual(@as(u64, 800), Tab.nextParseRate(800, 800));
+}
+
+test "#892 — 제한이 늘면 ring 이 차서 잠든 read thread 가 깨어 마저 넣는다" {
+    const State = struct {
+        ring: RingBuffer = .{ .io = std.testing.io },
+        wrote: usize = 0,
+
+        fn producer(self: *@This()) void {
+            self.wrote = self.ring.push("more", null, null);
+        }
+    };
+    const allocator = std.testing.allocator;
+    const state = try allocator.create(State);
+    defer allocator.destroy(state);
+    state.* = .{};
+
+    const fill = try allocator.alloc(u8, RingBuffer.MIN_FILL);
+    defer allocator.free(fill);
+    @memset(fill, 'x');
+    try std.testing.expectEqual(fill.len, state.ring.push(fill, null, null));
+
+    const thread = try std.Thread.spawn(.{}, State.producer, .{state});
+    while (!state.ring.producer_waiting.load(.acquire)) std.Thread.yield() catch {};
+    // 비우지 않고 제한만 늘린다 — `pop` 이 깨워 주는 길이 없는 경우다.
+    state.ring.setFillLimit(RingBuffer.MIN_FILL + 4096);
+    thread.join();
+    try std.testing.expectEqual(@as(usize, 4), state.wrote);
 }
 
 /// 화면 위로 남은 scrollback 줄 수 (primary screen).
