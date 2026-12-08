@@ -315,7 +315,7 @@ producer 파라미터는 인자가 아니라 환경변수 (`TILDAZ_STRESS_WORKLO
 (절사평균)** 으로 내요. 비교 스크립트의 `--repeat` 가 그것을 해 줘요.
 
 ```sh
-tool/stress/compare-terminals.sh --mb 64 --workload plain --repeat 5
+tool/stress/compare-terminals.sh --workload plain --repeat 5
 ```
 
 | 규칙 | 왜 |
@@ -571,7 +571,7 @@ z-order 를 찍어 보니 tildaz 는 덮개보다 **위**에 있었어요 (`Tild
 ⚠️ 이 함정은 **`--capture` 로도 안 걸러져요.** 캡처는 대상 창이 제대로 떴는지만 보여 주지, 배경에서
 누가 그리고 있는지는 안 보여 줘요.
 
-#### 기록용은 **64 MiB** 로 내요 — 작은 페이로드는 표를 뒤집어요
+#### 기록용은 **64 MiB** (`plain` · `hangul` 은 **512 MiB**) 로 내요 — 작은 페이로드는 표를 뒤집어요
 
 **이 표의 시간은 producer 가 *쓰기를 끝낸* 시점 기준이에요.** 터미널은 그 뒤로도 소화해요. 아직
 소화 못 한 잔여는 그 터미널의 읽기 버퍼 크기라 **거의 고정**이라서, 페이로드가 작을수록 상대 오차가
@@ -593,9 +593,23 @@ Intel i5-1240P · `--repeat 5` · 배경 정리).
 **8 MiB 에서는 우리가 앞선 것처럼 보이던 워크로드가 64 MiB 에서 뒤집혀요.** 64 MiB 값은 다른 머신
 (AMD 노트북) 결과와도 일치해요 — `cjk` 가 거기서 59 %, 여기서 56 % 예요. 8 MiB 쪽이 이상치였어요.
 
-그래서 스크립트가 **`--repeat 5` 이상인데 `--mb` 가 64 미만이면 경고**해요. 64 MiB 는 원래 기본값이고,
-`--mb 8` 은 smoke 확인용이에요. 느린 대상이 64 MiB 를 삼키는 데 15 초쯤 걸리니 `--timeout` 도 90 쯤
-줘야 정상 회차가 안 잘려요.
+그래서 스크립트가 **`--repeat 5` 이상인데 `--mb` 가 64 미만이면 경고**해요. `--mb 8` 은 smoke 확인용이에요.
+
+**`plain` · `hangul` 은 512 MiB 예요** ([#892](https://github.com/ensky0/tildaz/issues/892)). `--mb` 를 안 주면
+스크립트가 워크로드로 정해요 (`plain` · `hangul` 512 · 나머지 64). 이 둘은 빠른 터미널들이 1~2 % 안에 모여서,
+새 창이 처음 그릴 때 한 번 드는 비용 (약 10 ms) 이 64 MiB 에서는 순위를 바꿨어요.
+
+| OS (2026-12-08) | 64 MiB | 512 MiB |
+|---|---|---|
+| Windows (WT 대비) | 1~2 % 뒤짐 | 3 % 앞섬 |
+| macOS (Ghostty 대비) | 같음 | 5~6 % 앞섬 |
+| Linux (Ghostty 대비) | ±1.5 % | ±1.2 % — 쓰는 쪽 한계라 그대로 |
+
+- 나머지 넷은 터미널 사이 차이가 커서 64 MiB 로 충분해요. 느린 칸 (1.5 MiB/s) 은 512 MiB 면 한 회 6 분이라
+  늘리지 않아요.
+- `--repeat 5` 이상에서 `plain` · `hangul` 을 512 MiB 보다 작게 주면 스크립트가 경고해요.
+- 두 워크로드에서 가장 느린 칸 (Windows 7~8 MiB/s) 도 한 회 70 초 안쪽이라 기본 `--timeout 180` 안에 들어와요.
+  64 MiB 워크로드의 느린 대상은 15 초쯤 걸려요.
 
 **perf 덤프로 앱을 잴 때의 함정 둘** ([#387](https://github.com/ensky0/tildaz/issues/387) 에서 둘 다 실제로 겪었어요).
 둘 다 **코드 회귀와 숫자가 똑같아 보여서** 오진하기 쉬워요.
@@ -1559,7 +1573,7 @@ RAPL 을 읽으려면 커널 드라이버가 필요해서 비용도 제일 커�
 ## 다른 터미널과 비교하기
 
 ```sh
-tool/stress/compare-terminals.sh --mb 64 --workload plain --cols 120 --rows 40
+tool/stress/compare-terminals.sh --workload plain --cols 120 --rows 40
 ```
 
 ### 돌리는 환경 — **Windows 는 Git Bash · Linux 는 KDE Plasma**
@@ -2079,7 +2093,7 @@ CP949). 스크립트가 만드는 `capture.ps1` 은 UTF-8 이라 한글 주석�
 # Git Bash
 zig build -Doptimize=fast -Dsimd=true --cache-dir C:/ziglang/tildaz-cache
 zig build stress -Doptimize=fast -Dsimd=true --cache-dir C:/ziglang/tildaz-cache -- throughput --layer parser --mb 1
-tool/stress/compare-terminals.sh --mb 64 --workload plain --cols 120 --rows 40
+tool/stress/compare-terminals.sh --workload plain --cols 120 --rows 40
 ```
 
 Windows 만의 주의점이에요.
