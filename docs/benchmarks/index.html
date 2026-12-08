@@ -297,7 +297,7 @@
             <tr><th scope="col">Workload</th><th scope="col" class="tz">TildaZ</th><th scope="col">Windows Terminal</th><th scope="col">conhost<sup class="bench-mark">†</sup></th><th scope="col">WezTerm</th><th scope="col">Alacritty</th></tr>
           </thead>
           <tbody>
-            <tr><th scope="row">Plain ASCII</th><td class="tz"><strong>325.6</strong></td><td>303.6</td><td>177.4</td><td>13.7</td><td>13.8</td></tr>
+            <tr><th scope="row">Plain ASCII</th><td class="tz"><strong>325.6</strong></td><td>303.6</td><td>177.4</td><td>13.7</td><td>14.8</td></tr>
             <tr><th scope="row">ANSI color escapes</th><td class="tz"><strong>132.6</strong></td><td>120.0</td><td>23.2</td><td>14.2</td><td>13.6</td></tr>
             <tr><th scope="row">Hangul, wide cells</th><td class="tz"><strong>169.5</strong></td><td>149.0</td><td>90.5<sup class="bench-mark">‡</sup></td><td>7.2</td><td>6.5<sup class="bench-mark">‡</sup></td></tr>
             <tr><th scope="row">Mixed CJK and emoji</th><td class="tz"><strong>164.2</strong></td><td>127.8</td><td>79.7<sup class="bench-mark">‡</sup></td><td>11.0<sup class="bench-mark">‡</sup></td><td>9.5<sup class="bench-mark">‡</sup></td></tr>
@@ -360,7 +360,7 @@
         <li><sup class="bench-mark">‡</sup> The terminal drew that workload incorrectly, so the value is left out when picking the best. conhost and Alacritty draw emoji as monochrome outlines, split the family emoji, and pack Hangul narrower than two cells. WezTerm squeezes ❤️ into one cell. TildaZ and Windows Terminal drew every workload correctly. <a href="renders/#windows">See the screenshots</a>.</li>
         <li>Without the one-second wait, TildaZ was 5–13% slower and Windows Terminal 6–19% slower, measured with v0.10.8 (<a href="https://github.com/ensky0/tildaz/issues/852" target="_blank" rel="noopener">#852</a>).</li>
         <li><sup class="bench-mark">†</sup> conhost has no scrollback: its buffer is the window.</li>
-        <li>Alacritty stops responding on the ZWJ workload on Windows. At 512 MiB, one of its five plain text runs and two of its five Hangul runs did not finish. WezTerm was started with <code>-n</code>, which skips the user config.</li>
+        <li>Alacritty stops responding on the ZWJ workload on Windows. At 512 MiB it sometimes stopped in the middle of the output until a key was pressed: one of ten plain text runs and two of five Hangul runs. Those runs are left out, so its Hangul value comes from three runs. WezTerm was started with <code>-n</code>, which skips the user config.</li>
         <li><strong>The runs were pinned to the four fast CPU cores.</strong> This CPU mixes fast and small cores, and unpinned runs varied a lot. On Linux, pinned and unpinned runs gave the same results, so Linux was not pinned.</li>
         <li>Latency and startup end at the time Windows reports the frame was presented (DXGI <code>LastPresentTime</code>).</li>
         <li><strong>Latency is about 22 ms higher than in the v0.10.9 round for every terminal.</strong> Windows changed, not the terminals. After a still screen, the built-in panel takes about 20 ms to show the next frame (Panel Self Refresh, <a href="https://github.com/ensky0/tildaz/issues/836" target="_blank" rel="noopener">#836</a>). On Windows 11 25H2 this went away after the laptop woke from sleep. On 26H2 it stays. TildaZ v0.10.10 measures the same as v0.10.11 (<a href="https://github.com/ensky0/tildaz/issues/890" target="_blank" rel="noopener">#890</a>).</li>
