@@ -1,7 +1,9 @@
 ﻿# #877 — 마지막 탭이 닫힐 때의 동작 (`on_last_tab_close`) 을 Windows 에서 합성 키로 잰다.
 # macOS · Linux 판 (`last-tab-check_macos.sh` · `last-tab-check_linux.sh`) 의 짝이다.
 #
-# powershell.exe -NoProfile -File tool\last-tab-check_windows.ps1                 # 창 다섯 번 · 2 분쯤
+# #900 칸 (Q1~Q5) — 새 기본값 (`auto_start_hidden = true` · `quit`), `--autostart` 실행만 숨기는지, 메뉴의 Quit TildaZ.
+#
+# powershell.exe -NoProfile -File tool\last-tab-check_windows.ps1                 # 창 일곱 번 · 3 분쯤
 # powershell.exe -NoProfile -File tool\last-tab-check_windows.ps1 -Bin <다른 판>\tildaz.exe
 #
 # 준비 (DPI · 창 찾기 · 포커스 가드) 와 키를 보내는 함수는 `key-tool-check_windows.ps1` 것을 빌려 쓴다 (`-Lib`).
@@ -35,6 +37,9 @@ public static class LTHK {
   [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h, int id, uint mods, uint vk);
   [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr h, int id);
   public static bool Taken(uint mods, uint vk) { if (!RegisterHotKey(IntPtr.Zero, 77, mods | 0x4000, vk)) return true; UnregisterHotKey(IntPtr.Zero, 77); return false; }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string cls, string title);
+  // 숨은 창까지 찾는다 (KT.Tops 는 보이는 창만 센다).
+  public static IntPtr Find(string cls) { return FindWindowW(cls, null); }
 }
 "@
 
@@ -231,6 +236,65 @@ function Run-LastTab {
     $up = @(Our-Procs | Where-Object { $_.ExecutablePath -eq $Bin }).Count
     $gone = Wait-AppGone 12000
     Record 'L8' '-e 로 띄운 프로그램이 끝남' '떴다가 앱도 끝난다' "뜬 프로세스 $up · 앱 종료 $gone · 새 셸 로그 $(Cnt 'instance 9.*opened a new shell')" ($up -ge 1 -and $gone)
+    Stop-Ours
+
+    Run-Issue900
+}
+
+# #900 — 새 기본값 · 자동 실행만 숨김 · 메뉴의 Quit TildaZ. macOS · Linux 판의 Q1~Q5 와 같은 칸이다.
+function Run-Issue900 {
+    # 새 config (사람이 띄운 실행) — 숨지 않고, 기본값 quit 이라 exit 로 끝난다.
+    Remove-Item (Join-Path $script:AppDir 'config_*.toml') -Force -ErrorAction SilentlyContinue
+    $h0 = Cnt 'auto_start_hidden — started at login'
+    Start-Worker
+    $cfgPath = Join-Path $script:AppDir 'config_0.toml'
+    $cfg = [IO.File]::ReadAllText($cfgPath)
+    Record 'Q1' '새 config 의 auto_start_hidden 기본값' 'auto_start_hidden = true' "$([regex]::Match($cfg, '(?m)^auto_start_hidden.*$').Value)" ($cfg -match '(?m)^auto_start_hidden\s*=\s*true')
+    Record 'Q1b' '사람이 띄운 실행은 숨기지 않는다' '보임 · 숨김 로그 0' "창 $(if (Visible) { '보임' } else { '숨음' }) · 숨김 로그 $((Cnt 'auto_start_hidden — started at login') - $h0)" ((Visible) -and (Cnt 'auto_start_hidden — started at login') -eq $h0)
+    $n0 = Cnt 'opened a new shell'
+    Type-Exit
+    $gone = Wait-AppGone 8000
+    Record 'Q2' '기본값 quit — exit' '앱이 끝난다 · 새 셸 없음' "앱 종료 $gone · 새 셸 로그 $((Cnt 'opened a new shell') - $n0)" ($gone -and (Cnt 'opened a new shell') -eq $n0)
+    Stop-Ours
+
+    # 로그인 자동 실행 — launcher 를 `--autostart` 로 부른다. dev 판은 auto_start 기본이 false 라 켠다
+    # (launcher 는 auto_start 가 꺼진 config 를 자동 실행으로 띄우지 않는다).
+    $t = ([regex]'(?m)^auto_start\s*=.*$').Replace([IO.File]::ReadAllText($cfgPath), 'auto_start        = true', 1)
+    [IO.File]::WriteAllText($cfgPath, $t, (New-Object Text.UTF8Encoding $false))
+    $h0 = Cnt 'auto_start_hidden — started at login'
+    Start-Process -FilePath $Bin -ArgumentList '--autostart' | Out-Null
+    $w = $null
+    [void](Wait-Until { $script:w = @(Our-Procs | Where-Object { $_.ExecutablePath -eq $Bin -and $_.CommandLine -match '--instance 0' }); $script:w.Count -gt 0 } 15000)
+    $w = $script:w
+    [void](Wait-Until { (Cnt 'auto_start_hidden — started at login') -gt $h0 } 8000)
+    Start-Sleep -Seconds 2
+    if ($w.Count -eq 0) { Record 'Q3' '자동 실행 — worker' '뜬다' '안 뜸' $false; return }
+    $script:wpid = [int]$w[0].ProcessId
+    $script:h = [LTHK]::Find($MainClass)
+    Record 'Q3' 'launcher 가 worker 에 --autostart 를 넘긴다' '명령줄에 --autostart' "$($w[0].CommandLine)" ($w[0].CommandLine -match '--autostart')
+    Record 'Q3b' '자동 실행은 숨긴 채 시작한다' '숨김 로그 · 창 있음 · 숨음' "숨김 로그 $((Cnt 'auto_start_hidden — started at login') - $h0) · 창 $(if ($script:h -eq [IntPtr]::Zero) { '없음' } elseif (Visible) { '보임' } else { '숨음' })" (((Cnt 'auto_start_hidden — started at login') - $h0) -eq 1 -and $script:h -ne [IntPtr]::Zero -and -not (Visible))
+    $fg = [KT]::GetForegroundWindow()
+    Record 'Q3c' '창이 맨 앞에 오지 않는다' '맨 앞이 아님' "맨 앞 '$([KT]::Title($fg))'" ($fg -ne $script:h)
+    if ($script:h -eq [IntPtr]::Zero) { return }
+    $script:hk = HotkeyVk
+    $shown = Show-Again
+    Record 'Q4' 'hotkey 로 처음 뜬다' '보임 · 포커스' "$(if ($shown) { '보임' } else { '숨음' })" $shown
+    if (-not $shown) { return }
+
+    # 메뉴의 Quit TildaZ — 탭이 둘이어야 `⋯` 가 보인다. 맨 아래 항목이다 (End).
+    [KT]::Topmost($script:h, $true)
+    Tap @($VK.Ctrl, $VK.Shift, $VKT); Start-Sleep -Seconds 2
+    $m = MorePt; ClickMain $m[0] $m[1]
+    $menuShot = Shot $script:h 'q5_menu' $false
+    Tap @($VK.End); Tap @($VK.Enter); Start-Sleep -Seconds 1
+    $dlg = @([KT]::Tops([uint32]$script:wpid, 'TildaZScrollableDialogWindow'))
+    Record 'Q5' '메뉴 Quit — 종료 확인을 묻는다' '앱 생존 · 확인 창' "앱 $(AppAlive) · 확인 창 $($dlg.Count) · 메뉴 사진 $menuShot" ((AppAlive) -and $dlg.Count -eq 1)
+    if ($dlg.Count -ne 1) { return }
+    $dlgShot = Shot $dlg[0] 'q5_confirm' $true
+    $script:target = $dlg[0]; Guard; Tap @($VK.Enter)
+    $gone = Wait-AppGone 8000
+    # Windows 는 확인 결과를 로그에 남기지 않는다 (Linux 만 `confirm result=`). 앱이 끝났는지로 본다.
+    Record 'Q5b' '메뉴 Quit — 확인 (Enter) 하면 앱이 끝난다' '앱 종료' "앱 종료 $gone · 사진 $dlgShot" $gone
 }
 
 # ---------- 실행 ----------
