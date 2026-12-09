@@ -3038,23 +3038,26 @@ frame callback 이 도착했는지 보고 양보하기 (macOS 의 아래 아이�
 안에서 다음 `CADisplayLink` 발사가 임박했는지 보고 양보하기. 근거와 macOS 열 네 점 실측은
 [#387](https://github.com/ensky0/tildaz/issues/387) 에 있다.
 
-### 13.6 PTY 읽기 — `EAGAIN` 뒤 바로 다시 읽는다 ([#839](https://github.com/ensky0/tildaz/issues/839))
+### 13.6 PTY 읽기 — `EAGAIN` 뒤 바로 다시 읽고, 모아 넘긴다 ([#839](https://github.com/ensky0/tildaz/issues/839) · [#893](https://github.com/ensky0/tildaz/issues/893))
 
 macOS · Linux 의 읽기 스레드 ([`terminal/posix/pty.zig`](src/terminal/posix/pty.zig) 의 `readLoop`) 는 master fd 를
-**non-blocking** 으로 두고, `poll` 로 깬 뒤 읽을 수 있는 만큼 읽으며 **읽을 때마다** ring 에 넘긴다.
+**non-blocking** 으로 두고, `poll` 로 깬 뒤 읽을 수 있는 만큼 읽어 64 KiB 버퍼에 **모았다가** ring 에 넘긴다.
 
 | 규칙 | 값 | 이유 |
 |---|---|---|
 | `EAGAIN` 이면 잠들지 않고 `read` 를 바로 다시 부른다 | 16 번까지 | macOS 커널은 master 읽기 한 번을 약 1 KiB 로 자른다. 쓰는 쪽은 비운 큐를 몇 µs 안에 다시 채우는데, 그 틈마다 `poll` 로 자면 1 KiB 마다 자고 깨는 비용이 든다 |
 | 바로 다시 읽기는 한 번 깬 뒤 이만큼 읽었을 때만 | 1 KiB | 그보다 적으면 타이핑 · 짧은 출력이다. 바로 `poll` 로 돌아가 예전과 같은 길을 탄다 |
 | 한 번 깬 뒤 이만큼 읽으면 `poll` 로 한 번 돌아간다 | 64 KiB | 출력이 끊이지 않아도 shutdown pipe 를 보게 (#223). 처리량에 차이가 없다 (실측) |
+| 읽은 것은 모아서 `poll` 로 돌아가기 직전 · 버퍼가 찼을 때 · EOF · 오류 때 한 번에 넘긴다 | 64 KiB | Linux 커널은 줄마다 끊어 주어, 읽을 때마다 넘기면 받는 쪽 호출 비용이 처리량을 깎는다 (#893). 타이핑 에코는 1 KiB 보다 작아 곧바로 `poll` 직전에 넘어가므로 늦지 않는다 |
 | 다시 보기는 `read` 로 한다 | — | `poll(…, 0)` 으로 먼저 보면 효과가 통째로 사라진다 (macOS 실측) |
 | `Pty.write` 는 다 쓸 때까지 돌아오지 않는다 | — | 호출하는 쪽은 돌려준 값을 보지 않는다. `EAGAIN` 이면 `POLLOUT` 을 기다리고, 그동안 shutdown pipe 도 본다 |
 
 1 KiB · 16 번은 ghostty 1.4.0 [`ReadThread`](https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/termio/Exec.zig#L1320-L1344)
-와 같은 값이다. ghostty 의 다른 장치 — 64 KiB 로 모아 넘기기 · bridge poll · 파서가 쉬면 깨우는 pipe · 실행 우선순위
-(`user_initiated`) — 는 넣지 않았다. 하나씩 빼서 쟀을 때 처리량에 차이가 없었다 ([하나씩 빼 보기](https://github.com/ensky0/tildaz/issues/839#issuecomment-6536629669) ·
-[모으기 없는 판](https://github.com/ensky0/tildaz/issues/839#issuecomment-6536855033)).
+와 같은 값이다. ghostty 의 다른 장치 — bridge poll · 파서가 쉬면 깨우는 pipe · 실행 우선순위 (`user_initiated`) — 는
+넣지 않았다. 하나씩 빼서 쟀을 때 macOS 처리량에 차이가 없었다 ([하나씩 빼 보기](https://github.com/ensky0/tildaz/issues/839#issuecomment-6536629669) ·
+[모으기 없는 판](https://github.com/ensky0/tildaz/issues/839#issuecomment-6536855033)). 64 KiB 로 모아 넘기기도 #839 때는 뺐다가
+#893 에서 Linux 이득을 확인하고 넣었다 (아래). 모으려고 1 ms 기다리는 장치와 스레드 둘은 넣지 않았다 — 기다리지 않아도
+Linux 에서 한 번에 평균 32 KiB 가 모인다.
 
 **실측 (MacBook Pro M5 Pro · macOS 27.2 · 120 Hz · 64 MiB · 120x40 · 이 구현과 그 전 `main` 을 번갈아):** 앱 처리량
 `plain` 130 → 216 · `hangul` 124 → 205 · `cjk` 131 → 218 · `ansi` 129 → 195 · `emoji_vs16` 130 → 154 · `zwj` 137 → 170 MiB/s
@@ -3068,6 +3071,18 @@ median 약 1.8 ms · p95 약 6.3 ms 로 같다. 값과 절차는 #839 의 정식
 [실험 3 · Linux](https://github.com/ensky0/tildaz/issues/839#issuecomment-6537066721)). Windows 는 ConPTY 파이프를 읽는 다른 코드
 ([`terminal/windows/pty.zig`](src/terminal/windows/pty.zig)) 이고, 한 번에 64~128 KiB 를 읽어 이 문제가 없다
 ([Windows 결과](https://github.com/ensky0/tildaz/issues/839#issuecomment-6534095694)).
+
+**모아 넘기기 실측 (#893 · 512 MiB · 120x40 · 모으기 전 판과 번갈아 두 바퀴):**
+
+- **Linux** (노트북 Ryzen AI 7 350 · KDE Plasma · 120 Hz): `hangul` 115.4 → 120.5 MiB/s (+4.3 %, 같은 날 Ghostty 117.2) ·
+  `cjk` (64 MiB) +2.7 % · `plain` · `ansi` · `zwj` ±1 % · `emoji_vs16` (64 MiB) 세 바퀴 같음. `hangul` 에서 넘기는 횟수가 약 411 만 → 1.7 만 번, 받는 쪽 처리
+  시간 (`drain`) 이 −19 % 다. 키 지연은 유휴 · 폭포 모두 그대로다
+  ([처리량](https://github.com/ensky0/tildaz/issues/893#issuecomment-7517828764) ·
+  [나머지 · 키 지연](https://github.com/ensky0/tildaz/issues/893#issuecomment-7517987593) · [`emoji_vs16` 세 바퀴](https://github.com/ensky0/tildaz/issues/893#issuecomment-7540223443)).
+- **macOS** (MacBook Pro M5 Pro · 120 Hz): 여섯 워크로드 −0.3 ~ +2.9 % · 키 지연 다섯 바퀴에서 같다 — 이득도 손해도
+  없다 ([처리량](https://github.com/ensky0/tildaz/issues/893#issuecomment-7537842851) ·
+  [키 지연](https://github.com/ensky0/tildaz/issues/893#issuecomment-7539820105)).
+- **Windows** 는 위 코드가 아니라서 해당이 없다.
 
 ---
 
