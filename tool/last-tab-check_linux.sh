@@ -72,13 +72,17 @@ if [ $KIND = gnome-real ] || [ $KIND = cinnamon-real ]; then
     LOG=${XDG_STATE_HOME:-$HOME/.local/state}/$APP/tildaz_9.log; FIFO=$XDG_RUNTIME_DIR/ukbd877.fifo
     [ -e $RUN/instance9.lock ] && die "dev instance 9 가 떠 있다"
     [ -e $CFG/config_9.toml ] && die "config_9.toml 이 이미 있다 — 지우고 다시"
-    [ -s $CFG/config_0.toml ] || die "$CFG/config_0.toml 이 없다 — dev 판을 한 번 띄워 만든다"
     SHELL_PID0=$(pgrep -x gnome-shell | head -1); [ $KIND = cinnamon-real ] && SHELL_PID0=$(pgrep -x cinnamon | head -1)
-    T=$WORK/$KIND; rm -rf $T; mkdir -p $T; PASS=0; FAIL=0; WPID=
+    T=$WORK/$KIND; rm -rf $T; mkdir -p $T; PASS=0; FAIL=0; WPID=; ALLW=
+    # config 는 이 판이 만든 완전한 템플릿에서 만든다. 평소 쓰는 config_0 을 복사하면 옛 키 · 빠진 키 때문에 시작
+    # 안내가 떠서 hotkey 가 다 막힌다 (2026-12-09 첫 회차 — `hide skipped — a dialog is open`).
+    env -i PATH="$PATH" HOME=$T/tpl XDG_CONFIG_HOME=$T/tpl/config XDG_DATA_HOME=$T/tpl/data XDG_STATE_HOME=$T/tpl/state \
+        XDG_RUNTIME_DIR=$T/tpl/run timeout 10 "$TILDAZ" --instance 9 >/dev/null 2>&1
+    TPL=$T/tpl/config/$APP/config_9.toml; [ -s $TPL ] || die "템플릿 config_9.toml 을 못 만들었다"
     systemd-inhibit --what=idle:sleep --mode=block sleep 300 & INH=$!
     python3 "$ROOT/tool/ukbd_linux.py" --fifo $FIFO > $T/ukbd.log 2>&1 & KB=$!
     greal_cleanup() {
-        [ -n "$WPID" ] && kill -TERM $WPID 2>/dev/null
+        for w in $ALLW; do kill -TERM $w 2>/dev/null; done
         echo quit > $FIFO 2>/dev/null; sleep 0.5; kill $KB $INH 2>/dev/null
         cp $LOG $T/app.log 2>/dev/null
         rm -f $CFG/config_9.toml $RUN/instance9.* $FIFO $LOG
@@ -86,12 +90,12 @@ if [ $KIND = gnome-real ] || [ $KIND = cinnamon-real ]; then
     trap greal_cleanup EXIT
     echo "판: $TILDAZ · 경로: $KIND ($DESK) · 작업 폴더: $T"
     printf '#!/bin/sh\necho $$ >> %s/shells\nwhile [ ! -e %s/exit.req ]; do sleep 0.2; done\nrm -f %s/exit.req\n' $T $T $T > $T/sh.sh; chmod +x $T/sh.sh
-    mkcfg() { sed -e 's|^hotkey .*|hotkey           = "shift+f11"|' -e "s|^shell .*|shell            = \"$T/sh.sh\"|" -e 's|^auto_start .*|auto_start       = false|' $CFG/config_0.toml > $CFG/config_9.toml
+    mkcfg() { sed -e 's|^hotkey .*|hotkey           = "shift+f11"|' -e "s|^shell .*|shell            = \"$T/sh.sh\"|" -e 's|^auto_start .*|auto_start       = false|' $TPL > $CFG/config_9.toml
       if grep -q '^on_last_tab_close' $CFG/config_9.toml; then sed -i "s|^on_last_tab_close .*|on_last_tab_close = \"$1\"|" $CFG/config_9.toml; else sed -i "0,/^hotkey/s||on_last_tab_close = \"$1\"\n&|" $CFG/config_9.toml; fi; }
     mkcfg hide; grep -E '^(hotkey|shell|on_last)' $CFG/config_9.toml
     rm -f $LOG; touch $LOG
     sleep 6   # uinput SETTLE + 확장이 config_9 를 읽어 등록
-    start() { TILDAZ_VERBOSE=1 "$TILDAZ" --instance 9 "$@" > $T/app.out 2>&1 < /dev/null & WPID=$!; for _ in $(seq 40); do grep -q 'terminal window mapped' $LOG && break; sleep 0.25; done; sleep 2; }
+    start() { TILDAZ_VERBOSE=1 "$TILDAZ" --instance 9 "$@" > $T/app.out 2>&1 < /dev/null & WPID=$!; ALLW="$ALLW $WPID"; for _ in $(seq 40); do grep -q 'terminal window mapped' $LOG && break; sleep 0.25; done; sleep 2; }
     start
     echo "hotkey file: $(cat $RUN/instance9.hotkey 2>&1)"
     grep -q '^v1 ok' $RUN/instance9.hotkey 2>/dev/null || { echo "확장이 hotkey 를 등록하지 못했다 — 키를 보내지 않고 멈춘다"; grep -E 'extension|hotkey|fatal' $LOG | tail; exit 1; }
