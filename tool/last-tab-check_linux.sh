@@ -91,7 +91,7 @@ if [ $KIND = gnome-real ] || [ $KIND = cinnamon-real ]; then
     mkcfg hide; grep -E '^(hotkey|shell|on_last)' $CFG/config_9.toml
     rm -f $LOG; touch $LOG
     sleep 6   # uinput SETTLE + 확장이 config_9 를 읽어 등록
-    start() { TILDAZ_VERBOSE=1 "$TILDAZ" --instance 9 > $T/app.out 2>&1 < /dev/null & WPID=$!; for _ in $(seq 40); do grep -q 'terminal window mapped' $LOG && break; sleep 0.25; done; sleep 2; }
+    start() { TILDAZ_VERBOSE=1 "$TILDAZ" --instance 9 "$@" > $T/app.out 2>&1 < /dev/null & WPID=$!; for _ in $(seq 40); do grep -q 'terminal window mapped' $LOG && break; sleep 0.25; done; sleep 2; }
     start
     echo "hotkey file: $(cat $RUN/instance9.hotkey 2>&1)"
     grep -q '^v1 ok' $RUN/instance9.hotkey 2>/dev/null || { echo "확장이 hotkey 를 등록하지 못했다 — 키를 보내지 않고 멈춘다"; grep -E 'extension|hotkey|fatal' $LOG | tail; exit 1; }
@@ -158,6 +158,21 @@ if [ $KIND = gnome-real ] || [ $KIND = cinnamon-real ]; then
     [ $(cnt "$MIN") = 0 ] && ok "R15 최소화 요청 없음" || no "R15 min=$(cnt "$MIN")"
     SHELLBIN=gnome-shell; [ $KIND = cinnamon-real ] && SHELLBIN=cinnamon; SHELL_PID_NOW=$(pgrep -x $SHELLBIN | head -1)
     [ -n "$SHELL_PID_NOW" ] && [ "$SHELL_PID_NOW" = "$SHELL_PID0" ] && ok "R16 셸 ($SHELLBIN) 이 그대로 살아 있다" || no "R16 셸이 죽었거나 다시 떴다"
+    # #900 — 로그인 때만 숨긴다. 확장이 표식 (instance9.autostart) 을 읽고 지운다. 실제 셸은 Eval 이 막혀 있어서
+    # 창 상태는 포커스로 본다 — 보이면 enter 가 leave 보다 많고, 숨긴 채 뜨면 둘이 같다.
+    if grep -q '^auto_start_hidden' $CFG/config_9.toml; then sed -i 's|^auto_start_hidden .*|auto_start_hidden = true|' $CFG/config_9.toml
+    else sed -i '0,/^hotkey/s||auto_start_hidden = true\n&|' $CFG/config_9.toml; fi
+    MK=$RUN/instance9.autostart
+    touch $MK; rm -f $T/shells; mark; start; st
+    [ $(( $(cnt "$ENTER") - $(cnt "$LEAVE") )) -ge 1 ] && ok "Q1 남은 표식이 있어도 사람이 띄운 창은 보인다" || no "Q1 창이 숨었다"
+    [ -e $MK ] && no "Q1 사람이 띄운 worker 가 표식을 남겼다" || ok "Q1 사람이 띄운 worker 는 표식을 지운다"
+    touch $T/exit.req; wait_gone $WPID && ok "Q2 quit — 셸이 끝나면 앱이 끝난다" || no "Q2 앱이 남아 있다"
+    rm -f $T/shells; mark; start --autostart; sleep 1; st
+    [ $(cnt 'told the Shell extension that instance 9 started at login') = 1 ] && ok "Q3 자동 실행 — worker 가 확장에 알렸다" || no "Q3 알림 로그가 없다"
+    [ $(cnt "$ENTER") = $(cnt "$LEAVE") ] && ok "Q3 자동 실행 — 확장이 숨긴 채 시작한다 (포커스 없음)" || no "Q3 창이 보인다"
+    [ -e $MK ] && no "Q3 표식이 남았다" || ok "Q3 확장이 표식을 읽고 지웠다"
+    mark; key; st; [ $(cnt "$ENTER") -ge 1 ] && ok "Q4 hotkey 로 처음 뜬다" || no "Q4 enter 없음"
+    touch $T/exit.req; wait_gone $WPID && ok "Q4 처음 뜬 창의 셸이 끝나면 앱이 끝난다 (quit)" || no "Q4 앱이 남아 있다"
     result lasttab-$KIND; exit $?
 fi
 
