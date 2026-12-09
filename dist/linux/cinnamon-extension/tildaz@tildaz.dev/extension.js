@@ -263,9 +263,43 @@ function clearHotkeyState(index) {
   }
 }
 
-// CinnamonWindowTracker.is_window_interesting 의 원본(프로토타입) 메서드 — enable
-// 에서 인스턴스 메서드를 패치할 때 원본 호출용 (disable 에서 delete 로 복원).
-const TrackerProto = Cinnamon.WindowTracker.prototype;
+// #904 — 셸 함수를 고치는 자리는 dev · 릴리즈 확장이 함께 쓴다. 덮어쓰면 나중에 올라온
+// 확장만 남아 앞 확장의 창이 패널에 다시 보였다. 그래서 고칠 때 **지금 값** (앞 확장의 패치
+// 또는 원본) 을 이어 부른다. 끌 때는 맨 위면 걷어 내고, 위에 다른 패치가 있으면 그대로 두고
+// 통과만 한다 — 사슬을 끊으면 위 확장의 패치까지 사라진다. 고리 정보는 함수에 붙여 두어 다른
+// 확장의 모듈에서도 읽힌다.
+const CHAIN_KEY = "_tildazChainLink";
+
+/** obj[name] 을 make(prev) 가 만든 함수로 고친다. prev 는 고치기 전의 값이다. */
+function chainPatch(obj, name, make) {
+  const link = {
+    obj,
+    name,
+    prev: obj[name],
+    prevOwn: Object.prototype.hasOwnProperty.call(obj, name),
+    active: true,
+  };
+  const patched = make(link.prev);
+  const fn = function (...args) {
+    return (link.active ? patched : link.prev).apply(this, args);
+  };
+  fn[CHAIN_KEY] = link;
+  link.fn = fn;
+  obj[name] = fn;
+  return link;
+}
+
+/** chainPatch 로 고친 것을 걷어 낸다. 위에 다른 패치가 있으면 통과만 하게 둔다. */
+function unchainPatch(link) {
+  if (!link) return;
+  link.active = false;
+  if (link.obj[link.name] !== link.fn) return;
+  // 아래쪽에 이미 꺼진 고리가 있으면 함께 걷는다.
+  let base = link;
+  while (base.prev && base.prev[CHAIN_KEY] && !base.prev[CHAIN_KEY].active) base = base.prev[CHAIN_KEY];
+  if (base.prevOwn) link.obj[link.name] = base.prev;
+  else delete link.obj[link.name];
+}
 
 // 모듈 레벨 상태 (Cinnamon 확장은 전역 init/enable/disable + 모듈 상태 패턴).
 let st = null;
@@ -283,11 +317,8 @@ function enable() {
     managed: new Set(),
     taskbarPatched: new Set(),
     unmanagedIds: new Map(), // #859 관리 중인 창 → `unmanaged` 시그널 (manage)
-    tracker: null, // is_window_interesting 패치한 WindowTracker (disable 시 복원)
-    expoProto: null, // isExpoWindow 패치한 ExpoWorkspaceThumbnail.prototype (disable 복원)
-    wm: null, // _shouldAnimate 를 덮어쓴 Main.wm (disable 시 복원)
+    patches: [], // #904 chainPatch 고리 (disable 시 unchainPatch)
     skipEffectActors: new Set(), // 다음 효과 하나를 건너뛸 창 actor (skipNextEffect)
-    origIsExpoWindow: null, // 그 원본 메서드
     configs: readConfigs(),
     hotkeys: new Map(),
     configMonitor: null,
@@ -308,10 +339,12 @@ function enable() {
   // tracker 패치가 race 없이 확실하다. tracker 의 JS proxy 메서드를 패치해 TildaZ
   // 터미널을 not-interesting 으로 만든다(Main.isInteresting 이 JS 로 이걸 호출).
   // (Expo 썸네일은 isInteresting 이 아니라 isExpoWindow 로 거르므로 아래에서 별도 패치.)
-  st.tracker = Cinnamon.WindowTracker.get_default();
-  st.tracker.is_window_interesting = function (w) {
-    return isTildaz(w) ? false : TrackerProto.is_window_interesting.call(this, w);
-  };
+  st.patches.push(
+    chainPatch(Cinnamon.WindowTracker.get_default(), "is_window_interesting", (prev) =>
+      function (w) {
+        return isTildaz(w) ? false : prev.call(this, w);
+      }),
+  );
 
   // Expo(워크스페이스 오버뷰) 숨김. Expo 썸네일은 is_skip_taskbar / is_window_interesting
   // 을 안 보고, ExpoWorkspaceThumbnail.prototype.isExpoWindow(win) 로 클론 생성을 거른다
@@ -329,14 +362,14 @@ function enable() {
     const ExpoProto =
       ExpoThumb && ExpoThumb.ExpoWorkspaceThumbnail && ExpoThumb.ExpoWorkspaceThumbnail.prototype;
     if (ExpoProto && typeof ExpoProto.isExpoWindow === "function") {
-      const origIsExpoWindow = ExpoProto.isExpoWindow;
-      st.expoProto = ExpoProto;
-      st.origIsExpoWindow = origIsExpoWindow;
-      ExpoProto.isExpoWindow = function (win) {
-        const mw = metaWindowOf(win);
-        if (mw && isTildaz(mw)) return false;
-        return origIsExpoWindow.call(this, win);
-      };
+      st.patches.push(
+        chainPatch(ExpoProto, "isExpoWindow", (prev) =>
+          function (win) {
+            const mw = metaWindowOf(win);
+            if (mw && isTildaz(mw)) return false;
+            return prev.call(this, win);
+          }),
+      );
     }
   } catch (e) {
     global.logError(LOG_TAG + " isExpoWindow patch failed: " + e);
@@ -350,13 +383,14 @@ function enable() {
   // 등장 같은 다른 효과는 그대로다. 인스턴스 속성으로 덮으니 prototype 원본은 그대로다.
   try {
     const wm = Main.wm;
-    const proto = wm && Object.getPrototypeOf(wm);
-    if (proto && typeof proto._shouldAnimate === "function") {
-      st.wm = wm;
-      wm._shouldAnimate = function (actor, types = null) {
-        if (actor && st && st.skipEffectActors.delete(actor)) return false;
-        return proto._shouldAnimate.call(this, actor, types);
-      };
+    if (wm && typeof wm._shouldAnimate === "function") {
+      st.patches.push(
+        chainPatch(wm, "_shouldAnimate", (prev) =>
+          function (actor, types = null) {
+            if (actor && st && st.skipEffectActors.delete(actor)) return false;
+            return prev.call(this, actor, types);
+          }),
+      );
     }
   } catch (e) {
     global.logError(LOG_TAG + " _shouldAnimate patch failed: " + e);
@@ -532,24 +566,10 @@ function disable() {
       delete win.is_skip_taskbar;
     } catch (_e) {}
   }
-  if (st && st.tracker) {
+  for (const link of (st?.patches || []).reverse()) {
     try {
-      delete st.tracker.is_window_interesting; // prototype 원본 복귀.
+      unchainPatch(link);
     } catch (_e) {}
-    st.tracker = null;
-  }
-  if (st && st.wm) {
-    try {
-      delete st.wm._shouldAnimate; // prototype 원본 복귀.
-    } catch (_e) {}
-    st.wm = null;
-  }
-  if (st && st.expoProto && st.origIsExpoWindow) {
-    try {
-      st.expoProto.isExpoWindow = st.origIsExpoWindow; // prototype 원본 복귀.
-    } catch (_e) {}
-    st.expoProto = null;
-    st.origIsExpoWindow = null;
   }
   st = null;
 }

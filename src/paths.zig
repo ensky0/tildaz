@@ -591,6 +591,37 @@ test "#496 1-c the Shell extensions read the same config filename we write" {
     }
 }
 
+test "#904 the Cinnamon extension chains shell patches instead of overwriting them" {
+    // dev · 릴리즈 확장이 함께 켜지면 같은 셸 함수를 둘 다 고친다. 덮어쓰면 나중에 올라온 확장만
+    // 남아, 앞 확장의 숨은 창이 패널에 다시 보였다 (2026-12-09 · Cinnamon 6.8.4). 세 자리가 모두
+    // 지금 값을 이어 부르는 `chainPatch` 를 쓰는지, 끌 때 `unchainPatch` 로 자기 것만 빼는지 고정한다.
+    const js = @embedFile("cinnamon_extension_js");
+    const required = [_][]const u8{
+        "chainPatch(Cinnamon.WindowTracker.get_default(), \"is_window_interesting\"",
+        "chainPatch(ExpoProto, \"isExpoWindow\"",
+        "chainPatch(wm, \"_shouldAnimate\"",
+        "unchainPatch(link)",
+    };
+    for (required) |needle| {
+        if (std.mem.find(u8, js, needle) == null) {
+            std.debug.print("cinnamon extension 에 \"{s}\" 가 없다 — #904 이어 붙이기가 빠졌다\n", .{needle});
+            return error.ExtensionShellPatchNotChained;
+        }
+    }
+    // 원본을 직접 부르는 덮어쓰기로 돌아가면 다시 앞 확장의 패치를 지운다.
+    const forbidden = [_][]const u8{
+        ".is_window_interesting = function",
+        "._shouldAnimate = function",
+        ".isExpoWindow = function",
+    };
+    for (forbidden) |needle| {
+        if (std.mem.find(u8, js, needle) != null) {
+            std.debug.print("cinnamon extension 이 \"{s}\" 로 덮어쓴다 — #904\n", .{needle});
+            return error.ExtensionShellPatchOverwrites;
+        }
+    }
+}
+
 test "#616 the Cinnamon extension checks for a conflicting accelerator before registering" {
     // Cinnamon 의 `addHotKey` 는 겹침에 실패하지 않고, 겹치면 **먼저 등록된 쪽만 발화한다** (실측 ·
     // SPEC §2.1). 그래서 extension 이 등록 **전에** `Main.keybindingManager.bindings` 를 훑어 판정하고,

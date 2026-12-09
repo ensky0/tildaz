@@ -368,7 +368,10 @@ Linux 지원 수준은 desktop 이름이 아니라 실제 capability + 검증 �
   above/sticky/창 목록 숨김과 전역 hotkey를 해제해 보이는 일반 창으로 남긴다 (#676).
   숨기고 꺼낼 때 셸의 최소화 · 복원 효과는 그 한 번만 건너뛴다 — GNOME 은
   `Main.wm.skipNextEffect`, Cinnamon 6.6 은 그 함수가 없어 `Main.wm._shouldAnimate` 가 표시해
-  둔 창에 한 번만 false 를 돌려준다 ([#709](https://github.com/ensky0/tildaz/issues/709)). GNOME
+  둔 창에 한 번만 false 를 돌려준다 ([#709](https://github.com/ensky0/tildaz/issues/709)). Cinnamon
+  확장이 고치는 셸 함수 (`is_window_interesting` · `isExpoWindow` · `_shouldAnimate`) 는 덮지 않고
+  앞의 값을 이어 부른다 — dev · 릴리즈 확장을 함께 켜도 두 창이 모두 패널 · Expo 에서 빠진다
+  ([#904](https://github.com/ensky0/tildaz/issues/904)). GNOME
   확장의 `shell-version` 은 45~51 이다 — GNOME 은 목록 밖의 확장을 오류 없이 건너뛰므로, 새 GNOME
   이 나오면 [이전 안내](https://gjs.guide/extensions/upgrading/) 를 확인하고 목록에 더한다
   ([#710](https://github.com/ensky0/tildaz/issues/710)).
