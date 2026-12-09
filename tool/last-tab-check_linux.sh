@@ -187,7 +187,7 @@ if [ $KIND = gnome-inner ]; then
     shells() { wc -l < $G/shells 2>/dev/null || echo 0; }
     gstart() {
         gmark
-        env WAYLAND_DISPLAY=$XDG_RUNTIME_DIR/wayland-tzlt TILDAZ_VERBOSE=1 "$TILDAZ" --instance 9 >/dev/null 2>$G/worker.err </dev/null &
+        env WAYLAND_DISPLAY=$XDG_RUNTIME_DIR/wayland-tzlt TILDAZ_VERBOSE=1 "$TILDAZ" --instance 9 "$@" >/dev/null 2>$G/worker.err </dev/null &
         WPID=$!
     }
     gstop() { kill -TERM "$WPID" 2>/dev/null; wait_gone "$WPID"; }
@@ -251,6 +251,23 @@ if [ $KIND = gnome-inner ]; then
     check "G6 곧바로 끝나는 셸 — 한 번만 이어 갔다" "$(gsince | grep -c 'opened a new shell')" 1
     check "G6 곧바로 끝나는 셸 — 그만둔 이유를 남긴다" "$(gsince | grep -c 'quitting instead of retrying')" 1
     gstop
+
+    # #900 — 숨김은 자동 실행 표식 (`instance9.autostart`) 이 있을 때만. 사람이 띄운 worker 는 남은 표식을 지운다.
+    MK=$XDG_RUNTIME_DIR/$APP/run/instance9.autostart
+    gcfg $G/sh.sh quit
+    echo v1 > $MK
+    gstart; gwait 'Wayland terminal window mapped'; sleep 1.5
+    check "Q1 남은 표식이 있어도 사람이 띄운 창은 보인다" "$(win)" shown
+    check "Q1 사람이 띄운 worker 는 표식을 지운다" "$([ -e $MK ] && echo left || echo gone)" gone
+    gstop
+    gstart --autostart; gwait 'Wayland terminal window mapped'; sleep 1.5
+    check "Q3 자동 실행 — worker 가 확장에 알렸다" "$(gsince | grep -c 'told the Shell extension that instance 9 started at login')" 1
+    check "Q3 자동 실행 — 확장이 최소화로 숨긴 채 시작한다" "$(win)" min
+    check "Q3 확장이 표식을 읽고 지웠다" "$([ -e $MK ] && echo left || echo gone)" gone
+    hotkey; check "Q4 hotkey 로 처음 뜬다" "$(win)" shown
+    gmark; touch $G/exit.req
+    if wait_gone $WPID; then ok "Q2 기본값 quit — 셸이 끝나면 앱이 끝난다"; else no "Q2 기본값 quit — 앱이 남아 있다"; fi
+    gstop
     if kill -0 $SHELL_PID 2>/dev/null; then ok "G7 셸 (gnome-shell) 이 끝까지 살아 있다"; else no "G7 gnome-shell 이 죽었다"; fi
     vm quit >/dev/null
     kill -TERM $SHELL_PID 2>/dev/null; sleep 2; kill -KILL $SHELL_PID 2>/dev/null; kill $VPID 2>/dev/null; wait 2>/dev/null
@@ -279,7 +296,7 @@ if [ $KIND = gnome ]; then
     env -u WAYLAND_DISPLAY -u DISPLAY -u SWAYSOCK -u HYPRLAND_INSTANCE_SIGNATURE -u DBUS_SESSION_BUS_ADDRESS \
         HOME=$G/home XDG_CONFIG_HOME=$G/config XDG_DATA_HOME=$G/data XDG_STATE_HOME=$G/state \
         XDG_CURRENT_DESKTOP=GNOME XDG_SESSION_DESKTOP=gnome GSETTINGS_BACKEND=dconf TILDAZ="$TILDAZ" TZKT_WORK="$WORK" \
-        timeout 150 dbus-run-session -- bash "$0" gnome-inner 2> $G/session.err
+        timeout 220 dbus-run-session -- bash "$0" gnome-inner 2> $G/session.err
     exit $?
 fi
 
@@ -298,7 +315,7 @@ if [ $KIND = kde ]; then
         [ -e $KR/$APP/run/instance9.lock ] && pgrep -f "^$TILDAZ --instance 9" >/dev/null && die "앞 회차의 창이 남아 있다"
         kmark
         env HOME=$K/home XDG_CONFIG_HOME=$K/config XDG_STATE_HOME=$K/state XDG_DATA_HOME=$K/data XDG_CACHE_HOME=$K/cache \
-            XDG_RUNTIME_DIR=$KR WAYLAND_DISPLAY=$WL TILDAZ_VERBOSE=1 "$TILDAZ" --instance 9 >/dev/null 2>$K/worker.err </dev/null &
+            XDG_RUNTIME_DIR=$KR WAYLAND_DISPLAY=$WL TILDAZ_VERBOSE=1 "$TILDAZ" --instance 9 "$@" >/dev/null 2>$K/worker.err </dev/null &
         WPID=$!
     }
     kstop() { kill -TERM "$WPID" 2>/dev/null; wait_gone "$WPID" || die "창이 내려가지 않았다 (pid $WPID)"; }
@@ -324,12 +341,26 @@ if [ $KIND = kde ]; then
     PASS=0; FAIL=0
     echo "판: $TILDAZ · 경로: kde (실제 세션) · 작업 폴더: $K"
 
+    check "Q1 새 config 의 auto_start_hidden 기본값은 true" "$(grep -c '^auto_start_hidden *= *true' $KCFG)" 1
+    check "L0 새 config 의 기본값은 quit (#900)" "$(grep -c '^on_last_tab_close *= *"quit"' $KCFG)" 1
+
     kstart
     kwait 'Wayland terminal window mapped' || die "창이 뜨지 않았다 — $KLOG · $K/worker.err"
     sleep 1.5
     check "K0 layer-shell 로 떴다" "$(grep -c 'layer-surface configure' $KLOG | sed 's/^[1-9].*/yes/')" yes
     check "K0 전역 hotkey 를 KDE 에 등록했다" "$(gdbus call --session --dest org.kde.kglobalaccel --object-path /kglobalaccel \
         --method org.kde.KGlobalAccel.allComponents | grep -c "/component/$(echo $COMP | tr '.-' '__')'")" 1
+    check "Q1 사람이 띄운 실행은 숨기지 않는다" "$(ksince | grep -c 'auto_start_hidden — started at login')" 0
+    touch $K/exit.req
+    if wait_gone $WPID; then ok "Q2 기본값 quit — 셸이 끝나면 앱이 끝난다"; else no "Q2 기본값 quit — 앱이 남아 있다"; fi
+    check "Q2 기본값 quit — 새 셸을 띄우지 않는다" "$(ksince | grep -c 'opened a new shell')" 0
+    kstop
+    # #900 — 기본값이 quit 이 됐다. 아래 K1~K4 는 hide 를 재므로 적고 다시 띄운다.
+    sed -i 's|^on_last_tab_close .*|on_last_tab_close = "hide"|' $KCFG
+    rm -f $K/shells
+    kstart
+    kwait 'Wayland terminal window mapped' || die "창이 다시 뜨지 않았다 — $KLOG · $K/worker.err"
+    sleep 1.5
     kmark; touch $K/exit.req
     if kwait 'last tab closed — opened a new shell, window hidden'; then ok "K1 셸이 끝나면 새 셸을 띄우고 창을 숨긴다"; else no "K1 숨김 로그가 없다"; fi
     sleep 0.5
@@ -368,6 +399,20 @@ if [ $KIND = kde ]; then
     if wait_gone $WPID; then ok "K6 곧바로 끝나는 셸 — 되풀이하지 않고 앱이 끝난다"; else no "K6 곧바로 끝나는 셸 — 앱이 남아 있다"; fi
     check "K6 곧바로 끝나는 셸 — 한 번만 이어 갔다" "$(ksince | grep -c 'opened a new shell')" 1
     check "K6 곧바로 끝나는 셸 — 그만둔 이유를 남긴다" "$(ksince | grep -c 'quitting instead of retrying')" 1
+    kstop
+
+    # #900 — 로그인 자동 실행. launcher 를 부르지 않고 worker 를 `--autostart` 로 띄운다 — launcher 는 KDE 세션이면
+    # 실제 세션의 dev 단축키 목록을 격리 config 의 번호로 맞춰 (`kglobalaccel.syncNumberedIdentities`) 사용자의 다른
+    # dev 단축키를 지울 수 있다. launcher 가 `--autostart` 를 넘기는지는 `sway` · `layer` 가 본다.
+    sed -i -e 's|^on_last_tab_close .*|on_last_tab_close = "quit"|' -e "s|^shell .*|shell            = \"$K/sh.sh\"|" $KCFG
+    kstart --autostart
+    if kwait 'auto_start_hidden — started at login'; then ok "Q3 자동 실행은 숨긴 채 시작한다"; else no "Q3 숨김 로그가 없다"; fi
+    sleep 2
+    check "Q3 창을 만들지 않았다" "$(ksince | grep -c 'Wayland terminal window mapped')" 0
+    kmark; hotkey
+    if kwait 'show — first window (auto_start_hidden)'; then ok "Q4 hotkey 로 처음 뜬다"; else no "Q4 hotkey 로 뜨지 않는다"; fi
+    sleep 1; touch $K/exit.req
+    if wait_gone $WPID; then ok "Q4 처음 뜬 창의 셸이 끝나면 앱이 끝난다 (quit)"; else no "Q4 앱이 남아 있다"; fi
     kstop
     result lasttab-kde; exit $?
 fi
@@ -507,5 +552,53 @@ WPID=$!
 sleep 1.5
 if alive; then ok "L7 -e 실행 — 떴다"; else no "L7 -e 실행 — 뜨지 않았다"; fi
 if wait_gone $WPID; then ok "L7 -e 실행 — 프로그램이 끝나면 앱도 끝난다"; else no "L7 -e 실행 — 앱이 남아 있다"; fi
+kill_tz
+
+# ── #900 — 새 기본값 · 자동 실행만 숨김 · 메뉴의 Quit TildaZ ──────────────────────────────────────────
+# 새 config (사람이 띄운 실행) — 숨지 않고, 기본값 quit 이라 exit 로 끝난다.
+if lt_start; then
+    check "Q1 새 config 의 auto_start_hidden 기본값은 true" "$(grep -c '^auto_start_hidden *= *true' $CFGDIR/config_0.toml)" 1
+    check "Q1 사람이 띄운 실행은 숨기지 않는다" "$(since | grep -c 'auto_start_hidden — started at login')" 0
+    mark; snd "type exit" "key Return"
+    if wait_gone $WPID; then ok "Q2 기본값 quit — exit 로 앱이 끝난다"; else no "Q2 기본값 quit — 앱이 남아 있다"; fi
+    check "Q2 기본값 quit — 새 셸을 띄우지 않는다" "$(since | grep -c 'opened a new shell')" 0
+else no "Q1 worker 가 뜨지 않았다"; fi
+kill_tz
+
+# 로그인 자동 실행 — launcher 를 `--autostart` 로 부른다. dev 판은 auto_start 기본이 false 라 켠다
+# (launcher 는 auto_start 가 꺼진 config 를 자동 실행으로 띄우지 않는다).
+sed -i 's|^auto_start .*|auto_start        = true|' $CFGDIR/config_0.toml
+mark
+( app --autostart ) >/dev/null 2>$OUT/launcher.err </dev/null
+WPID=$(for p in $(mine "$(basename "$TILDAZ")"); do tr '\0' ' ' < /proc/$p/cmdline | grep -q -- '--instance 0' && echo $p; done | head -1)
+if [ -n "$WPID" ]; then
+    sleep 2
+    check "Q3 launcher 가 worker 에 --autostart 를 넘긴다" "$(tr '\0' ' ' < /proc/$WPID/cmdline | grep -c -- '--autostart')" 1
+    if [ $KIND = sway ]; then
+        check "Q3 자동 실행은 숨긴 채 시작한다" "$(since | grep -c 'auto_start_hidden — started at login')" 1
+        check "Q3 창을 만들지 않았다" "$(hidden_now)" none
+        if show_again; then ok "Q4 토글로 처음 뜬다"; else no "Q4 토글로 뜨지 않는다"; fi
+        check "Q4 처음 뜬 창이 화면에 있다" "$(hidden_now)" no
+    else
+        # layer 회차에는 hotkey 경로가 없다 — 숨기면 띄울 길이 없어서 보이게 시작한다.
+        check "Q3 hotkey 경로가 없으면 숨기지 않는다" "$(since | grep -c 'auto_start_hidden ignored — no hotkey path')" 1
+        check "Q3 창이 떴다" "$(since | grep -c 'Wayland terminal window mapped')" 1
+        sleep 0.5; focus_click
+    fi
+    if [ -n "$(shell_pid)" ]; then ok "Q4 처음 뜬 창의 셸에 키가 닿는다"; else no "Q4 셸에 키가 닿지 않는다"; fi
+    # 메뉴의 Quit TildaZ — 탭이 둘이어야 `⋯` 가 보인다. 맨 아래 항목이다 (End).
+    two_tabs
+    if [ $KIND = sway ]; then win_rect; else WX=$((OUTW / 2)); WY=0; WW=$((OUTW / 2)); fi
+    ptr "move $((WX + WW - 13)) $((WY + 14))"; sleep 0.3; ptr "click left"; sleep 0.8
+    grim $OUT/menu.png 2>/dev/null
+    mark; snd "key end" "key Return"; sleep 1
+    if alive && since | grep -q '\[dialog\] open confirm'; then ok "Q5 메뉴 Quit — 종료 확인을 묻는다"; else no "Q5 메뉴 Quit — 확인 창이 없다 (alive=$(alive && echo y || echo n))"; fi
+    grim $OUT/confirm.png 2>/dev/null
+    snd "key Return"
+    if wait_gone $WPID; then ok "Q5 메뉴 Quit — 확인하면 앱이 끝난다"; else no "Q5 메뉴 Quit — 앱이 남아 있다"; fi
+    check "Q5 확인 결과가 OK" "$(since | grep -c 'confirm result=OK')" 1
+else
+    no "Q3 자동 실행 — worker 가 뜨지 않았다 ($OUT/launcher.err)"
+fi
 kill_tz
 result "lasttab-$KIND"

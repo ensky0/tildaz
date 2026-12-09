@@ -116,7 +116,6 @@ function ignoredConfigPath(index) {
   return GLib.build_filenamev([hotkeyStateDirPath(), `instance${index}.config-ignored`]);
 }
 
-/** 앱이 **지금 이 내용의** config 를 무시했는가. 사용자가 파일을 고치면 해시가 달라져 false 다. */
 /**
  * #900 — 앱이 **로그인 자동 실행으로 떴다** 는 표시 (`gsettings_hotkey.recordAutostartLaunch`).
  * `auto_start_hidden` 은 자동 실행에만 걸린다 — 사람이 띄운 창은 늘 보인다. 앱은 창을 map 하기
@@ -137,6 +136,7 @@ function consumeAutostartMarker(index) {
   }
 }
 
+/** 앱이 **지금 이 내용의** config 를 무시했는가. 사용자가 파일을 고치면 해시가 달라져 false 다. */
 function appIgnoredConfig(index, bytes) {
   let mark;
   try {
