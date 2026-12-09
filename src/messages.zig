@@ -606,11 +606,15 @@ pub const config_error_with_path_format = config_error_path_prefix_format ++ "{s
 /// 경로를 아예 잃어서 (`"Failed to parse config JSON."`) 정작 가장 도움이 필요한
 /// 상황에서 가장 적은 정보를 줬다.
 pub const config_error_with_path_fallback_msg = "Config: (unknown)\n\nConfiguration is invalid.";
-pub const config_hotkey_unknown_key_format = "Configuration: \"hotkey\" value \"{s}\" uses a key TildaZ does not recognize.\n\nAccepted keys: F1-F12, A-Z, 0-9, space, tab, escape, return, grave (`), pageup, pagedown, [ , ]\nAccepted modifiers: ctrl, shift, alt, super (also win / cmd / meta)\n\nKeys outside this list are not supported yet, including layout-specific ones.\n\nExamples: \"f1\", \"ctrl+space\", \"shift+cmd+t\"";
+/// #895 — 받는 키를 여기 나열하지 않는다. 예전 목록은 키가 늘 때마다 낡았다 (방향키 ·
+/// `home` · `f13` · 위치 표기가 빠졌다). 대신 이름을 알려 주는 도구를 가리킨다. 그 도구는
+/// `[keys]` 전용 기호도 이름을 보여 주므로 그 기호만 따로 적는다 (`parseHotkeyString`).
+pub const config_hotkey_unknown_key_format = "Configuration: \"hotkey\" value \"{s}\" uses a key TildaZ does not recognize.\n\nTo find a key's name, open \"" ++ command_key_tool ++ "\" from the ... menu or run `tildaz --key`.\nThese keys work only in [keys]: / = - plus ; ' , . \\ backspace insert\n\nExamples: \"f1\", \"ctrl+space\", \"shift+cmd+t\"";
 pub const config_hotkey_unknown_key_fallback_msg = "Configuration: hotkey uses an unrecognized key";
 /// key 는 유효하지만 modifier 가 없어 전역 등록이 위험한 경우 (일상 입력을 OS 전체에서
-/// 가로챈다). 이쪽은 기존 안내가 정확했다.
-pub const config_hotkey_invalid_format = "Configuration: failed to parse \"hotkey\" value \"{s}\".\n\nOnly F1-F12 may be used without modifiers. Other keys require Ctrl, Alt, Super, or Cmd.\n\nExamples: \"f1\", \"ctrl+space\", \"shift+cmd+t\"";
+/// 가로챈다). #895 — 문장은 config 템플릿의 hotkey 주석과 맞춘다. 이 오류는 `shift+t`
+/// 처럼 Shift 만 준 경우에 자주 나서 그 한 마디를 더한다.
+pub const config_hotkey_invalid_format = "Configuration: \"hotkey\" value \"{s}\" needs a modifier.\n\nA function key (F1, F2, ...) works alone. Other keys need ctrl, alt or super (cmd on macOS). Shift alone is not enough.\n\nExamples: \"f1\", \"ctrl+space\", \"shift+cmd+t\"";
 pub const config_hotkey_invalid_fallback_msg = "Configuration: hotkey invalid";
 // #496 1-c — 위치 표기를 전역 `hotkey` 에서 거부하던 안내 두 개가 여기 있었다. 이제
 // 받으므로 지웠다. 등록이 실패할 수 있는 자리는 남아 있지만 (그 layout 에서 그 자리가
