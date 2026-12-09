@@ -3075,10 +3075,10 @@ median 약 1.8 ms · p95 약 6.3 ms 로 같다. 값과 절차는 #839 의 정식
 **모아 넘기기 실측 (#893 · 512 MiB · 120x40 · 모으기 전 판과 번갈아 두 바퀴):**
 
 - **Linux** (노트북 Ryzen AI 7 350 · KDE Plasma · 120 Hz): `hangul` 115.4 → 120.5 MiB/s (+4.3 %, 같은 날 Ghostty 117.2) ·
-  `cjk` (64 MiB) +2.7 % · `plain` · `ansi` · `zwj` ±1 %. `hangul` 에서 넘기는 횟수가 약 411 만 → 1.7 만 번, 받는 쪽 처리
+  `cjk` (64 MiB) +2.7 % · `plain` · `ansi` · `zwj` ±1 % · `emoji_vs16` (64 MiB) 세 바퀴 같음. `hangul` 에서 넘기는 횟수가 약 411 만 → 1.7 만 번, 받는 쪽 처리
   시간 (`drain`) 이 −19 % 다. 키 지연은 유휴 · 폭포 모두 그대로다
   ([처리량](https://github.com/ensky0/tildaz/issues/893#issuecomment-7517828764) ·
-  [나머지 · 키 지연](https://github.com/ensky0/tildaz/issues/893#issuecomment-7517987593)).
+  [나머지 · 키 지연](https://github.com/ensky0/tildaz/issues/893#issuecomment-7517987593) · [`emoji_vs16` 세 바퀴](https://github.com/ensky0/tildaz/issues/893#issuecomment-7540223443)).
 - **macOS** (MacBook Pro M5 Pro · 120 Hz): 여섯 워크로드 −0.3 ~ +2.9 % · 키 지연 다섯 바퀴에서 같다 — 이득도 손해도
   없다 ([처리량](https://github.com/ensky0/tildaz/issues/893#issuecomment-7537842851) ·
   [키 지연](https://github.com/ensky0/tildaz/issues/893#issuecomment-7539820105)).
