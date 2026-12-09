@@ -2570,7 +2570,8 @@ pub fn defaultConfigToml(
         \\# or run `tildaz --key`.
         \\
         \\# Global hotkey. Works even when TildaZ is not focused.
-        \\# Only F1-F12 work without a modifier.
+        \\# A function key (F1, F2, ...) works alone.
+        \\# Other keys need ctrl, alt or super (cmd on macOS): "ctrl+space".
         \\hotkey           = "{s}"
         \\
         \\# macOS, Linux: an absolute path, no arguments.
