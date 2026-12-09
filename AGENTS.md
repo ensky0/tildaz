@@ -3199,7 +3199,8 @@ Arch 패키지 (`.pkg.tar.zst`) 를 받지 않아도 x86_64 · aarch64 둘 다 �
   표시하니 사용자에게 가지 않아요.
 - 실기 때 알아 둘 함정이에요.
   - 이 저장소 기기에는 패키지 판 (`/usr/bin/tildaz`) 이 깔린 경우가 많아요. 그러면 `install.sh` 가 멈춰요 —
-    격리 `HOME` 에서 그 경로만 바꾼 사본으로 재요. 실행 중 판정도 사용자의 TildaZ 에 걸리니 가짜 `pgrep` 을 둬요.
+    격리 `HOME` 에서 그 경로만 바꾼 사본으로 재요. 실행 중 판정은 릴리즈 앱의 잠금 파일 (`<runtime>/tildaz/run/instanceN.lock` 의 PID) 을 봐요. 격리 `HOME` · `XDG_RUNTIME_DIR` 이면 사용자의 TildaZ 에 걸리지 않아요.
+  - **설치 스크립트는 언제나 설치하고, 릴리즈 TildaZ 가 실행 중이면 바꾸기 전에 멈춰요** ([#897](https://github.com/ensky0/tildaz/issues/897) — 세 OS 같은 규칙). 판정은 앱의 잠금 파일이에요 (Windows 는 창 이름 `TildaZWindow`). `pgrep` 으로 바꾸지 말아요 — macOS `pgrep` 은 조상 프로세스를 빼서 TildaZ 안에서 돌리면 못 보고, `-a` 를 붙이면 판정 글자가 든 조상 셸을 잡아요. Linux `pgrep -x tildaz` 는 dev 판까지 잡아요.
   - 앱을 실제로 띄워 볼 때는 `WAYLAND_DISPLAY` 를 그 세션의 실제 소켓으로 줘요 (이 미니PC 의 KDE 는
     `wayland-1` 이었어요 — `wayland-0` 으로 줘서 회차 하나를 버렸어요).
   - Windows 에서 `pwsh -c "irm …/uninstall.ps1 | iex"` (PowerShell 7 을 새로 띄우는 모양) 를 Microsoft Defender 가

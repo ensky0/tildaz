@@ -12,6 +12,10 @@
 #      macOS: copies TildaZ.app into /Applications (or ~/Applications).
 #   4. Starts TildaZ once. TildaZ sets up auto-start itself on its first run.
 #
+# It always installs, even the version you already have, so running it again
+# repairs a broken install. If TildaZ is running, it stops before changing
+# anything and asks you to quit TildaZ first. Windows (install.ps1) does the same.
+#
 # Everything goes into your user account. No sudo is needed.
 #
 # Environment:
@@ -104,6 +108,35 @@ swap_dir() { # <new> <dest>
     rm -rf "$2.old"
 }
 
+# A running release TildaZ writes "v1 <pid>" into its instance lock file. This
+# is how TildaZ itself tells whether an instance is running. Dev builds keep
+# their lock files under tildaz-dev, so they do not count. The folder follows the
+# app: ~/Library/Caches/tildaz/run on macOS, and on Linux XDG_RUNTIME_DIR, then
+# XDG_CACHE_HOME, then ~/.cache. The lock is only read, never taken: holding it
+# while a worker starts would make that worker exit.
+release_running() {
+    case "$(uname -s)" in
+        Darwin) run_dir=$HOME/Library/Caches/tildaz/run ;;
+        *) case "${XDG_RUNTIME_DIR:-}" in
+            /*) run_dir=$XDG_RUNTIME_DIR/tildaz/run ;;
+            *) case "${XDG_CACHE_HOME:-}" in
+                /*) run_dir=$XDG_CACHE_HOME/tildaz/run ;;
+                *) run_dir=$HOME/.cache/tildaz/run ;;
+            esac ;;
+        esac ;;
+    esac
+    for lock in "$run_dir"/instance*.lock; do
+        [ -f "$lock" ] || continue
+        pid=$(sed -n 's/^v1 \([0-9][0-9]*\)$/\1/p' "$lock" | head -n 1)
+        [ -n "$pid" ] || continue
+        # A crash can leave the PID behind. Count it only if it is still tildaz
+        # (macOS ps shows the full path, Linux ps the name).
+        name=$(ps -p "$pid" -o comm= 2>/dev/null) || continue
+        if [ "${name##*/}" = tildaz ]; then return 0; fi
+    done
+    return 1
+}
+
 install_linux() {
     case "$(uname -m)" in
         x86_64 | amd64) arch=x86_64 ;;
@@ -123,6 +156,9 @@ install_linux() {
     esac
     dest=$data_home/tildaz
 
+    if release_running; then
+        err "TildaZ is running. Quit it and run this installer again."
+    fi
     # Do not install a second copy next to a package or an AppImage. Both copies
     # would share the menu entry name, the auto-start entry and the Shell extension,
     # and whichever ran last would own them.
@@ -160,10 +196,6 @@ install_linux() {
         *) say "Note: $HOME/.local/bin is not in PATH. The app menu entry works without it." ;;
     esac
 
-    if pgrep -x tildaz >/dev/null 2>&1; then
-        say "A TildaZ process is already running. Quit it and start TildaZ again to use $TAG."
-        return
-    fi
     case ":${XDG_CURRENT_DESKTOP:-}:" in
         *:GNOME:*)
             say "GNOME loads the TildaZ Shell extension at login."
@@ -199,7 +231,7 @@ install_macos() {
     if brew_cask_installed; then
         err "TildaZ is already installed by Homebrew. Update it with: brew upgrade --cask tildaz"
     fi
-    if pgrep -f '/TildaZ.app/Contents/MacOS/' >/dev/null 2>&1; then
+    if release_running; then
         err "TildaZ is running. Quit it (Cmd+Q) and run this installer again."
     fi
 
