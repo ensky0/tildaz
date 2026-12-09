@@ -87,7 +87,7 @@
         <p class="eyebrow">Update and Uninstall</p>
         <h2>Run the same command to update.</h2>
       </div>
-      <p>To update, quit TildaZ and run the install command again. Your config is kept. To uninstall, quit TildaZ and run the uninstaller. It keeps your config and logs, and prints where they are.</p>
+      <p>To update, quit TildaZ and run the install command again. Your config is kept. If TildaZ is still running, the script stops and asks you to quit it. It always installs, even the version you already have, so running it again also repairs an install. To uninstall, quit TildaZ and run the uninstaller. It keeps your config and logs, and prints where they are.</p>
       <pre class="code-block"><code><span class="code-comment"># Linux and macOS</span>
 <span class="code-prompt">$ </span>curl -LsSf https://tildaz.dev/uninstall.sh | sh</code></pre>
       <pre class="code-block"><code><span class="code-comment"># Windows</span>

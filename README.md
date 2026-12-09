@@ -89,7 +89,9 @@ and back in first so the Shell extension loads. You can read
 
 ### Update
 
-Quit TildaZ and run the same command again. Your config is kept.
+Quit TildaZ and run the same command again. Your config is kept. If TildaZ is
+still running, the script stops and asks you to quit it. It always installs,
+even the version you already have, so running it again also repairs an install.
 
 ### Uninstall
 
