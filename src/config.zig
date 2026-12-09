@@ -4258,7 +4258,19 @@ pub const Config = struct {
                         messages.config_hotkey_position_absent_fallback_msg,
                 };
                 log.appendLine("config", "{s}", .{why});
-                noticeBadValue("hotkey", messages.config_notice_used_default);
+                // #895 — 다이얼로그에도 이유를 한 마디 담는다. 위의 긴 문구는 로그의 보조 설명이다.
+                const reason = switch (hotkeyFailure(v.string).?) {
+                    .unknown_key => messages.config_notice_hotkey_reason_unknown,
+                    .modifier_required => messages.config_notice_hotkey_reason_needs_modifier,
+                    .position_aliased_on_macos => messages.config_notice_hotkey_reason_position_aliased,
+                    .position_absent_on_macos => messages.config_notice_hotkey_reason_position_absent,
+                };
+                var key_buf: [64]u8 = undefined;
+                appendNotice(
+                    &repaired_list,
+                    messages.config_notice_hotkey_rejected_format,
+                    .{ v.string, reason, hotkeyDisplay(&key_buf, config.hotkey) },
+                );
             }
         }
 
@@ -6614,6 +6626,29 @@ test "#655 읽을 수 없는 hotkey 는 기본 hotkey 로 돌고 부팅은 된�
     defer c.deinit();
     try std.testing.expect(pendingFatalNotice() == null);
     try std.testing.expect(std.mem.find(u8, ValueCase.notice().repaired, "hotkey") != null);
+}
+
+test "#895 쓸 수 없는 hotkey 는 안내에 이유와 쓰는 키를 적는다" {
+    var needle_buf: [32]u8 = undefined;
+    const needle = try std.mem.print(&needle_buf, "hotkey           = \"{s}\"", .{Defaults.hotkeyFor(0)});
+    var key_buf: [64]u8 = undefined;
+    const used = hotkeyDisplay(&key_buf, Hotkey.fromString(Defaults.hotkeyFor(0)).?);
+    const cases = [_]struct { value: []const u8, reason: []const u8 }{
+        .{ .value = "shift+t", .reason = messages.config_notice_hotkey_reason_needs_modifier },
+        .{ .value = "t", .reason = messages.config_notice_hotkey_reason_needs_modifier },
+        .{ .value = "capslock", .reason = messages.config_notice_hotkey_reason_needs_modifier },
+        .{ .value = "nosuchkey", .reason = messages.config_notice_hotkey_reason_unknown },
+        .{ .value = "ctrl+/", .reason = messages.config_notice_hotkey_reason_unknown },
+    };
+    for (cases) |case| {
+        var with_buf: [64]u8 = undefined;
+        const with = try std.mem.print(&with_buf, "hotkey           = \"{s}\"", .{case.value});
+        var c = try parseWithReplaced(needle, with);
+        defer c.deinit();
+        var want_buf: [128]u8 = undefined;
+        const want = try std.mem.print(&want_buf, messages.config_notice_hotkey_rejected_format, .{ case.value, case.reason, used });
+        try std.testing.expect(std.mem.find(u8, ValueCase.notice().repaired, want) != null);
+    }
 }
 
 test "#655 [keys] 의 읽을 수 없는 조합 하나는 버리고, 같은 액션의 나머지 키는 남는다" {

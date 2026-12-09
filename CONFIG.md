@@ -541,17 +541,19 @@ invalid value falls back to the default hotkey and is named in the dialog):
 
 - **Modifiers**: the same as in `[keys]` — `ctrl`, `shift`, `alt`, `super`, and on
   macOS `opt` and `cmd`. One config value works everywhere.
-- **A modifier-free hotkey must be a function key** — `F1`–`F12` by label, or
-  `[F1]`–`[F24]` by position. A plain letter, digit, or `Space` with no modifier
-  is rejected. `[F13]`–`[F24]` are accepted bare even though no label names them:
-  those spots are rare on physical keyboards and are mostly reached by remapping
-  another key to them (QMK, ZMK), so requiring a modifier would put them out of
-  reach entirely. They type nothing, so they cannot steal everyday input.
+- **A modifier-free hotkey must be a function key** — `f1`–`f24` (`f20` on macOS),
+  written as a name or by position (`[F1]`). Any other key needs a modifier,
+  including keys that type nothing such as `capslock` and `menu`: a bare
+  `CapsLock` hotkey would take Caps Lock away from every app. `f13`–`f24` are
+  accepted bare because those keys are rare on physical keyboards and are mostly
+  reached by remapping another key to them (QMK, ZMK). They type nothing, so they
+  cannot steal everyday input.
 - **`Shift` alone is not a valid trigger modifier** — combine it with
   `Ctrl` / `Alt` / `Cmd` (e.g. `Shift+Cmd+T` is fine, `Shift+T` is not).
 - **Accepted keys**, in full: `f1`–`f24`, `a`–`z`, `0`–`9`, `space`, `tab`,
   `escape`, `enter`, `pageup`, `pagedown`, `home`, `end`, `delete`,
-  `left` / `right` / `up` / `down`, `` ` ``, `[`, and `]`. Letter case does not matter. This is the label set
+  `left` / `right` / `up` / `down`, `capslock`, `numlock`, `scrolllock`,
+  `printscreen`, `pause`, `menu`, `` ` ``, `[`, and `]`. Letter case does not matter. This is the label set
   `[keys]` accepts, minus `backspace`, `insert` and the symbols `/` `=` `-` `plus` `;` `'` `,` `.` `backslash` — otherwise the two differ in what they allow *without*
   a modifier, not in which keys they know.
 - **Any other key is rejected**, and that includes layout-specific keys such as
@@ -559,8 +561,8 @@ invalid value falls back to the default hotkey and is named in the dialog):
   it is the set every platform's native hotkey backend is known to map the same
   way. Widening it means verifying real key codes on Linux, macOS, and Windows,
   which has not been done yet. A rejected value falls back to the default hotkey
-  and is named in the startup dialog rather than failing silently; the log lists
-  the accepted keys.
+  and is named in the startup dialog with the reason, rather than failing
+  silently.
 - **The position form works here too**, with one caveat below. TildaZ registers
   the hotkey with your desktop, and the desktops differ in what they accept.
   sway, Hyprland, GNOME and Cinnamon take a key position directly. COSMIC and KDE

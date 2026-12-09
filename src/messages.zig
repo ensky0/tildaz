@@ -694,6 +694,18 @@ pub const config_notice_reset_hint =
 pub const config_notice_the_limit = "the limit";
 /// #655 — 전역 hotkey 가 낮은 index 의 인스턴스와 겹쳐 파생 기본값으로 갈아탔다.
 /// 죽이는 대신 갈아타므로 안내 묶음으로 간다.
+/// #895 — 전역 hotkey 값을 쓸 수 없어 기본 키로 돌았다. `[keys]` 처럼 **이유를 다이얼로그에** 담는다 —
+/// 예전에는 "could not read the value" 한 줄뿐이라 왜 거부됐는지 보려면 로그를 열어야 했다.
+/// `{s}` = 적은 값, `{s}` = 이유 (아래 `config_notice_hotkey_reason_*`), `{s}` = 쓰는 키.
+pub const config_notice_hotkey_rejected_format = "  hotkey" ++ config_notice_item_sep ++ "\"{s}\" {s}, using {s}";
+/// "needs a modifier" 라고 하지 않는다 — Shift 도 수식키라 `shift+t` 를 적은 사용자에게는
+/// "Shift 가 이미 있는데?" 로 읽힌다 (2026-12-09 사용자 지적).
+pub const config_notice_hotkey_reason_needs_modifier = "needs ctrl, alt or super";
+/// 모르는 키만이 아니라 `[keys]` 전용 키 (`/` · `backspace` …) 도 여기 온다. 그래서 "unknown key" 가
+/// 아니라 "hotkey 로 못 쓴다" 고 적는다.
+pub const config_notice_hotkey_reason_unknown = "cannot be a hotkey";
+pub const config_notice_hotkey_reason_position_aliased = "is sent as F13, F14 or F15 on macOS";
+pub const config_notice_hotkey_reason_position_absent = "does not exist on macOS";
 pub const config_notice_hotkey_taken_format = "  hotkey" ++ config_notice_item_sep ++ "already used by instance {d}, using {s}";
 /// `[keys]` 의 한 항목만 버렸을 때. 액션은 남은 키로, 다 버렸으면 기본 바인딩으로 돈다.
 pub const config_notice_key_dropped_format = "  keys.{s}" ++ config_notice_item_sep ++ "dropped \"{s}\" ({s})";
