@@ -491,6 +491,20 @@ fn positionWord(code: PhysicalCode) ?@TypeOf(position_words[0]) {
     return null;
 }
 
+/// #895 — 키 문자열의 키가 Insert 인가 (`insert` · `[Insert]`). 수식키 토큰은 키 이름으로 풀리지 않아 건너뛴다.
+fn keyTextNamesInsert(text: []const u8) bool {
+    var iter = std.mem.tokenizeScalar(u8, text, '+');
+    while (iter.next()) |raw| {
+        const key = hotkeyKeyFromName(std.mem.trim(u8, raw, " \t")) orelse continue;
+        switch (key) {
+            .named => |n| if (n == .insert) return true,
+            .code => |c| if (c == .insert) return true,
+            .char => {},
+        }
+    }
+    return false;
+}
+
 fn hotkeyKeyFromName(name: []const u8) ?HotkeyKeyToken {
     const map = [_]struct { name: []const u8, key: HotkeyNamedKey }{
         .{ .name = "f1", .key = .f1 },                    .{ .name = "f2", .key = .f2 },
@@ -4496,7 +4510,12 @@ pub const Config = struct {
                 return null;
             },
             .modifier_required => {
-                noticeKeyDropped(name, text, messages.config_notice_key_reason_needs_modifier);
+                // #895 — Insert 만 Shift 하나로 되므로 이유가 다르다 (`parseHotkeyString` 의 `shift_is_enough`).
+                const reason = if (keyTextNamesInsert(text))
+                    messages.config_notice_key_reason_needs_modifier_insert
+                else
+                    messages.config_notice_key_reason_needs_modifier;
+                noticeKeyDropped(name, text, reason);
                 return null;
             },
             // #496 — macOS 에서만 나온다. 겹침 / 부재를 갈라 다른 이유를 준다.
@@ -6649,6 +6668,36 @@ test "#895 쓸 수 없는 hotkey 는 안내에 이유와 쓰는 키를 적는다
         const want = try std.mem.print(&want_buf, messages.config_notice_hotkey_rejected_format, .{ case.value, case.reason, used });
         try std.testing.expect(std.mem.find(u8, ValueCase.notice().repaired, want) != null);
     }
+}
+
+test "#895 [keys] 의 수식키 이유는 Shift 를 따로 말한다 — Insert 만 Shift 하나로 된다" {
+    const cases = [_]struct { key: []const u8, reason: []const u8 }{
+        .{ .key = "shift+t", .reason = messages.config_notice_key_reason_needs_modifier },
+        .{ .key = "t", .reason = messages.config_notice_key_reason_needs_modifier },
+        .{ .key = "shift+left", .reason = messages.config_notice_key_reason_needs_modifier },
+        .{ .key = "insert", .reason = messages.config_notice_key_reason_needs_modifier_insert },
+        .{ .key = "[Insert]", .reason = messages.config_notice_key_reason_needs_modifier_insert },
+    };
+    for (cases) |case| {
+        clearConfigNotice();
+        resetFatalNoticeForTest();
+        var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+        defer arena.deinit();
+        defer clearConfigNotice();
+        const a = arena.allocator();
+        const full = try defaultConfigToml(a, Defaults.shell, Defaults.hotkeyFor(0));
+        const at = (std.mem.find(u8, full, "\ncopy ") orelse return error.TestUnexpectedResult) + 1;
+        const line_end = std.mem.findScalarPos(u8, full, at, '\n') orelse return error.TestUnexpectedResult;
+        const close = std.mem.findScalarLast(u8, full[at..line_end], ']') orelse return error.TestUnexpectedResult;
+        const extra = try std.mem.concat(a, u8, &.{ ", \"", case.key, "\"" });
+        const broken = try std.mem.concat(a, u8, &.{ full[0 .. at + close], extra, full[at + close ..] });
+        _ = try Config.parse(a, broken, "/home/user/.config/tildaz/config_0.toml");
+        const n = pendingConfigNotice() orelse return error.TestUnexpectedResult;
+        var want_buf: [128]u8 = undefined;
+        const want = try std.mem.print(&want_buf, messages.config_notice_key_dropped_format, .{ "copy", case.key, case.reason });
+        try std.testing.expect(std.mem.find(u8, n.repaired, want) != null);
+    }
+    resetFatalNoticeForTest();
 }
 
 test "#655 [keys] 의 읽을 수 없는 조합 하나는 버리고, 같은 액션의 나머지 키는 남는다" {

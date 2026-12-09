@@ -614,7 +614,7 @@ pub const config_hotkey_unknown_key_fallback_msg = "Configuration: hotkey uses a
 /// key 는 유효하지만 modifier 가 없어 전역 등록이 위험한 경우 (일상 입력을 OS 전체에서
 /// 가로챈다). #895 — 문장은 config 템플릿의 hotkey 주석과 맞춘다. 이 오류는 `shift+t`
 /// 처럼 Shift 만 준 경우에 자주 나서 그 한 마디를 더한다.
-pub const config_hotkey_invalid_format = "Configuration: \"hotkey\" value \"{s}\" needs a modifier.\n\nA function key (F1, F2, ...) works alone. Other keys need ctrl, alt or super (cmd on macOS). Shift alone is not enough.\n\nExamples: \"f1\", \"ctrl+space\", \"shift+cmd+t\"";
+pub const config_hotkey_invalid_format = "Configuration: \"hotkey\" value \"{s}\" needs ctrl, alt or super (cmd on macOS).\n\nA function key (F1, F2, ...) works alone. Shift alone is not enough.\n\nExamples: \"f1\", \"ctrl+space\", \"shift+cmd+t\"";
 pub const config_hotkey_invalid_fallback_msg = "Configuration: hotkey invalid";
 // #496 1-c — 위치 표기를 전역 `hotkey` 에서 거부하던 안내 두 개가 여기 있었다. 이제
 // 받으므로 지웠다. 등록이 실패할 수 있는 자리는 남아 있지만 (그 layout 에서 그 자리가
@@ -722,7 +722,11 @@ pub const config_notice_font_replaced_format = "  font.family" ++ config_notice_
 /// #758 — 사용자가 적은 대체 폰트가 이 시스템에 없어 뺐다. 그 글자는 OS 가 다른 폰트로 그린다.
 pub const config_notice_font_dropped_format = "  font.glyph_fallback" ++ config_notice_item_sep ++ "\"{s}\" is not installed, dropped";
 pub const config_notice_key_reason_unknown = "unknown key";
-pub const config_notice_key_reason_needs_modifier = "needs a modifier";
+/// #895 — "needs a modifier" 라고 하지 않는다. Shift 도 수식키라 `shift+t` 를 적은 사용자에게는 틀린 말로
+/// 읽힌다 (hotkey 의 `config_notice_hotkey_reason_needs_modifier` 와 같은 이유).
+pub const config_notice_key_reason_needs_modifier = "needs ctrl, alt or super";
+/// #895 — Insert 만 Shift 하나로 된다 (`shift+insert` — #831). 그래서 맨 `insert` 에는 Shift 도 적는다.
+pub const config_notice_key_reason_needs_modifier_insert = "needs shift, ctrl, alt or super";
 /// macOS 에서만 나오는 두 이유다 (`physical_key.zig` 머리 주석의 "겹침" · "부재").
 /// 겹침 — PrintScreen · ScrollLock · Pause 는 macOS 에 F13 · F14 · F15 로 온다.
 /// 부재 — F21~F24 와 일본어 전환 키는 macOS 에 없다.

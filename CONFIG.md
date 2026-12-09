@@ -542,7 +542,7 @@ invalid value falls back to the default hotkey and is named in the dialog):
 - **Modifiers**: the same as in `[keys]` — `ctrl`, `shift`, `alt`, `super`, and on
   macOS `opt` and `cmd`. One config value works everywhere.
 - **A modifier-free hotkey must be a function key** — `f1`–`f24` (`f20` on macOS),
-  written as a name or by position (`[F1]`). Any other key needs a modifier,
+  written as a name or by position (`[F1]`). Any other key needs `ctrl`, `alt` or `super`,
   including keys that type nothing such as `capslock` and `menu`: a bare
   `CapsLock` hotkey would take Caps Lock away from every app. `f13`–`f24` are
   accepted bare because those keys are rare on physical keyboards and are mostly
