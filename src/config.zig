@@ -214,7 +214,7 @@ const ParsedHotkey = struct {
 pub const HotkeyFailure = enum {
     /// key 자리의 이름을 못 알아봤다 — 또는 key 토큰이 아예 없다.
     unknown_key,
-    /// key 는 유효하지만 modifier 없이 전역 등록할 수 없는 키다 (F1~F12 만 허용).
+    /// key 는 유효하지만 modifier 없이 전역 등록할 수 없는 키다 (함수 키만 단독으로 허용 — #895).
     modifier_required,
     /// #496 — macOS 가 이 자리를 **다른 이름으로 보고**한다. `PrintScreen` ·
     /// `ScrollLock` · `Pause` 를 PC 자판에서 누르면 `F13` · `F14` · `F15` 로 온다
@@ -304,7 +304,8 @@ fn parseHotkeyString(s: []const u8, scope: HotkeyScope) HotkeyParse {
     }
     // Bare 문자/숫자/Space/Tab/grave나 Shift-only 조합을 전역 단축키로
     // 등록하면 일상 입력을 OS 전체에서 가로챈다. modifier 없이 안전하게
-    // 허용하는 키는 F1~F12뿐 — 캡처 (`capturedHotkeyText`) 도 이 판정을 그대로 쓴다.
+    // 허용하는 키는 함수 키 F1~F24 뿐이다 (macOS 는 F20 까지 — #895). `f13` 부터는 위치 표기의
+    // 낱말 별칭이라 아래 `.code` 갈래로 온다 (#873). 캡처 (`capturedHotkeyText`) 도 이 판정을 그대로 쓴다.
     const is_function_key = switch (resolved) {
         .named => |n| switch (n) {
             .f1, .f2, .f3, .f4, .f5, .f6, .f7, .f8, .f9, .f10, .f11, .f12 => true,
