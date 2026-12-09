@@ -725,9 +725,9 @@ TildaZ 라 이름을 대신해요.
    자동 시작이 안 될 때 진단 순서:
 
    ```sh
-   launchctl print gui/$(id -u)/me.ensky0.tildaz     # job 이 등록됐는지 · coalition · minimum runtime (dev 빌드는 me.ensky0.tildaz.dev)
+   launchctl print gui/$(id -u)/dev.tildaz          # job 이 등록됐는지 · coalition · minimum runtime (dev 빌드는 dev.tildaz-dev)
    log show --predicate 'process == "launchd"' --start "YYYY-MM-DD HH:MM:SS" --info --debug \
-     | grep me.ensky0.tildaz                          # spawn → exit → service inactive → removing child 흐름
+     | grep dev.tildaz                                # spawn → exit → service inactive → removing child 흐름
    tail -40 ~/Library/Logs/tildaz/tildaz_0.log        # worker 가 어디까지 갔는지 (dev 빌드는 tildaz-dev/)
    ```
 
@@ -2842,7 +2842,7 @@ open /Applications/TildaZ-dev.app                        # ✅ 이걸 써요
 - 터미널에 붙여서 로그를 보려고 직접 실행하는 건 **권한이 필요 없는 검증** (렌더링 / 파싱 / PTY 왕복)
   에서만 써요. 로그는 `Shift+Cmd+L` 이나 `~/Library/Logs/tildaz/tildaz_N.log` (dev 빌드는 `tildaz-dev/`) 로 봐요.
 - ad-hoc 서명은 매 빌드마다 바이너리 해시가 바뀌어서 Input Monitoring 권한이 stale 해져요 (#109).
-  핫키가 갑자기 안 들으면 시스템 설정에서 토글 OFF/ON 하거나 `tccutil reset All me.ensky0.tildaz`
+  핫키가 갑자기 안 들으면 시스템 설정에서 토글 OFF/ON 하거나 `tccutil reset All dev.tildaz`
   로 초기화하고 다시 허용해요.
 
 **빌드 / 검증 명령** (Windows 셸, 캐시는 `--cache-dir C:/ziglang/tildaz-cache`). 한 스크립트로는 [`dist/windows/build.ps1`](dist/windows/build.ps1) (`--release` / `--clean` / `--optimize` / `--check` / `--test` / `--no-simd` 지원). 직접 호출 시:
@@ -2983,7 +2983,7 @@ layer-shell namespace · **데스크톱 확장 (UUID · gschema)** · macOS bund
   hotkey 캡처 시작 · 끝 알림이 2026-10-18 까지 고정 이름 (`me.ensky0.tildaz.new-instance` 등) 이라, dev
   launcher 한 번에 **릴리즈 instance 0 도 다이얼로그를 띄웠어요** ([#760](https://github.com/ensky0/tildaz/issues/760)
   macOS 실기). 두 다이얼로그가 같은 자리에 겹쳐서 합성 키가 릴리즈 쪽으로 갔어요. 지금은 이름 앞에
-  `app_id.bundle_id` 를 붙여요 (릴리즈 이름은 그대로예요).
+  `app_id.bundle_id` 를 붙여요.
 - **⚠️ 창 *제목*을 가를 때는 확장의 토큰을 함께 봐요.** 그 제목은 **Linux 의 `xdg_toplevel`
   제목으로도 쓰이고** (`wayland_minimal.zig` 의 `createXdgToplevel`), GNOME · Cinnamon extension
   의 `workerIndex()` 가 그것으로 번호를 읽어요. 처음에는 확장이 `/^TildaZ-(\d+)$/` 리터럴로
@@ -3009,7 +3009,7 @@ layer-shell namespace · **데스크톱 확장 (UUID · gschema)** · macOS bund
   (`TildaZ-dev_N`). 옛 `install.sh` 줄 흡수 (`legacyInstallScriptEntryIndex`) 도 dev 는 하지 않아요 —
   basename 이 둘 다 `tildaz` 라 구별할 수 없어서요.
 - **macOS 는 LaunchAgent label 이 실제로 바뀐 유일한 자리예요** (`com.tildaz.app` →
-  `me.ensky0.tildaz`). 옛 plist 는 **앱이 지우지 않아요** — 사용자당 한 번이면 끝나는 정리를 매
+  `me.ensky0.tildaz`, #903 에서 다시 `dev.tildaz`). 옛 plist 는 **앱이 지우지 않아요** — 사용자당 한 번이면 끝나는 정리를 매
   실행마다 확인하는 코드로 두지 않기로 했어요 (2026-09-20 사용자 결정: *"딱 1 회만 필요한 작업을
   프로그램 코드에 계속 넣어놓고 있고 싶지 않아"*). dmg 드래그 설치라 설치 · 제거 훅이 없으니
   (`.pkg` 도 제거 훅은 없어요) 대신 README 와 릴리즈 노트 `Upgrade notes` 에 한 줄 명령

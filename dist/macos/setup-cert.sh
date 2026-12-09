@@ -7,7 +7,7 @@
 #   - codesign partition-list (best-effort; 회사 정책이 막으면 빌드 시 '항상 허용')
 #   - `~/.tildaz/` 에 p12 + crt 백업 — keychain 이 밀려도 되살릴 수 있게 (#444)
 #
-# 안정 signing identity + 고정 bundle id (me.ensky0.tildaz) → 코드 바꿔도 같은 앱
+# 안정 signing identity + 고정 bundle id (dev.tildaz) → 코드 바꿔도 같은 앱
 # 으로 인식 → Input Monitoring / Accessibility (macOS 27: Device Control and Data Access) 권한 한 번 부여 후 유지.
 # ad-hoc 서명은 매 빌드 hash 가 바뀌어 TCC 가 매번 재요구 — 그걸 없애는 게 목적.
 #

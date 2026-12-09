@@ -790,7 +790,7 @@ pub fn build(b: *std.Build) void {
     const package_step = b.step("package", "릴리즈 artifact + SHA256 sidecar 생성 (Windows zip / macOS dmg / Linux tar.gz·deb·rpm·AppImage)");
 
     // #654 — package 는 **릴리즈 산출물**이라 dev 이름 (`tildaz-dev` · `TildaZ-dev.app` ·
-    // `me.ensky0.tildaz.dev`) 으로 나가면 안 된다. `-Drelease` 기본값이 false 라 CI 나 사람이
+    // `dev.tildaz-dev`) 으로 나가면 안 된다. `-Drelease` 기본값이 false 라 CI 나 사람이
     // 한 번 빠뜨리면 그대로 배포될 자리이므로, 여기서 아예 막는다. 릴리즈를 만들 때는
     // `-Drelease=true` 를 명시한다 (release.yml · macos-signing-check.yml).
     //
@@ -906,7 +906,7 @@ fn renderMacosPlist(b: *std.Build, version: versioning.Derived, dev: bool) []con
         id_token,
         // `src/app_id.zig` 의 `bundle_id` 와 **같은 값이어야 한다** — launchd label ·
         // TCC · LaunchServices 가 보는 신원이 하나로 맞아야 한다.
-        if (dev) "me.ensky0.tildaz.dev" else "me.ensky0.tildaz",
+        if (dev) "dev.tildaz-dev" else "dev.tildaz",
     ) catch @panic("OOM rendering macOS Info.plist");
     const with_name = std.mem.replaceOwned(
         u8,

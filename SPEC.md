@@ -1980,7 +1980,7 @@ kglobalaccel 이 떠 있으면 D-Bus 로만 지우고 (그 파일을 kglobalacce
 ([#654](https://github.com/ensky0/tildaz/issues/654)). 둘이 같은 파일을 쓰면 버전이 다른
 판끼리 스키마가 어긋나 조용히 죽는다. 이름은 `src/app_id.zig` 한 곳이 정하고 config · 로그 ·
 lock · 소켓 · desktop 항목 · autostart 가 모두 그것을 탄다. macOS 는 bundle id 까지 갈린다
-(`me.ensky0.tildaz` / `me.ensky0.tildaz.dev`) — 경로만 바꾸면 LaunchServices 가 한 앱으로
+(`dev.tildaz` / `dev.tildaz-dev` — #903 이전에는 `me.ensky0.tildaz` / `me.ensky0.tildaz.dev`) — 경로만 바꾸면 LaunchServices 가 한 앱으로
 묶는다. 세 OS 의 state 디렉터리는 모두 `<base>/<앱이름>/run` 모양이다 — 예전에는 macOS 만
 대문자 `TildaZ` 였고 `/run` 이 붙다 말았다 (#654 ⓐⓑ). 확장이 쓰는 `instanceN.hotkey` 도
 같은 디렉터리라, 확장 소스의 경로 규칙은 `paths.lockDir` 와 **모양까지** 같아야 한다
@@ -3108,7 +3108,7 @@ median 약 1.8 ms · p95 약 6.3 ms 로 같다. 값과 절차는 #839 의 정식
 | 드래그 selection 자동 copy | ✅ | #122 | `selection.finish()` 자동 + 더블클릭 word selection 후 자동 copy + ghostty selectWord 직접 구현 (wide char 처리, boundary 시작 reject). |
 | 마우스 우클릭 paste (양쪽 변경) | ✅ | #119 | Windows 가운데 버튼 (`WM_MBUTTONDOWN`, deprecated) → 우클릭 (`WM_RBUTTONDOWN`). macOS 우클릭 추가. |
 | 스크롤바 마우스 클릭 + 드래그 | ✅ | #123 | `scrollbarScrollToY` (Windows `scrollToY` 패턴 그대로). cross-platform `ScrollbarDragState` + ghostty `Pin` 기반 selection 으로 viewport 이동해도 selection 유지. |
-| autostart (LaunchAgent) | ✅ | #126, #442, #654 | `~/Library/LaunchAgents/me.ensky0.tildaz.plist` (RunAtLoad; label = bundle id, 개발 빌드는 `me.ensky0.tildaz.dev`. #654 이전의 `com.tildaz.app.plist` 는 앱이 지우지 않는다 — 1 회성 정리를 코드에 두지 않기로 했고 (2026-09-20), README · 릴리즈 노트의 한 줄 명령과 `uninstall.sh` 가 치운다), Windows Registry Run 동등. `ProgramArguments` 는 `/usr/bin/open -a` 경유 — 번들 밖 실행은 바이너리 직접 지목으로 fallback (#442) |
+| autostart (LaunchAgent) | ✅ | #126, #442, #654 | `~/Library/LaunchAgents/dev.tildaz.plist` (RunAtLoad; label = bundle id, 개발 빌드는 `dev.tildaz-dev`. #903 이전의 `me.ensky0.tildaz.plist` 와 #654 이전의 `com.tildaz.app.plist` 는 앱이 지우지 않는다 — 1 회성 정리를 코드에 두지 않기로 했고 (2026-09-20), README · 릴리즈 노트의 한 줄 명령과 `uninstall.sh` 가 치운다), Windows Registry Run 동등. `ProgramArguments` 는 `/usr/bin/open -a` 경유 — 번들 밖 실행은 바이너리 직접 지목으로 fallback (#442) |
 | 로그 시스템 (`~/Library/Logs/tildaz/tildaz_N.log`) | ✅ | #124, #654 | Windows 와 공통 `src/log.zig` (+ OS 별 `src/log/{windows,macos,linux}.zig`) 동등. `[exit]` 는 `atexit()` hook 으로 기록 — NSApp `terminate:` 가 `exit()` 직행이라 main 의 `defer` 안 거침. |
 | Developer ID 코드사인 + notarization | 🔴 (환경 한계) | #109 | 회사 keychain 정책 — fallback은 stable self-signed TildaZ identity |
 | config schema 확장 (font.* / shell / max_scroll_lines) | ✅ | #118 | Linux · macOS · Windows가 같은 schema를 사용하고 default만 OS별로 다름. |

@@ -94,7 +94,7 @@ open zig-out/TildaZ-dev.app
 ```bash
 codesign -dv zig-out/TildaZ-dev.app 2>&1 | grep -i 'authority\|identifier'
 # Authority=TildazLocal
-# Identifier=me.ensky0.tildaz.dev     (릴리즈 TildaZ.app 은 me.ensky0.tildaz)
+# Identifier=dev.tildaz-dev     (릴리즈 TildaZ.app 은 dev.tildaz)
 ```
 
 ## 옵션 C: CLI 자동화 (`setup-cert.sh`) — 권장

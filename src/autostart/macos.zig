@@ -1,5 +1,5 @@
 // macOS auto-start: `~/Library/LaunchAgents/<bundle id>.plist`
-// (`me.ensky0.tildaz` · 개발 빌드는 `me.ensky0.tildaz.dev` — #654 이전에는 `com.tildaz.app`)
+// (`dev.tildaz` · 개발 빌드는 `dev.tildaz-dev` — #903 이전에는 `me.ensky0.tildaz`, #654 이전에는 `com.tildaz.app`)
 //
 // 사용자 로그인 시 launchd 가 plist 따라 `open -a TildaZ.app --args --autostart`
 // 을 실행 — LaunchServices 가 우리 앱을 띄운다. Windows 의
@@ -17,7 +17,7 @@
 // macOS 가 로그로 남기지 않아 확인하지 못했다.
 //
 // `open` 을 거치면 앱이 LaunchServices 의 별개 job
-// (`application.me.ensky0.tildaz.…`) 으로 떠서 launcher 종료와 무관하게
+// (`application.dev.tildaz.…`) 으로 떠서 launcher 종료와 무관하게
 // 살아남는다 — 같은 로그의 사용자 수동 실행 경로에서 대조 확인했다.
 
 const std = @import("std");
@@ -132,7 +132,7 @@ pub fn enable(rt: Runtime, allocator: std.mem.Allocator) !void {
 
 /// auto-start 비활성화 — plist 파일 삭제. 다음 로그인부터 효과 발생 (launchd 가
 /// plist 없으면 등록 안 함). 즉시 현재 세션 bootout 이 필요하면 수동:
-///   `launchctl bootout gui/$(id -u)/me.ensky0.tildaz`
+///   `launchctl bootout gui/$(id -u)/dev.tildaz`
 pub fn disable(rt: Runtime, allocator: std.mem.Allocator) void {
     const path = plistPath(rt, allocator) catch return;
     defer allocator.free(path);
@@ -156,9 +156,9 @@ test "LaunchAgent label 은 bundle id 이고 dev 와 릴리즈가 갈린다" {
     // #654 — 파생으로만 단언하면 두 값이 같아도 통과하므로 판마다 실제 문자열을 박는다.
     // 릴리즈 쪽 리터럴은 `uninstall.sh` 의 `LAUNCH_LABELS` 와 글자 단위로 같아야 한다.
     if (app_id.is_dev) {
-        try std.testing.expectEqualStrings("me.ensky0.tildaz.dev", LABEL);
+        try std.testing.expectEqualStrings("dev.tildaz-dev", LABEL);
     } else {
-        try std.testing.expectEqualStrings("me.ensky0.tildaz", LABEL);
+        try std.testing.expectEqualStrings("dev.tildaz", LABEL);
     }
 }
 

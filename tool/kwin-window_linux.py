@@ -40,7 +40,7 @@ import dbus.mainloop.glib
 import dbus.service
 from gi.repository import GLib
 
-IFACE = "me.ensky0.TildazBench"
+IFACE = "dev.tildaz.Bench"
 
 # `linux/uinput.h` · `linux/input-event-codes.h`. 앞 넷은 `tool/ukbd_linux.py` 와 같다.
 UI_DEV_CREATE = 0x5501
