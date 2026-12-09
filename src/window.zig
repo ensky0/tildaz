@@ -1431,7 +1431,11 @@ pub const Window = struct {
         self.expected_w = w;
         self.expected_h = h;
         self.expected_set = true;
-        const flags: UINT = if (self.layout_transition_active) SWP_REPAINT | SWP_NOREDRAW else SWP_REPAINT;
+        var flags: UINT = if (self.layout_transition_active) SWP_REPAINT | SWP_NOREDRAW else SWP_REPAINT;
+        // #900 — `SWP_NOACTIVATE` 가 없으면 `SetWindowPos` 는 창을 활성화한다 (숨은 창이어도).
+        // 숨긴 채 시작한 창이 맨 앞 창이 되어, 로그인 직후 친 키가 보이지 않는 창으로 갔다.
+        // 보이게 할 때는 `show` 가 `visible = true` 를 먼저 세우고 `forceForegroundActivation` 으로 활성화한다.
+        if (!self.visible) flags |= SWP_NOACTIVATE;
         _ = SetWindowPos(hwnd, HWND_TOPMOST, x, y, w, h, flags);
     }
 
