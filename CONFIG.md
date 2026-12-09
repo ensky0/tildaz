@@ -580,7 +580,7 @@ invalid value falls back to the default hotkey and is named in the dialog):
 
 #### Prefer a function key
 
-`F1`–`F12` are the same on every keyboard layout, which is why the generated
+Function keys (`F1`–`F24`, `F20` on macOS) are the same on every keyboard layout, which is why the generated
 defaults are function keys — `F(N+1)` for instance N. Letters and punctuation are
 not, and the failure is quiet.
 
