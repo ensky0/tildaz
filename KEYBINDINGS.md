@@ -86,7 +86,7 @@ Colemak follow their own letters.
 ## The global hotkey
 
 The show / hide hotkey is registered with your desktop, not handled by TildaZ, and desktops
-differ in what they accept. **Use a function key** (`F1`–`F12`): those are the same on every
+differ in what they accept. **Use a function key** (`F1`–`F24`, `F20` on macOS): those are the same on every
 layout. Letters and punctuation can break on some layouts, especially on Hyprland —
 [CONFIG.md](CONFIG.md#prefer-a-function-key) has the details.
 

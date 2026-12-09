@@ -1545,9 +1545,9 @@ macOS 의 조합 (과 조합 중 표시) 은 2026-08-27 실기로 확인했다 (
 
 **Schema**: `string`. `config_0.toml` 기본값: `"F1"` (개발 빌드는 `"F10"` — §7.1 위 항목 · [#654](https://github.com/ensky0/tildaz/issues/654)). 각 config = 해당 worker hotkey의 source of truth (cross-platform parity). Windows는 `RegisterHotKey`, macOS는 `CGEventTap`, Linux는 desktop별 native backend를 쓴다. KDE Plasma는 direct KGlobalAccel D-Bus, GNOME/Cinnamon은 필수 Shell extension, COSMIC/Hyprland/sway는 compositor binding→`tildaz --toggle N` Unix socket IPC(#198)다. 미인식 desktop은 자동 fallback을 만들지 않으며 사용자가 `tildaz --toggle N`을 수동 binding할 수 있다.
 
-**잘못된 hotkey 처리**: `Hotkey.fromString` 이 *null* 이면 거부 이유 (`hotkeyFailure` — 모르는 키 · modifier 필요 · macOS 에 없는 위치) 를 로그에 남기고 **기본 hotkey 로 돌며 시작 안내에 담는다** (`noticeBadValue` — §7.3 · [#655](https://github.com/ensky0/tildaz/issues/655), mac/win/linux 동일). #655 전에는 `dialog.showFatal` 후 종료했다. 즉 *parse-pass = 등록 가능 보장* 이 아니라 *parse-pass = format 문법 합격*. Linux native backend 변환 가능 여부는 아래 *Key 토큰 표*를 따른다.
+**잘못된 hotkey 처리**: `Hotkey.fromString` 이 *null* 이면 거부 이유 (`hotkeyFailure` — 모르는 키 · modifier 필요 · macOS 에 없는 위치) 를 로그에 남기고 **기본 hotkey 로 돌며 시작 안내에 담는다** (§7.3 · [#655](https://github.com/ensky0/tildaz/issues/655), mac/win/linux 동일). 안내 줄에는 적은 값 · 이유 · 쓰는 키를 함께 적는다 — `"shift+t" needs ctrl, alt or super, using F1` (`config_notice_hotkey_rejected_format`, [#895](https://github.com/ensky0/tildaz/issues/895) — 그 전에는 이유 없이 `could not read the value` 였다). 이유는 "needs a modifier" 라고 적지 않는다 — Shift 도 수식키라 `shift+t` 를 적은 사용자에게 틀린 말로 읽힌다. #655 전에는 `dialog.showFatal` 후 종료했다. 즉 *parse-pass = 등록 가능 보장* 이 아니라 *parse-pass = format 문법 합격*. Linux native backend 변환 가능 여부는 아래 *Key 토큰 표*를 따른다.
 
-**일반 입력 보호**: modifier 없이 허용하는 global hotkey는 `F1`~`F12`뿐이다. 문자, 숫자, `Space`, `Tab`, `grave` 등은 `Ctrl` / `Alt` / `Super` (`Cmd`) 중 하나 이상이 있어야 한다. `Shift` 단독 조합도 대문자·기호·`Shift+Tab` 같은 일상 입력을 가로채므로 거부한다. 이 검증은 dialog capture와 config parser 양쪽에 공통 적용된다.
+**일반 입력 보호**: modifier 없이 허용하는 global hotkey는 함수 키 (`F1`~`F24`, macOS 는 `F20` 까지) 뿐이다. Windows 의 맨 `F12` 는 커널 디버거 예약이라 등록되지 않는다 ("번호별 config / process 정책" 절). lock 키 · `menu` 처럼 글자를 내지 않는 다른 키도 수식키가 있어야 한다 — 맨 `CapsLock` 을 잡으면 모든 앱에서 대문자 전환을 빼앗는다 ([#895](https://github.com/ensky0/tildaz/issues/895) — `[keys]` 는 수식키 없이 받는다). 문자, 숫자, `Space`, `Tab`, `grave` 등은 `Ctrl` / `Alt` / `Super` (`Cmd`) 중 하나 이상이 있어야 한다. `Shift` 단독 조합도 대문자·기호·`Shift+Tab` 같은 일상 입력을 가로채므로 거부한다. 이 검증은 dialog capture와 config parser 양쪽에 공통 적용된다.
 
 **예제** (모든 platform 동일 문법):
 
@@ -1576,7 +1576,7 @@ hotkey = "ctrl+f9"              # punctuation 대신 함수 키 — 어느 자�
 >   `` ` `` 키 (그 자판의 `²`) 가 아니라 **`ù` 키**를 잡는다
 >   ([실기 확정](https://github.com/ensky0/tildaz/issues/496#issuecomment-5404000121)).
 >
-> 어느 자판에서나 안전한 것은 **함수 키** (`F1`~`F12`) 다 — 기본값이 `F1` 인 이유이기도 하다.
+> 어느 자판에서나 안전한 것은 **함수 키** (`F1`~`F24`, macOS 는 `F20` 까지) 다 — 기본값이 `F1` 인 이유이기도 하다.
 > 자리로 고정하고 싶으면 위치 표기를 쓴다 — 전역 `hotkey` 도 받는다 (#496 1-c). 다만
 > COSMIC · KDE 는 자리를 못 받아 *그 자리가 지금 layout 에서 내는 글자* 로 등록되므로,
 > 그 자리가 dead key 인 layout (독일어의 `[Backquote]`) 에서는 등록되지 않는다.
@@ -1604,7 +1604,7 @@ hotkey = "ctrl+f9"              # punctuation 대신 함수 키 — 어느 자�
 | Backspace | `backspace` | ❌ | ✅ | keysym | keycode | VK ([#693](https://github.com/ensky0/tildaz/issues/693)) |
 | Insert | `insert` | ❌ | ✅ — 수식키 없이는 ❌, Shift 하나로는 ✅ | keysym | keycode (`kVK_Help` 자리) | VK ([#831](https://github.com/ensky0/tildaz/issues/831)) |
 | Home · End · Delete | `home` `end` `delete` | ✅ | ✅ | 자리 — 위치 표기 `[Home]` 의 낱말 별칭 (#873) | 자리 | 자리 |
-| Lock · 시스템 키 | `capslock` / `caps_lock`, `numlock` / `num_lock`, `scrolllock` / `scroll_lock`, `printscreen` / `print_screen`, `pause`, `menu` / `contextmenu` | ✅ (수식키 없이도) | ✅ | 자리 — 위치 표기 `[CapsLock]` 등의 낱말 별칭 (#873) | 자리 — `printscreen` · `scrolllock` · `pause` 는 macOS 에 없어 거부 | 자리 |
+| Lock · 시스템 키 | `capslock` / `caps_lock`, `numlock` / `num_lock`, `scrolllock` / `scroll_lock`, `printscreen` / `print_screen`, `pause`, `menu` / `contextmenu` | ✅ (수식키 필요 — [#895](https://github.com/ensky0/tildaz/issues/895)) | ✅ (수식키 없이도) | 자리 — 위치 표기 `[CapsLock]` 등의 낱말 별칭 (#873) | 자리 — `printscreen` · `scrolllock` · `pause` 는 macOS 에 없어 거부 | 자리 |
 | Backtick | `` ` `` 또는 `grave` / `backquote` | ✅ | ✅ | 키가 낸 글자 | 키가 낸 글자 | `VK_OEM_3` ⚠️ |
 | Bracket | `[` `]` 또는 `bracketleft` / `bracketright` | ✅ | ✅ | 키가 낸 글자 | 키가 낸 글자 | `VK_OEM_4` / `VK_OEM_6` ⚠️ ([#493](https://github.com/ensky0/tildaz/issues/493)) |
 | Slash | `/` 또는 `slash` | ❌ | ✅ | 키가 낸 글자 | 키가 낸 글자 | `VK_OEM_2` ⚠️ ([#682](https://github.com/ensky0/tildaz/issues/682)) |

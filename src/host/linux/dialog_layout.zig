@@ -593,7 +593,8 @@ test "current Linux dialog messages fit the 640x480 logical minimum" {
         // #872 — 글꼴이 15 → 20 px 로 커져 640x480 에서는 긴 본문이 스크롤로 들어간다 (아래 표의 0 아닌 값들).
         .{ .title = messages.about_title, .message = about_msg, .kind = .about, .standard_scroll_by_scale = .{ 8, 9, 8 } },
         .{ .title = messages.config_not_loaded_title, .message = parse_msg, .kind = .info, .standard_scroll_by_scale = .{ 4, 5, 4 } },
-        .{ .title = messages.config_error_title, .message = hotkey_invalid_msg, .kind = .info, .standard_scroll_by_scale = .{ 0, 2, 0 } },
+        // #895 — 0/2/0 → 0/0/0. "ctrl, alt or super" 문장을 첫 줄로 합쳐 본문이 한 줄 짧아졌다.
+        .{ .title = messages.config_error_title, .message = hotkey_invalid_msg, .kind = .info, .standard_scroll_by_scale = .{ 0, 0, 0 } },
         .{ .title = messages.config_error_title, .message = theme_msg, .kind = .info, .standard_scroll_by_scale = .{ 1, 2, 1 } },
         // 여백을 폰트 비례로 넓히면서 (#407) 1.7x 에서만 행이 넘친다 — 고정 chrome
         // 반올림이 그 배율에서 한 행을 더 먹는다 (font 오류 주석과 같은 이유).
