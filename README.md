@@ -179,8 +179,8 @@ Common fields:
   `opacity_percent`
 - `font.family`, `font.glyph_fallback`, `size_point`,
   `cell_width_ratio`, `line_height_ratio`
-- `theme`, `shell`, `hotkey`, `auto_start`, `hidden_start`,
-  `max_scroll_lines`
+- `theme`, `shell`, `hotkey`, `auto_start`, `auto_start_hidden`,
+  `on_last_tab_close`, `max_scroll_lines`
 
 Font fallback is capped at 8 families total: 1 primary `font.family` plus up to
 7 entries in `font.glyph_fallback`.

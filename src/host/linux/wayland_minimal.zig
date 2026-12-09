@@ -1129,7 +1129,7 @@ fn createMemfd(name: [*:0]const u8) !posix.fd_t {
 }
 
 /// hotkey 를 **compositor keybind → `tildaz --toggle`** (#198 single-instance
-/// socket) 로 거는 환경인지. 이 환경이면 hidden_start 를 존중한다(첫 toggle 이
+/// socket) 로 거는 환경인지. 이 환경이면 auto_start_hidden 를 존중한다(첫 toggle 이
 /// surface 생성).
 ///   - sway: `$SWAYSOCK` (sway_ipc 가 런타임 `bindsym` 등록)
 ///   - Hyprland: `$HYPRLAND_INSTANCE_SIGNATURE` (launcher 의 `shortcut_sync` 가
@@ -1356,7 +1356,7 @@ const Client = struct {
     /// `dialog.showConfirm` 의 inner pump 가 `dispatchBuffered` 의 reentrant
     /// context 안에서 호출되면 안 됨 (deferred dismiss 와 동일 reentrancy 위험).
     pending_quit_request: bool = false,
-    /// #760 — `hidden_start` 의 첫 show 를 미뤄 둔 표시. 토글은 이벤트 처리 (`pollAndDispatch`)
+    /// #760 — `auto_start_hidden` 의 첫 show 를 미뤄 둔 표시. 토글은 이벤트 처리 (`pollAndDispatch`)
     /// 안에서 오는데 첫 창 띄우기 (`showInitialWindow`) 는 configure 를 기다리며 다시 이벤트를
     /// 처리한다. 그 안에서 부르면 재진입이라, 메인 루프가 바깥에서 부른다 (`drainInitialShow`).
     pending_initial_show: bool = false,
@@ -1573,7 +1573,7 @@ const Client = struct {
     init_layer_closed: bool = false,
     // #244 — KDE Plasma direct KGlobalAccel용 D-Bus session bus client
     // (libdbus-1 dlopen). 연결 실패는 fatal 아님 — hotkey 없이 terminal 자체는
-    // 정상이며 hidden_start는 즉시 표시로 fallback한다.
+    // 정상이며 auto_start_hidden는 즉시 표시로 fallback한다.
     dbus_session: ?dbus.SessionBus = null,
     /// #770 — `dbus_session` 의 watch 목록. main loop 가 D-Bus 사건 (KDE hotkey 등) 에 깨어나게
     /// `poll` 에 넣는다. libdbus 가 이 주소를 들고 있으므로 Client 안에 둔다.
@@ -2118,7 +2118,7 @@ const Client = struct {
         // Linux 는 이 검증이 없어, 잘못된 shell 이 안내 없이 첫 탭 execve 127 → 마지막
         // 탭 종료로 이어져 무설명으로 꺼졌다. dialog overlay 는 Wayland 연결 + globals
         // + keyboard 준비 이후에만 그릴 수 있으므로(연결 전 fire-and-forget showFatal 은
-        // paint 전에 죽는다, #282 F9), 준비가 끝난 여기서 검증하고 — hidden_start 여부와
+        // paint 전에 죽는다, #282 F9), 준비가 끝난 여기서 검증하고 — auto_start_hidden 여부와
         // 무관하게, 첫 탭 PTY 를 띄우기 전에 — blocking overlay 로 안내한 뒤 종료한다.
         // 연결 자체가 실패한 환경은 이 지점에 도달하지 못하고 상위에서 stderr fallback.
         {
@@ -2136,16 +2136,15 @@ const Client = struct {
         // (`Config.resolveFonts`). 폰트를 하나도 못 쓰는 경우도 거기서 안내 (로그 · 표준 오류) 후
         // 끝낸다 — 그릴 글꼴이 없어 이 자리의 overlay 로는 보여 줄 수 없다.
 
-        // L11-β — hidden_start: 등록 완료된 hotkey 경로가 있는 경우에만
+        // L11-β — auto_start_hidden: 등록 완료된 hotkey 경로가 있는 경우에만
         // surface 생성 skip + `surface_hidden=true` set. 첫 hotkey 신호가
         // `handleActivatedToggle` → `createShellObjects`
         // → configure handler 의 `ensureSessionGrid` 자동 호출로 정상 show.
-        // mac `if (!g_config.hidden_start) showWindow();` / Windows `if (!config.hidden_start) app.window.show();`
-        // 동등.
+        // macOS · Windows 의 같은 자리 (`RunOptions.startHidden` 판정) 와 동등.
         //
-        // hotkey backend 미가용 환경에서 hidden_start=true 면
+        // hotkey backend 미가용 환경에서 auto_start_hidden=true 면
         // 사용자가 영영 볼 수 없는 trap — warning log + 즉시 show 로 fallback.
-        // hotkey 전달 경로가 있을 때만 hidden_start 존중 (없으면 사용자가 영영 못
+        // hotkey 전달 경로가 있을 때만 auto_start_hidden 존중 (없으면 사용자가 영영 못
         // 띄우는 trap → show-on-start fallback). 경로: KGlobalAccel(KDE Plasma)
         // 또는 sway/Hyprland/COSMIC 의 compositor keybind→`tildaz --toggle`
         // (sway_ipc 자동등록 / Hyprland·COSMIC 은 launcher 의 shortcut_sync 가
@@ -2154,7 +2153,7 @@ const Client = struct {
         // 첫 toggle 은 handleActivatedToggle 가 surface_id==0 분기로 createShellObjects.
         const has_compositor_hotkey = compositorHotkeyEnv(self.rt);
         const has_kde_hotkey = if (self.kglobalaccel_client) |client| client.registered() else false;
-        // #382 — 측정 모드는 `hidden_start` 를 무시하고 창을 표시한 채 시작한다. 숨겨져
+        // #382 — 측정 모드는 `auto_start_hidden` 를 무시하고 창을 표시한 채 시작한다. 숨겨져
         // 있으면 렌더가 일어나지 않아 측정이 무의미하기 때문이고, Windows
         // (`host/windows.zig` 의 `show window` 분기) · macOS (`host/macos.zig` 의
         // `showWindow`) 와 같은 정책이다. 여기 빠져 있으면 `compositorHotkeyEnv()` 가
@@ -2163,24 +2162,24 @@ const Client = struct {
         // `listener_fd = -1`) 띄울 경로조차 없다.
         // #801 — 시작 안내 (`drainConfigNotice`) 가 뜰 차례면 숨기지 않는다. 다이얼로그 뒤에는
         // 터미널이 보여야 한다. 안내를 닫은 뒤에도 그대로 둔다 (사용자 결정 — 다시 숨길 일이 아니다).
+        // #900 — 숨김은 로그인 자동 실행 + `auto_start_hidden` 에만 걸린다 (`RunOptions.startHidden`
+        // — 측정도 여기서 빠진다). 사람이 띄운 실행은 늘 보인다.
         const notice_pending = self.pending_config_notice != null or self.pending_config_repair;
-        const hidden_at_start = self.config.hidden_start and
-            !self.run_opts.isStressRun() and
+        const start_hidden = self.run_opts.startHidden(self.config.auto_start_hidden);
+        const hidden_at_start = start_hidden and
             !notice_pending and
             (has_kde_hotkey or has_compositor_hotkey);
-        if (self.config.hidden_start and !hidden_at_start) {
-            if (self.run_opts.isStressRun()) {
-                log.appendLine("startup", "hidden_start ignored (stress run) — the measurement needs the window rendering, showing on start", .{});
-            } else if (notice_pending) {
-                log.appendLine("startup", "hidden_start ignored — a startup notice needs the window behind it", .{});
+        if (start_hidden and !hidden_at_start) {
+            if (notice_pending) {
+                log.logStartVisibility(.shown_for_notice);
             } else {
-                log.appendLine("startup", "hidden_start ignored — no hotkey path (KGlobalAccel/COSMIC/Hyprland/sway), showing on start", .{});
+                log.appendLine("startup", "auto_start_hidden ignored — no hotkey path (KGlobalAccel/COSMIC/Hyprland/sway), showing on start", .{});
             }
         }
         if (hidden_at_start) {
             self.surface_hidden = true;
-            log.appendLine("startup", "hidden_start — surface deferred until first hotkey toggle", .{});
-            self.logBootElapsed("ready (hidden_start, awaiting first hotkey)");
+            log.logStartVisibility(.hidden);
+            self.logBootElapsed("ready (auto_start_hidden, awaiting first hotkey)");
         } else {
             try self.showInitialWindow(.boot);
         }
@@ -2284,7 +2283,7 @@ const Client = struct {
             // 독일어 글자로 등록됐다 (2026-10-18 KDE 실측). #770 이 루프를 일이 있을 때만 깨우게 한
             // 뒤로 드러났고 (추정), 위치 표기 hotkey 의 재등록 (#496 1-c) 도 같은 길이다.
             self.drainKdeLayoutChange();
-            // #760 — hidden_start 의 첫 show. 위의 토글 경로 (소켓 · D-Bus) 가 세운 표시를 이벤트 처리
+            // #760 — auto_start_hidden 의 첫 show. 위의 토글 경로 (소켓 · D-Bus) 가 세운 표시를 이벤트 처리
             // 밖에서 처리한다.
             self.drainInitialShow();
             // L12-γ-5 — Wayland client-side key repeat timer 검사.
@@ -2326,7 +2325,7 @@ const Client = struct {
     /// Hyprland reload · D-Bus watch. 시간에 걸린 일 (제목 · 검색 debounce, blink, 자동 스크롤,
     /// 키 반복) 은 `frame_wake.idleWakeInNs` 가 마감을 준다.
     fn nextPollTimeoutMs(self: *Client) i32 {
-        // 세션은 첫 표시 때 만들어진다 (`ensureSessionGrid`). `hidden_start` 로 숨긴 채 시작하면 첫
+        // 세션은 첫 표시 때 만들어진다 (`ensureSessionGrid`). `auto_start_hidden` 로 숨긴 채 시작하면 첫
         // hotkey 까지 세션이 없다 — 그동안 시간에 걸린 일이 없으니 무한히 잔다. 기다리는 것 (hotkey ·
         // keymap 도착 · D-Bus) 은 모두 fd 사건이다. 예전에는 이 구간도 16 ms 마다 깨어났다.
         const session: ?*session_core.SessionCore = if (self.session) |*s| s else null;
@@ -2811,7 +2810,7 @@ const Client = struct {
         // (`instance_context.Role`). worker index 로만 만들면 측정 창이 `TildaZ-0` ·
         // `tildaz.instance0` 을 쓰게 되고, 우리 GNOME · Cinnamon extension 이 그 둘로
         // 사용자 드롭다운 창을 찾으므로 측정 창을 오인해 config 퍼센트로 리사이즈하거나
-        // (`-size` 가 깨진다) `hidden_start` 면 minimize 한다 (렌더가 없어진다).
+        // (`-size` 가 깨진다) `auto_start_hidden` 면 minimize 한다 (렌더가 없어진다).
         var title_buf: [32]u8 = undefined;
         const title = try @import("../../instances.zig").windowTitleForCurrentRole(&title_buf);
         var app_id_buf: [32]u8 = undefined;
@@ -3719,7 +3718,7 @@ const Client = struct {
     /// host overlay 또는 stderr fallback) 후 실패를 반환한다. (a)가 정상 동작하면
     /// 재시도 분기는 거의 타지 않는 순수 안전망이다.
     /// 창을 처음 띄운다 — 창 · 첫 configure · 터미널 세션 · 첫 그림 · (sway) 위치. 시작할 때와
-    /// `hidden_start` 의 첫 show 가 **이 함수 하나**를 쓴다.
+    /// `auto_start_hidden` 의 첫 show 가 **이 함수 하나**를 쓴다.
     ///
     /// 예전에는 첫 show 가 `createShellObjects` 만 하고 세션 생성을 configure 처리기에 맡겼다.
     /// 그 처리기가 창 방식 (layer-shell · `xdg_toplevel`) 마다 따로라, `8d62efb` 가 layer-shell
@@ -3750,10 +3749,10 @@ const Client = struct {
         self.initial_show_running = true;
         defer self.initial_show_running = false;
         self.showInitialWindow(.first_toggle) catch |err| {
-            log.appendLine("toggle", "first window (hidden_start) failed: {s}", .{@errorName(err)});
+            log.appendLine("toggle", "first window (auto_start_hidden) failed: {s}", .{@errorName(err)});
             return;
         };
-        log.appendLine("toggle", "show — first window (hidden_start)", .{});
+        log.appendLine("toggle", "show — first window (auto_start_hidden)", .{});
     }
 
     fn bringUpInitialSurface(self: *Client) !void {
@@ -9171,7 +9170,7 @@ const Client = struct {
         if (!self.dbus_watches_installed) {
             log.appendLine("dbus", "watch functions not installed — polling D-Bus every {d} ms", .{frame_poll_ms});
         }
-        // direct 등록이 성공한 뒤에만 hidden_start가 surface 생성을 미룬다.
+        // direct 등록이 성공한 뒤에만 auto_start_hidden가 surface 생성을 미룬다.
         kglobalaccel.cleanupLegacyIdentity(self.rt, &self.dbus_session.?);
         const client = kglobalaccel.Client.create(
             self.rt,
@@ -9486,13 +9485,13 @@ const Client = struct {
             // 발생하므로 그 site 에 별도 logShowElapsed.
             self.show_timer = .start(self.rt);
             self.surface_hidden = false;
-            // 첫 show (hidden_start=true 의 첫 hotkey activation) 면 세션도 surface 도
+            // 첫 show (auto_start_hidden=true 의 첫 hotkey activation) 면 세션도 surface 도
             // 아직 없으므로 보통 시작과 같은 `showInitialWindow`. 이후 hide/show cycle 은 unmap/remap
             // path (#205 — wl_surface + layer_surface 유지가 ~165ms → ~16ms 줄임,
             // KWin Bug 503121 의 kitty workaround pattern).
             // #454 — sway 는 surface 를 유지한 채 scratchpad 로 숨겼다. 그래서 show 도
             // 재생성이 아니라 scratchpad 에서 꺼내는 것이다 (`sway_ipc.showFromScratchpad`).
-            // 첫 show (hidden_start) 는 아직 surface 가 없으므로 아래 `showInitialWindow` 로 간다.
+            // 첫 show (auto_start_hidden) 는 아직 surface 가 없으므로 아래 `showInitialWindow` 로 간다.
             if (self.is_sway and self.surface_id != 0) {
                 // #454 — sway 는 scratchpad 로 옮기는 순간 fullscreen 을 해제한다 (실기
                 // 확인 — hide 중 트리의 fullscreen_mode 가 0 으로 떨어짐). 앱의
@@ -9521,7 +9520,7 @@ const Client = struct {
                 return;
             }
             if (self.session == null) {
-                // hidden_start 의 첫 show — 보통 시작과 같은 길 (`showInitialWindow` 주석). 이벤트
+                // auto_start_hidden 의 첫 show — 보통 시작과 같은 길 (`showInitialWindow` 주석). 이벤트
                 // 처리 밖에서 띄운다 (`pending_initial_show` 주석).
                 self.pending_initial_show = true;
             } else if (self.surface_id == 0) {
@@ -10120,7 +10119,7 @@ const Client = struct {
         //   create-before-destroy 로 깜박임 없이 교체해야 다음 Alt+F4 가 동작(#216).
         // - xdg-shell(mutter/muffin): `xdg_toplevel.close` 는 권고일 뿐 surface 가
         //   살아있다 → 재생성 불필요. 재생성하면 새 map 을 GNOME 확장(#228)이 다시
-        //   잡아 placement+(hidden_start면)minimize 로 *숨겨버린다*(#231 시연 회귀).
+        //   잡아 placement+(auto_start_hidden면)minimize 로 *숨겨버린다*(#231 시연 회귀).
         //   surface 가 그대로라 아무것도 안 하면 터미널이 그 자리에 유지된다.
         if (self.layer_surface_id != 0) {
             self.swapMainSurfaceSeamless();

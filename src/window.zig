@@ -846,7 +846,7 @@ pub const Window = struct {
         self.rebuildFonts(self.font_size.spec(), init_dpi);
 
         // #386 — 프레임 clock 은 여기서 켜지 않는다 (이전엔 `SetTimer(…, 16, …)` 이었다).
-        // #770 — `show` 가 켠다. 여기서 켜면 `hidden_start` 로 숨긴 채 시작했을 때 첫 토글
+        // #770 — `show` 가 켠다. 여기서 켜면 `auto_start_hidden` 로 숨긴 채 시작했을 때 첫 토글
         // 전까지 숨은 창에 tick 이 주사율만큼 돌았다 (`hide` 가 불리지 않아 끌 곳도 없었다).
         // `visible = true` 가 되는 곳은 `show` 하나라서 보이는 창은 늘 clock 이 돈다.
     }

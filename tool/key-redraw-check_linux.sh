@@ -54,11 +54,11 @@ px() {   # 두 PNG 의 다른 픽셀 수 — 채널 중 하나라도 다르면 1
 cmd_up() {
     local ime=1; [ "${1:-}" = --no-ime ] && ime=0
     mkdir -m 700 -p $R; mkdir -p $WORK $XDG/config/$APP $XDG/state
-    # 사용자 config 를 복사하되 auto_start · hidden_start 는 끈다 — hidden_start 면 창이 핫키를 기다리며 안 뜬다.
+    # 사용자 config 를 복사하되 auto_start · auto_start_hidden 은 끈다 — 자동 실행으로 띄우지 않으니 숨지는 않지만 (#900) 사용자 설정에 기대지 않게.
     local src=$HOME/.config/$APP/config_0.toml
     [ -f "$src" ] || src=$HOME/.config/tildaz/config_0.toml
     if [ -f "$src" ]; then
-        sed -e 's|^auto_start  *= .*|auto_start       = false|' -e 's|^hidden_start *= .*|hidden_start = false|' "$src" \
+        sed -e 's|^auto_start  *= .*|auto_start       = false|' -e 's|^auto_start_hidden *= .*|auto_start_hidden = false|' "$src" \
             > $XDG/config/$APP/config_0.toml
     fi
     if [ ! -S $R/wayland-1 ]; then

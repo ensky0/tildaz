@@ -112,9 +112,13 @@ function Run-LastTab {
     Start-Worker
     $script:hk = HotkeyVk
     $cfg = [IO.File]::ReadAllText((Join-Path $script:AppDir 'config_0.toml'))
-    Record 'L0' '새 config 의 기본값' 'on_last_tab_close = "hide"' "$([regex]::Match($cfg, '(?m)^on_last_tab_close.*$').Value)" ($cfg -match '(?m)^on_last_tab_close = "hide"')
+    Record 'L0' '새 config 의 기본값 (#900)' 'on_last_tab_close = "quit"' "$([regex]::Match($cfg, '(?m)^on_last_tab_close.*$').Value)" ($cfg -match '(?m)^on_last_tab_close = "quit"')
     $head = (($cfg -split "`n") | Select-Object -First 3) -join ' '
     Record 'L0b' '새 config 맨 위의 Key Identifier Tool 안내 (#879)' '있음' "$($head.Trim())" ($head -match 'Key Identifier Tool')
+    # #900 — 기본값이 quit 이 됐다. 아래 칸들은 hide 를 재므로 적고 다시 띄운다.
+    Stop-Ours
+    Set-Config 'hide' ''
+    Start-Worker
 
     # pane 닫기의 기본 키 (Ctrl+Shift+X) 를 다른 프로그램이 잡고 있으면 그 칸만 다른 키로 잰다.
     $paneKeys = @($VK.Ctrl, $VK.Shift, $VKX); $paneName = 'Ctrl+Shift+X'

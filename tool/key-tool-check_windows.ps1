@@ -472,8 +472,8 @@ function Run-Keys {
 function Open-ToolFromMenu {
     $m = MorePt; ClickMain $m[0] $m[1]
     $shot = Shot $script:h 'menu' $false
-    # 메뉴 차례의 끝이 About, 그 위가 Key Identifier Tool 이다 (`command_menu.entries`).
-    foreach ($k in @($VK.End, $VK.Up)) { Tap @($k) }
+    # 메뉴 차례의 끝이 Quit, 그 위가 About, 그 위가 Key Identifier Tool 이다 (`command_menu.entries` · #900).
+    foreach ($k in @($VK.End, $VK.Up, $VK.Up)) { Tap @($k) }
     Tap @($VK.Enter)
     $d = Wait-Prompt $script:wpid
     return @{ d = $d; shot = $shot }
@@ -629,7 +629,8 @@ function Run-Leak {
     Start-Sleep -Milliseconds 500
     $t0 = [KT]::CaptureWindow($script:h); $t0.Save((Join-Path $script:Out 'term_0.png'))
     $m = MorePt; ClickMain $m[0] $m[1]
-    Tap @($VK.End); Tap @($VK.Enter)
+    # 끝은 Quit 이다 (#900) — About 은 그 위.
+    Tap @($VK.End); Tap @($VK.Up); Tap @($VK.Enter)
     $q = [IntPtr]::Zero; $sw = [Diagnostics.Stopwatch]::StartNew()
     while ($q -eq [IntPtr]::Zero -and $sw.ElapsedMilliseconds -lt 4000) { $w = @([KT]::Tops($script:wpid, '') | Where-Object { $_ -ne $script:h }); if ($w.Count -gt 0) { $q = $w[0] }; Start-Sleep -Milliseconds 150 }
     if ($q -eq [IntPtr]::Zero) { Record 'L1' '메뉴 → About (Enter)' '창이 뜬다' '창 없음' $false; return }

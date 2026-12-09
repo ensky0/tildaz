@@ -1239,7 +1239,9 @@ tool\render-ab-shot\render-ab-shot_windows.ps1 … -NewTab        # Ctrl+Shift+T
     `%WINDIR%\ServiceProfiles\LocalService\AppData\Local\FontCache\*FontCache*.dat` 를 지운 뒤 다시 켜요. 서비스가 도는 동안은
     파일 이름 앞에 `~` 가 붙고 멈추면 떨어져서, `~FontCache-*` 로 지우면 아무것도 안 지워져요 (오류도 안 나요).
 - **판이 둘 이상이면 `-File` 이 아니라 `-Command` 로 불러요.** `powershell -File … -Bins a,b` 는 쉼표를 배열로 나누지 않아
-  `바이너리 없음: a,b` 로 멈춰요. `powershell -Command "& toolender-ab-shotender-ab-shot_windows.ps1 … -Bins 'a','b'"` 로 불러요
+  `바이너리 없음: a,b` 로 멈춰요. `powershell -Command "& tool
+ender-ab-shot
+ender-ab-shot_windows.ps1 … -Bins 'a','b'"` 로 불러요
   (2026-12-07 · [#887](https://github.com/ensky0/tildaz/issues/887)).
 - **빈 화면 캡처는 파일 크기로 먼저 갈려요.** 88x33 창에서 `render-test` 는 130 KB 쯤이고 빈 화면은 7 KB 쯤이에요.
   #887 (swap chain 이 준비 안 돼 건너뛴 프레임을 다시 그리지 않던 결함) 이 9 장 중 2 장을 그렇게 만들었어요. 두 판에서 다
@@ -1979,8 +1981,9 @@ echo "type touch /tmp/probe" > $R/vkbd.fifo; echo "key Return" > $R/vkbd.fifo   
 grim shot.png                                                          # sway 는 screencopy 를 내줘요
 ```
 
-- **사용자 config 를 복사하면 `hidden_start` 도 따라와요.** 그러면 창이 핫키를 기다리며 숨어 있어서 가상 키보드가 아무 데도
-  안 닿아요. 로그 끝이 `hidden_start — surface deferred until first hotkey toggle` 이면 이거예요. `auto_start` 와 함께 꺼요.
+- **창이 숨은 채 뜨면 가상 키보드가 아무 데도 안 닿아요.** 숨김은 `auto_start_hidden` 이 켜져 있고 **`--autostart` 로 띄운
+  경우만**이에요 ([#900](https://github.com/ensky0/tildaz/issues/900) — 그 전 `hidden_start` 는 실행 경로와 상관없이 숨겼어요).
+  로그 끝이 `auto_start_hidden — started at login, window hidden until the first hotkey` 이면 이거예요. 회차는 `--autostart` 없이 띄워요.
 - **한글 조합은 headless sway 에 격리한 fcitx5 를 붙여 재요** (2026-10-16 · #763). D-Bus 는 `dbus-daemon --session --fork` 로
   따로 띄우고, config 는 `~/.config/fcitx5` 사본을 `XDG_CONFIG_HOME` 으로 줘요 (fcitx5 는 끝날 때 profile 을 덮어써요).
   `WAYLAND_DISPLAY` 를 headless sway 로 주면 sway 의 input-method 에 붙고, 가상 키보드의 키가 그 입력기를 거쳐요. 사용자

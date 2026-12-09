@@ -446,10 +446,14 @@ echo "판: $TILDAZ · 경로: $KIND · 작업 폴더: $WORK"
 
 lt_start || die "worker 가 뜨지 않았다 — $LOG · $OUT/worker.err"
 P0=$(shell_pid); [ -n "$P0" ] || die "가상 키보드가 앱에 닿지 않는다 — $WORK/vkbd.log"
-check "L0 새 config 의 기본값은 hide" "$(grep -c '^on_last_tab_close = "hide"' $CFGDIR/config_0.toml)" 1
+check "L0 새 config 의 기본값은 quit (#900)" "$(grep -c '^on_last_tab_close = "quit"' $CFGDIR/config_0.toml)" 1
 check "L0 새 config 맨 위가 Key Identifier Tool 을 안내한다 (#879)" "$(head -3 $CFGDIR/config_0.toml | grep -c 'Key Identifier Tool')" 1
 if [ $KIND = layer ]; then check "L0 layer-shell 로 떴다" "$(grep -c 'layer-surface configure' $LOG | sed 's/^[1-9].*/yes/')" yes
 else check "L0 sway 경로로 떴다" "$(hidden_now)" no; fi
+# #900 — 기본값이 quit 이 됐다. 아래 L1~L4 는 hide 를 재므로 적고 다시 띄운다.
+sed -i 's|^on_last_tab_close .*|on_last_tab_close = "hide"|' $CFGDIR/config_0.toml
+lt_start keep || die "worker 가 다시 뜨지 않았다 — $LOG · $OUT/worker.err"
+P0=$(shell_pid); [ -n "$P0" ] || die "다시 띄운 뒤 가상 키보드가 앱에 닿지 않는다 — $WORK/vkbd.log"
 
 # 대조 — 탭이 둘이면 하나를 끝내도 숨기지 않는다.
 snd "key ctrl+shift+t"; sleep 2.5; mark

@@ -50,8 +50,11 @@ echo "앱: $APP · 원래 입력 소스: $ORIG_SRC · 작업 폴더: $WORK"
 PASS=0; FAIL=0
 start_worker
 HK=$(sed -n 's/^hotkey *= *"\(.*\)"/\1/p' "$CFGDIR/config_0.toml" | head -1 | tr 'A-Z' 'a-z')
-check "L0 새 config 의 기본값은 hide" "$(grep -c '^on_last_tab_close = "hide"' "$CFGDIR/config_0.toml")" 1
+check "L0 새 config 의 기본값은 quit (#900)" "$(grep -c '^on_last_tab_close = "quit"' "$CFGDIR/config_0.toml")" 1
 check "L0 새 config 맨 위가 Key Identifier Tool 을 안내한다 (#879)" "$(head -3 "$CFGDIR/config_0.toml" | grep -c 'Key Identifier Tool')" 1
+# #900 — 기본값이 quit 이 됐다. 아래 L1~L4 는 hide 를 재므로 적고 다시 띄운다.
+sed -i '' -e 's|^on_last_tab_close .*|on_last_tab_close = "hide"|' "$CFGDIR/config_0.toml"
+KEEP_CFG=1 start_worker
 
 T0=$(tty_now)
 # 대조 — 탭이 둘이면 하나를 끝내도 숨기지 않는다.
@@ -101,5 +104,43 @@ open -n -a "$APP" --env XDG_CONFIG_HOME="$CFG" --args --instance 9 -e "$WORK/sho
 sleep 1.5
 if pgrep -f "$EXE --instance 9" >/dev/null; then ok "L7 -e 실행 — 떴다"; else no "L7 -e 실행 — 뜨지 않았다"; fi
 if wait_gone 9; then ok "L7 -e 실행 — 프로그램이 끝나면 앱도 끝난다"; else no "L7 -e 실행 — 앱이 남아 있다"; fi
+kill_tz
+
+# ── #900 — 새 기본값 · 자동 실행만 숨김 · 메뉴의 Quit TildaZ ──────────────────────────────────────────
+# 새 config (사람이 띄운 실행) — 숨지 않고, 기본값 quit 이라 exit 로 끝난다.
+start_worker
+check "Q1 새 config 의 auto_start_hidden 기본값은 true" "$(grep -c '^auto_start_hidden = true' "$CFGDIR/config_0.toml")" 1
+check "Q1 사람이 띄운 실행은 숨기지 않는다" "$(since | grep -c 'auto_start_hidden — started at login')" 0
+mark; type_text "exit"; snd return
+if wait_gone 0; then ok "Q2 기본값 quit — exit 로 앱이 끝난다"; else no "Q2 기본값 quit — 앱이 남아 있다"; fi
+check "Q2 기본값 quit — 새 셸을 띄우지 않는다" "$(since | grep -c 'opened a new shell')" 0
+kill_tz
+
+# 로그인 자동 실행 — launcher 를 `--autostart` 로 부른다. dev 판은 auto_start 기본이 false 라 켠다
+# (launcher 는 auto_start 가 꺼진 config 를 자동 실행으로 띄우지 않는다).
+sed -i '' -e 's|^auto_start .*|auto_start        = true|' "$CFGDIR/config_0.toml"
+mark
+open -n -a "$APP" --env XDG_CONFIG_HOME="$CFG" --env TILDAZ_VERBOSE=1 --args --autostart
+if wait_log 'enter NSApp run loop'; then
+    sleep 1.5
+    WPID=$(pgrep -f "$EXE --instance 0" | head -1); TPID=$WPID
+    check "Q3 launcher 가 worker 에 --autostart 를 넘긴다" "$(ps -o args= -p "$WPID" | grep -c -- '--autostart')" 1
+    check "Q3 자동 실행은 숨긴 채 시작한다" "$(since | grep -c 'auto_start_hidden — started at login')" 1
+    check "Q3 창이 맨 앞에 오지 않는다" "$([ "$("$MI" front)" = "$WPID" ] && echo front || echo back)" back
+    if show_again; then ok "Q4 hotkey 로 처음 뜬다"; else no "Q4 hotkey 로 뜨지 않는다"; fi
+    # 메뉴의 Quit TildaZ — 탭이 둘이어야 `⋯` 가 보인다. 맨 아래 항목이다 (End).
+    two_tabs
+    r=$("$MI" window "$WPID")
+    # shellcheck disable=SC2086
+    set -- $r
+    "$MI" click $(($1 + $3 - 13)) $(($2 + 14)) --pid "$WPID" || no "Q5 ⋯ 를 누르지 못했다"
+    sleep 0.6; mark
+    snd end return; sleep 1
+    if alive; then ok "Q5 메뉴 Quit — 종료 확인을 묻는다"; else no "Q5 메뉴 Quit — 확인 없이 끝났다"; fi
+    wait_front "$WPID"; snd return
+    if wait_gone 0; then ok "Q5 메뉴 Quit — 확인하면 앱이 끝난다"; else no "Q5 메뉴 Quit — 앱이 남아 있다"; fi
+else
+    no "Q3 자동 실행 — worker 가 뜨지 않았다"
+fi
 kill_tz
 result lasttab

@@ -610,6 +610,29 @@ pub fn recordIgnoredConfig(rt: Runtime, allocator: std.mem.Allocator, index: u32
     log.appendLine("config", "told the Shell extension to read config {d} as defaults", .{index});
 }
 
+/// #900 — 이 worker 가 로그인 자동 실행으로 떴는지 확장에게 남긴다 (`paths.instanceAutostartMarkerPath`).
+/// 자동 실행이면 파일을 쓰고, 아니면 지운다 — 앞선 자동 실행이 남긴 파일 때문에 사람이 띄운 창이
+/// 숨지 않게. 창을 map 하기 전에 불러야 한다. 확장은 map 때 읽고 지운다 (한 번만 숨긴다).
+pub fn recordAutostartLaunch(rt: Runtime, allocator: std.mem.Allocator, index: u32, autostart: bool) void {
+    const path = paths.instanceAutostartMarkerPath(rt, allocator, index) catch |err| {
+        log.appendLine("autostart", "autostart marker path unavailable: {s}", .{@errorName(err)});
+        return;
+    };
+    defer allocator.free(path);
+    if (!autostart) {
+        std.Io.Dir.deleteFileAbsolute(rt.io, path) catch |err| switch (err) {
+            error.FileNotFound => {},
+            else => log.appendLine("autostart", "could not remove the autostart marker: {s}", .{@errorName(err)}),
+        };
+        return;
+    }
+    _ = paths.writeFileIfChanged(rt, allocator, path, "v1\n") catch |err| {
+        log.appendLine("autostart", "could not write the autostart marker: {s}", .{@errorName(err)});
+        return;
+    };
+    log.appendLine("autostart", "told the Shell extension that instance {d} started at login", .{index});
+}
+
 /// 표시 파일의 한 줄 — `v1 <SHA-256 소문자 16진수>\n`. 확장은 `GLib.compute_checksum_for_data`
 /// (소문자 16진수) 로 같은 줄을 만들어 견준다.
 fn ignoredConfigLine(digest: [32]u8) [3 + 64 + 1]u8 {

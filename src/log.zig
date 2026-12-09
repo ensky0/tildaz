@@ -240,14 +240,30 @@ pub fn logStop(version: []const u8) void {
 ///
 /// `cfg` 는 `config.Config` (anytype 으로 받아 import 순환 회피).
 pub fn logConfigLoaded(cfg: anytype) void {
-    appendLine("startup", "config loaded: theme={s} shell={s} font_size={d} max_scroll={d} auto_start={} hidden_start={}", .{
+    appendLine("startup", "config loaded: theme={s} shell={s} font_size={d} max_scroll={d} auto_start={} auto_start_hidden={}", .{
         if (cfg.theme) |t| t.name else "default",
         cfg.shell,
         cfg.font_size_point,
         cfg.max_scroll_lines,
         cfg.auto_start,
-        cfg.hidden_start,
+        cfg.auto_start_hidden,
     });
+}
+
+/// #900 — 창을 숨긴 채 시작할지 정한 결과. 세 host 가 같은 줄을 남긴다. 숨김은 로그인 자동
+/// 실행에만 걸리므로 (`RunOptions.startHidden`) 사람이 띄운 실행에는 이 줄이 없다.
+pub const StartVisibility = enum {
+    /// 자동 실행 + `auto_start_hidden` — 첫 hotkey 까지 숨긴다.
+    hidden,
+    /// 숨길 차례였지만 시작 안내가 떠야 해서 보인다 (#801).
+    shown_for_notice,
+};
+
+pub fn logStartVisibility(v: StartVisibility) void {
+    switch (v) {
+        .hidden => appendLine("startup", "auto_start_hidden — started at login, window hidden until the first hotkey", .{}),
+        .shown_for_notice => appendLine("startup", "auto_start_hidden ignored — a startup notice needs the window behind it", .{}),
+    }
 }
 
 /// 세 host가 같은 의미와 형식을 써야 하는 진단 로그. platform 코드는 측정값과

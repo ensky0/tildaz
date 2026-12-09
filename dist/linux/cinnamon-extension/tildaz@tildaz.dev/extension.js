@@ -26,7 +26,8 @@
  *     그래서 #676부터 Shell extension이 hotkey를 전담하고 앱은 gsettings
  *     fallback을 만들지 않는다.
  *   - hotkey = toggle 전용: tildaz 가 안 떠 있으면 무동작(전 platform/DE 일관).
- *   - hidden_start=true → map 시 배치 후 minimize (로그인 시 숨김, 첫 hotkey 로 등장).
+ *   - 로그인 자동 실행 + auto_start_hidden=true → map 시 배치 후 minimize (첫 hotkey 로 등장).
+ *     사람이 띄운 창은 늘 보인다 (#900 — 앱이 남기는 `instanceN.autostart` 표시로 가른다).
  *     아니면 배치 후 창을 활성화한다 — muffin 이 새 창에 포커스를 안 줄 때가 있다 (#883).
  *   - 목록 숨김(패널 window-list / Alt-Tab / grouped-list / workspace-switcher):
  *     Cinnamon 은 두 경로로 필터한다 — (a) 메서드 `is_skip_taskbar()` (Alt-Tab /
@@ -52,7 +53,7 @@
  *
  * config = single source of truth: $XDG_CONFIG_HOME/tildaz/config_N.toml
  * (fallback: ~/.config/tildaz) 의 hotkey 와
- * window.{dock_position,width_percent,height_percent,offset_percent} + hidden_start.
+ * window.{dock_position,width_percent,height_percent,offset_percent} + auto_start_hidden.
  *
  * Cinnamon ↔ GNOME API 차이(실측으로 확정):
  *   - 모듈: 레거시 `imports.gi.*`/`imports.ui.main` (ESM `gi://` 아님).
@@ -158,6 +159,26 @@ function ignoredConfigPath(index) {
 }
 
 /** 앱이 **지금 이 내용의** config 를 무시했는가. 사용자가 파일을 고치면 해시가 달라져 false 다. */
+/**
+ * #900 — 앱이 **로그인 자동 실행으로 떴다** 는 표시 (`gsettings_hotkey.recordAutostartLaunch`).
+ * `auto_start_hidden` 은 자동 실행에만 걸린다 — 사람이 띄운 창은 늘 보인다. 앱은 창을 map 하기
+ * 전에 자동 실행이면 이 파일을 쓰고, 아니면 지운다. 여기서는 map 때 읽고 지운다 — 같은 worker 가
+ * 창을 다시 만들어도 (출력이 바뀔 때 등) 한 번만 숨긴다.
+ */
+function autostartMarkerPath(index) {
+  return GLib.build_filenamev([hotkeyStateDirPath(), `instance${index}.autostart`]);
+}
+
+function consumeAutostartMarker(index) {
+  const file = Gio.File.new_for_path(autostartMarkerPath(index));
+  try {
+    file.delete(null);
+    return true;
+  } catch (_e) {
+    return false; // 표시가 없다 — 사람이 띄운 실행이다
+  }
+}
+
 function appIgnoredConfig(index, bytes) {
   let mark;
   try {
@@ -426,7 +447,7 @@ function enable() {
   );
 }
 
-// #373 — 관리 중인 창을 모두 다시 배치. minimized(hidden_start / F1 로 숨긴) 창도
+// #373 — 관리 중인 창을 모두 다시 배치. minimized(auto_start_hidden / F1 로 숨긴) 창도
 // 포함한다: muffin 이 minimize 중에도 frame geometry 를 보존하므로 지금 맞춰 두면
 // 다음 show 가 옳은 크기로 뜬다.
 function replaceAllForMonitorChange() {
@@ -494,7 +515,7 @@ function disable() {
     try {
       // #676 — 확장을 끌 때 숨겨 둔 터미널을 최소화 상태로 남기면 사용자가
       // 전역 단축키도 창 목록도 없는 창을 잃는다. map handler를 위에서 먼저
-      // 끊었으므로 여기서 복원해도 hidden_start가 다시 minimize하지 않는다.
+      // 끊었으므로 여기서 복원해도 auto_start_hidden가 다시 minimize하지 않는다.
       if (win.minimized) win.unminimize();
       win.unmake_above();
       win.unstick();
@@ -539,7 +560,7 @@ function readConfig(index) {
   // 판정하므로 `accel` 로 변환하기 전 문자열이 그대로 필요하다.
   // #719 — 빠진 줄 · 읽을 수 없는 값은 앱이 그 config 로 쓰는 키다 (`defaultHotkeyFor`).
   const fallback = defaultHotkeyFor(index);
-  const out = { accel: (fallback && toAccel(fallback)) || "", hotkey: fallback, dock: "top", wp: 50, hp: 100, op: 100, hidden: false };
+  const out = { accel: (fallback && toAccel(fallback)) || "", hotkey: fallback, dock: "top", wp: 50, hp: 100, op: 100, hidden: true };
   try {
     const path = GLib.build_filenamev([
       configDirPath(),
@@ -561,7 +582,7 @@ function readConfig(index) {
           out.hotkey = j.hotkey;
         }
       }
-      if (typeof j.hidden_start === "boolean") out.hidden = j.hidden_start;
+      if (typeof j.auto_start_hidden === "boolean") out.hidden = j.auto_start_hidden;
       const w = j.window || {};
       if (typeof w.dock_position === "string") out.dock = w.dock_position;
       if (typeof w.width_percent === "number") out.wp = w.width_percent;
@@ -1004,15 +1025,17 @@ function onMap(actor) {
   st.configs.set(index, cfg);
   registerHotkey(index, cfg);
   place(win, cfg, false);
-  // hidden_start=true → 배치 후 숨김(첫 hotkey 로 등장). tildaz 는 Cinnamon 에서
-  // native shortcut 경로에서는 자기 hidden_start 를 무시하고 항상 창을 만들어
-  // (showing on start), 숨김은 여기서 minimize 로 실현한다(KDE 와 동일 결과).
-  if (cfg.hidden) {
+  // #900 — 로그인 자동 실행으로 뜬 창 + auto_start_hidden=true → 배치 후 숨김(첫 hotkey 로
+  // 등장). 사람이 띄운 창은 늘 보인다. tildaz 는 Cinnamon 에서 자기 auto_start_hidden 을
+  // 무시하고 항상 창을 만들어 (showing on start), 숨김은 여기서 minimize 로 실현한다. 자동
+  // 실행 표시는 조건과 상관없이 늘 읽어 지운다 (`consumeAutostartMarker`).
+  const autostarted = consumeAutostartMarker(index);
+  if (cfg.hidden && autostarted) {
     // #801 — 다이얼로그 (시작 안내) 가 이미 있으면 숨기지 않는다. 다이얼로그는 뜰 때 부모를
     // 되살리는데 (restoreDialogParent), 다이얼로그가 이 map 보다 먼저 생기면 그 뒤의 minimize 가
     // 다이얼로그까지 숨겨 아무것도 안 보였다 (nested Cinnamon 6.6.9 · 4 회 중 3 회).
     if (dialogChildOf(win)) {
-      global.log(`${LOG_TAG} hidden_start ignored — a dialog needs the window behind it`);
+      global.log(`${LOG_TAG} auto_start_hidden ignored — a dialog needs the window behind it`);
     } else {
       skipNextEffect(win);
       win.minimize();
