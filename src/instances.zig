@@ -1,6 +1,7 @@
 const std = @import("std");
 const toml = @import("toml");
 const app_id = @import("app_id.zig");
+const log = @import("log.zig");
 const config = @import("config.zig");
 const paths = @import("paths.zig");
 const runtime = @import("runtime.zig");
@@ -634,6 +635,16 @@ pub fn spawnWorker(rt: Runtime, allocator: std.mem.Allocator, index: u32, autost
         &.{ exe, "--instance", index_text, "--autostart" }
     else
         &.{ exe, "--instance", index_text };
+    // #902 — macOS 는 번들을 LaunchServices 로 띄운다. spawn 하면 worker 의 권한을 곧 끝나는
+    // launcher 의 것으로 따져, 첫 권한 확인이 가끔 실패한다 (`worker_launch_macos.zig` 머리 주석).
+    if (comptime @import("builtin").target.os.tag == .macos) {
+        if (@import("worker_launch_macos.zig").launch(argv[1..], rt.environ.block.view().slice)) {
+            return;
+        } else |err| switch (err) {
+            error.NotInAppBundle => {},
+            error.LaunchFailed => log.appendLine("launcher", "LaunchServices launch failed — spawning the worker directly", .{}),
+        }
+    }
     _ = try std.process.spawn(rt.io, .{ .argv = argv });
 }
 

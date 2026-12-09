@@ -1471,6 +1471,13 @@ macOS 의 조합 (과 조합 중 표시) 은 2026-08-27 실기로 확인했다 (
   `run()` 안에서만 심어지고 launcher 실패 경로는 `run()` 을 거치지 않으므로, Windows ·
   macOS 에서 그 자리는 `undefined` Runtime 을 읽고 있었다. Linux 에 다이얼로그를 붙이려고
   서명을 바꾸면서 함께 닫혔다.
+- macOS 는 worker 를 `posix_spawn` 이 아니라 LaunchServices (`NSWorkspace
+  openApplicationAtURL:configuration:completionHandler:`, `createsNewApplicationInstance`) 로
+  띄운다. spawn 하면 macOS 가 worker 의 권한을 곧 끝나는 launcher 의 것으로 따져, worker 의 첫
+  권한 확인이 가끔 실패하고 (`failed to construct a process for the responsible audit token`)
+  앱이 권한 안내를 띄우고 종료했다. 새로 설치한 직후에 잘 생겼다. 인자와 환경은 그대로 넘기고,
+  번들 밖에서 실행한 바이너리만 spawn 한다 (`worker_launch_macos.zig`,
+  [#902](https://github.com/ensky0/tildaz/issues/902)).
 - `launcher.lock`은 config 열거, index별 생존 확인, 누락 worker spawn, 새-instance 요청
   결정과 worker 0의 hotkey dialog/config 생성 transaction을 직렬화한다. 누락 worker를
   spawn한 launcher 또는 새 config를 만든 worker 0은 각 worker가 자기 lock을 획득하고
