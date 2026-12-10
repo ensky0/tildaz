@@ -20,5 +20,3 @@ Internal changes belong in neither.
 ## Upgrade notes
 
 ## Body candidates
-
-- macOS: on first start, TildaZ now appears in both permission lists by itself, and the hotkey starts working as soon as you turn both on. You no longer add it with "+" or restart it. ([#909](https://github.com/ensky0/tildaz/issues/909))
