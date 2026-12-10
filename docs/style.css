@@ -173,6 +173,16 @@ kbd {
   margin-top: 26px;
 }
 
+.hero-install {
+  max-width: 820px;
+  margin-top: 22px;
+}
+
+.hero-install .code-block {
+  margin-top: 10px;
+  padding: 16px 20px;
+}
+
 .hero-proof {
   display: flex;
   flex-wrap: wrap;
@@ -1081,9 +1091,11 @@ td {
     font-size: 0.86rem;
   }
 
+  /* Narrow screens keep Install, Benchmarks, and GitHub. The logo already
+     links to the overview. */
   .nav-links a:nth-child(1),
-  .nav-links a:nth-child(2),
-  .nav-links a:nth-child(3) {
+  .nav-links a:nth-child(3),
+  .nav-links a:nth-child(4) {
     display: none;
   }
 

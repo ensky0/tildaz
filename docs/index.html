@@ -64,7 +64,7 @@
   <header class="hero">
     <div class="hero-inner">
       <p class="eyebrow">TildaZ · Native drop-down terminal</p>
-      <h1>Drop into your <span class="hero-accent">shell</span>.<br>Instantly.</h1>
+      <h1>Drop into your <span class="hero-accent">shell.</span><br>Instantly.</h1>
       <p class="hero-copy">
         Press <kbd>F1</kbd>. Keep one Quake-style reflex and one config file
         across Linux, macOS, and Windows. No Electron. No telemetry.
@@ -72,6 +72,12 @@
       <div class="hero-actions">
         <a class="button primary" href="install/">Install TildaZ</a>
         <a class="button secondary" href="https://github.com/ensky0/tildaz" target="_blank" rel="noopener">See GitHub</a>
+      </div>
+      <div class="hero-install" aria-label="Install command">
+        <pre class="code-block"><code><span class="code-comment"># Linux and macOS</span>
+<span class="code-prompt">$ </span>curl -LsSf https://tildaz.dev/install.sh | sh</code></pre>
+        <pre class="code-block"><code><span class="code-comment"># Windows</span>
+<span class="code-prompt">&gt; </span>powershell -ExecutionPolicy ByPass -c "irm https://tildaz.dev/install.ps1 | iex"</code></pre>
       </div>
 
       <div class="terminal-surface" aria-label="TildaZ terminal preview">
@@ -271,15 +277,11 @@
         <p class="eyebrow">Get Started</p>
         <h2>Run one command, press F1.</h2>
       </div>
-      <pre class="code-block"><code><span class="code-comment"># Linux and macOS</span>
-<span class="code-prompt">$ </span>curl -LsSf https://tildaz.dev/install.sh | sh</code></pre>
-      <pre class="code-block"><code><span class="code-comment"># Windows</span>
-<span class="code-prompt">&gt; </span>powershell -ExecutionPolicy ByPass -c "irm https://tildaz.dev/install.ps1 | iex"</code></pre>
       <div class="install-grid">
         <article class="install-step">
           <span>1</span>
           <h3>Install</h3>
-          <p>The command downloads the latest release, checks its SHA-256, and installs it into your user account. No sudo or admin rights. Prefer a package? See <a href="install/">Install</a> for deb, rpm, AppImage, Arch, DMG, and zip.</p>
+          <p>The command at the top of this page downloads the latest release, checks its SHA-256, and installs it into your user account. No sudo or admin rights. Prefer a package? See <a href="install/">Install</a> for deb, rpm, AppImage, Arch, DMG, and zip.</p>
         </article>
         <article class="install-step">
           <span>2</span>
