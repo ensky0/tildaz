@@ -26,7 +26,8 @@
  *     그래서 #676부터 Shell extension이 hotkey를 전담하고 앱은 gsettings
  *     fallback을 만들지 않는다.
  *   - hotkey = toggle 전용: tildaz 가 안 떠 있으면 무동작(전 platform/DE 일관).
- *   - hidden_start=true → map 시 배치 후 minimize (로그인 시 숨김, 첫 hotkey 로 등장).
+ *   - 로그인 자동 실행 + auto_start_hidden=true → map 시 배치 후 minimize (첫 hotkey 로 등장).
+ *     사람이 띄운 창은 늘 보인다 (#900 — 앱이 남기는 `instanceN.autostart` 표시로 가른다).
  *     아니면 배치 후 창을 활성화한다 — muffin 이 새 창에 포커스를 안 줄 때가 있다 (#883).
  *   - 목록 숨김(패널 window-list / Alt-Tab / grouped-list / workspace-switcher):
  *     Cinnamon 은 두 경로로 필터한다 — (a) 메서드 `is_skip_taskbar()` (Alt-Tab /
@@ -52,7 +53,7 @@
  *
  * config = single source of truth: $XDG_CONFIG_HOME/tildaz/config_N.toml
  * (fallback: ~/.config/tildaz) 의 hotkey 와
- * window.{dock_position,width_percent,height_percent,offset_percent} + hidden_start.
+ * window.{dock_position,width_percent,height_percent,offset_percent} + auto_start_hidden.
  *
  * Cinnamon ↔ GNOME API 차이(실측으로 확정):
  *   - 모듈: 레거시 `imports.gi.*`/`imports.ui.main` (ESM `gi://` 아님).
@@ -157,6 +158,26 @@ function ignoredConfigPath(index) {
   return GLib.build_filenamev([hotkeyStateDirPath(), `instance${index}.config-ignored`]);
 }
 
+/**
+ * #900 — 앱이 **로그인 자동 실행으로 떴다** 는 표시 (`gsettings_hotkey.recordAutostartLaunch`).
+ * `auto_start_hidden` 은 자동 실행에만 걸린다 — 사람이 띄운 창은 늘 보인다. 앱은 창을 map 하기
+ * 전에 자동 실행이면 이 파일을 쓰고, 아니면 지운다. 여기서는 map 때 읽고 지운다 — 같은 worker 가
+ * 창을 다시 만들어도 (출력이 바뀔 때 등) 한 번만 숨긴다.
+ */
+function autostartMarkerPath(index) {
+  return GLib.build_filenamev([hotkeyStateDirPath(), `instance${index}.autostart`]);
+}
+
+function consumeAutostartMarker(index) {
+  const file = Gio.File.new_for_path(autostartMarkerPath(index));
+  try {
+    file.delete(null);
+    return true;
+  } catch (_e) {
+    return false; // 표시가 없다 — 사람이 띄운 실행이다
+  }
+}
+
 /** 앱이 **지금 이 내용의** config 를 무시했는가. 사용자가 파일을 고치면 해시가 달라져 false 다. */
 function appIgnoredConfig(index, bytes) {
   let mark;
@@ -242,9 +263,43 @@ function clearHotkeyState(index) {
   }
 }
 
-// CinnamonWindowTracker.is_window_interesting 의 원본(프로토타입) 메서드 — enable
-// 에서 인스턴스 메서드를 패치할 때 원본 호출용 (disable 에서 delete 로 복원).
-const TrackerProto = Cinnamon.WindowTracker.prototype;
+// #904 — 셸 함수를 고치는 자리는 dev · 릴리즈 확장이 함께 쓴다. 덮어쓰면 나중에 올라온
+// 확장만 남아 앞 확장의 창이 패널에 다시 보였다. 그래서 고칠 때 **지금 값** (앞 확장의 패치
+// 또는 원본) 을 이어 부른다. 끌 때는 맨 위면 걷어 내고, 위에 다른 패치가 있으면 그대로 두고
+// 통과만 한다 — 사슬을 끊으면 위 확장의 패치까지 사라진다. 고리 정보는 함수에 붙여 두어 다른
+// 확장의 모듈에서도 읽힌다.
+const CHAIN_KEY = "_tildazChainLink";
+
+/** obj[name] 을 make(prev) 가 만든 함수로 고친다. prev 는 고치기 전의 값이다. */
+function chainPatch(obj, name, make) {
+  const link = {
+    obj,
+    name,
+    prev: obj[name],
+    prevOwn: Object.prototype.hasOwnProperty.call(obj, name),
+    active: true,
+  };
+  const patched = make(link.prev);
+  const fn = function (...args) {
+    return (link.active ? patched : link.prev).apply(this, args);
+  };
+  fn[CHAIN_KEY] = link;
+  link.fn = fn;
+  obj[name] = fn;
+  return link;
+}
+
+/** chainPatch 로 고친 것을 걷어 낸다. 위에 다른 패치가 있으면 통과만 하게 둔다. */
+function unchainPatch(link) {
+  if (!link) return;
+  link.active = false;
+  if (link.obj[link.name] !== link.fn) return;
+  // 아래쪽에 이미 꺼진 고리가 있으면 함께 걷는다.
+  let base = link;
+  while (base.prev && base.prev[CHAIN_KEY] && !base.prev[CHAIN_KEY].active) base = base.prev[CHAIN_KEY];
+  if (base.prevOwn) link.obj[link.name] = base.prev;
+  else delete link.obj[link.name];
+}
 
 // 모듈 레벨 상태 (Cinnamon 확장은 전역 init/enable/disable + 모듈 상태 패턴).
 let st = null;
@@ -262,11 +317,8 @@ function enable() {
     managed: new Set(),
     taskbarPatched: new Set(),
     unmanagedIds: new Map(), // #859 관리 중인 창 → `unmanaged` 시그널 (manage)
-    tracker: null, // is_window_interesting 패치한 WindowTracker (disable 시 복원)
-    expoProto: null, // isExpoWindow 패치한 ExpoWorkspaceThumbnail.prototype (disable 복원)
-    wm: null, // _shouldAnimate 를 덮어쓴 Main.wm (disable 시 복원)
+    patches: [], // #904 chainPatch 고리 (disable 시 unchainPatch)
     skipEffectActors: new Set(), // 다음 효과 하나를 건너뛸 창 actor (skipNextEffect)
-    origIsExpoWindow: null, // 그 원본 메서드
     configs: readConfigs(),
     hotkeys: new Map(),
     configMonitor: null,
@@ -287,10 +339,12 @@ function enable() {
   // tracker 패치가 race 없이 확실하다. tracker 의 JS proxy 메서드를 패치해 TildaZ
   // 터미널을 not-interesting 으로 만든다(Main.isInteresting 이 JS 로 이걸 호출).
   // (Expo 썸네일은 isInteresting 이 아니라 isExpoWindow 로 거르므로 아래에서 별도 패치.)
-  st.tracker = Cinnamon.WindowTracker.get_default();
-  st.tracker.is_window_interesting = function (w) {
-    return isTildaz(w) ? false : TrackerProto.is_window_interesting.call(this, w);
-  };
+  st.patches.push(
+    chainPatch(Cinnamon.WindowTracker.get_default(), "is_window_interesting", (prev) =>
+      function (w) {
+        return isTildaz(w) ? false : prev.call(this, w);
+      }),
+  );
 
   // Expo(워크스페이스 오버뷰) 숨김. Expo 썸네일은 is_skip_taskbar / is_window_interesting
   // 을 안 보고, ExpoWorkspaceThumbnail.prototype.isExpoWindow(win) 로 클론 생성을 거른다
@@ -308,14 +362,14 @@ function enable() {
     const ExpoProto =
       ExpoThumb && ExpoThumb.ExpoWorkspaceThumbnail && ExpoThumb.ExpoWorkspaceThumbnail.prototype;
     if (ExpoProto && typeof ExpoProto.isExpoWindow === "function") {
-      const origIsExpoWindow = ExpoProto.isExpoWindow;
-      st.expoProto = ExpoProto;
-      st.origIsExpoWindow = origIsExpoWindow;
-      ExpoProto.isExpoWindow = function (win) {
-        const mw = metaWindowOf(win);
-        if (mw && isTildaz(mw)) return false;
-        return origIsExpoWindow.call(this, win);
-      };
+      st.patches.push(
+        chainPatch(ExpoProto, "isExpoWindow", (prev) =>
+          function (win) {
+            const mw = metaWindowOf(win);
+            if (mw && isTildaz(mw)) return false;
+            return prev.call(this, win);
+          }),
+      );
     }
   } catch (e) {
     global.logError(LOG_TAG + " isExpoWindow patch failed: " + e);
@@ -329,13 +383,14 @@ function enable() {
   // 등장 같은 다른 효과는 그대로다. 인스턴스 속성으로 덮으니 prototype 원본은 그대로다.
   try {
     const wm = Main.wm;
-    const proto = wm && Object.getPrototypeOf(wm);
-    if (proto && typeof proto._shouldAnimate === "function") {
-      st.wm = wm;
-      wm._shouldAnimate = function (actor, types = null) {
-        if (actor && st && st.skipEffectActors.delete(actor)) return false;
-        return proto._shouldAnimate.call(this, actor, types);
-      };
+    if (wm && typeof wm._shouldAnimate === "function") {
+      st.patches.push(
+        chainPatch(wm, "_shouldAnimate", (prev) =>
+          function (actor, types = null) {
+            if (actor && st && st.skipEffectActors.delete(actor)) return false;
+            return prev.call(this, actor, types);
+          }),
+      );
     }
   } catch (e) {
     global.logError(LOG_TAG + " _shouldAnimate patch failed: " + e);
@@ -426,7 +481,7 @@ function enable() {
   );
 }
 
-// #373 — 관리 중인 창을 모두 다시 배치. minimized(hidden_start / F1 로 숨긴) 창도
+// #373 — 관리 중인 창을 모두 다시 배치. minimized(auto_start_hidden / F1 로 숨긴) 창도
 // 포함한다: muffin 이 minimize 중에도 frame geometry 를 보존하므로 지금 맞춰 두면
 // 다음 show 가 옳은 크기로 뜬다.
 function replaceAllForMonitorChange() {
@@ -494,7 +549,7 @@ function disable() {
     try {
       // #676 — 확장을 끌 때 숨겨 둔 터미널을 최소화 상태로 남기면 사용자가
       // 전역 단축키도 창 목록도 없는 창을 잃는다. map handler를 위에서 먼저
-      // 끊었으므로 여기서 복원해도 hidden_start가 다시 minimize하지 않는다.
+      // 끊었으므로 여기서 복원해도 auto_start_hidden가 다시 minimize하지 않는다.
       if (win.minimized) win.unminimize();
       win.unmake_above();
       win.unstick();
@@ -511,24 +566,10 @@ function disable() {
       delete win.is_skip_taskbar;
     } catch (_e) {}
   }
-  if (st && st.tracker) {
+  for (const link of (st?.patches || []).reverse()) {
     try {
-      delete st.tracker.is_window_interesting; // prototype 원본 복귀.
+      unchainPatch(link);
     } catch (_e) {}
-    st.tracker = null;
-  }
-  if (st && st.wm) {
-    try {
-      delete st.wm._shouldAnimate; // prototype 원본 복귀.
-    } catch (_e) {}
-    st.wm = null;
-  }
-  if (st && st.expoProto && st.origIsExpoWindow) {
-    try {
-      st.expoProto.isExpoWindow = st.origIsExpoWindow; // prototype 원본 복귀.
-    } catch (_e) {}
-    st.expoProto = null;
-    st.origIsExpoWindow = null;
   }
   st = null;
 }
@@ -539,7 +580,7 @@ function readConfig(index) {
   // 판정하므로 `accel` 로 변환하기 전 문자열이 그대로 필요하다.
   // #719 — 빠진 줄 · 읽을 수 없는 값은 앱이 그 config 로 쓰는 키다 (`defaultHotkeyFor`).
   const fallback = defaultHotkeyFor(index);
-  const out = { accel: (fallback && toAccel(fallback)) || "", hotkey: fallback, dock: "top", wp: 50, hp: 100, op: 100, hidden: false };
+  const out = { accel: (fallback && toAccel(fallback)) || "", hotkey: fallback, dock: "top", wp: 50, hp: 100, op: 100, hidden: true };
   try {
     const path = GLib.build_filenamev([
       configDirPath(),
@@ -561,7 +602,7 @@ function readConfig(index) {
           out.hotkey = j.hotkey;
         }
       }
-      if (typeof j.hidden_start === "boolean") out.hidden = j.hidden_start;
+      if (typeof j.auto_start_hidden === "boolean") out.hidden = j.auto_start_hidden;
       const w = j.window || {};
       if (typeof w.dock_position === "string") out.dock = w.dock_position;
       if (typeof w.width_percent === "number") out.wp = w.width_percent;
@@ -1004,15 +1045,17 @@ function onMap(actor) {
   st.configs.set(index, cfg);
   registerHotkey(index, cfg);
   place(win, cfg, false);
-  // hidden_start=true → 배치 후 숨김(첫 hotkey 로 등장). tildaz 는 Cinnamon 에서
-  // native shortcut 경로에서는 자기 hidden_start 를 무시하고 항상 창을 만들어
-  // (showing on start), 숨김은 여기서 minimize 로 실현한다(KDE 와 동일 결과).
-  if (cfg.hidden) {
+  // #900 — 로그인 자동 실행으로 뜬 창 + auto_start_hidden=true → 배치 후 숨김(첫 hotkey 로
+  // 등장). 사람이 띄운 창은 늘 보인다. tildaz 는 Cinnamon 에서 자기 auto_start_hidden 을
+  // 무시하고 항상 창을 만들어 (showing on start), 숨김은 여기서 minimize 로 실현한다. 자동
+  // 실행 표시는 조건과 상관없이 늘 읽어 지운다 (`consumeAutostartMarker`).
+  const autostarted = consumeAutostartMarker(index);
+  if (cfg.hidden && autostarted) {
     // #801 — 다이얼로그 (시작 안내) 가 이미 있으면 숨기지 않는다. 다이얼로그는 뜰 때 부모를
     // 되살리는데 (restoreDialogParent), 다이얼로그가 이 map 보다 먼저 생기면 그 뒤의 minimize 가
     // 다이얼로그까지 숨겨 아무것도 안 보였다 (nested Cinnamon 6.6.9 · 4 회 중 3 회).
     if (dialogChildOf(win)) {
-      global.log(`${LOG_TAG} hidden_start ignored — a dialog needs the window behind it`);
+      global.log(`${LOG_TAG} auto_start_hidden ignored — a dialog needs the window behind it`);
     } else {
       skipNextEffect(win);
       win.minimize();

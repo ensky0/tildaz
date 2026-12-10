@@ -86,7 +86,7 @@ if [ "$KIND" = worker ]; then
   [ -s "$W/c/$APP/config_9.toml" ] || die "config 템플릿을 못 만들었다"
   mkdir -p "$CONF"
   sed -e 's|^hotkey  *= .*|hotkey           = "shift+f11"|' -e 's|^auto_start  *= .*|auto_start       = false|' \
-      -e 's|^hidden_start  *= .*|hidden_start     = false|' "$W/c/$APP/config_9.toml" > "$CONF/config_9.toml"
+      -e 's|^auto_start_hidden  *= .*|auto_start_hidden = false|' "$W/c/$APP/config_9.toml" > "$CONF/config_9.toml"
   LOG=$STATE/tildaz_9.log; rm -f "$LOG"
   TILDAZ_VERBOSE=1 setsid "$BIN" --instance 9 > "$W/app.out" 2>&1 < /dev/null &
 else

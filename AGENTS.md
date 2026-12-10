@@ -725,9 +725,9 @@ TildaZ 라 이름을 대신해요.
    자동 시작이 안 될 때 진단 순서:
 
    ```sh
-   launchctl print gui/$(id -u)/me.ensky0.tildaz     # job 이 등록됐는지 · coalition · minimum runtime (dev 빌드는 me.ensky0.tildaz.dev)
+   launchctl print gui/$(id -u)/dev.tildaz          # job 이 등록됐는지 · coalition · minimum runtime (dev 빌드는 dev.tildaz-dev)
    log show --predicate 'process == "launchd"' --start "YYYY-MM-DD HH:MM:SS" --info --debug \
-     | grep me.ensky0.tildaz                          # spawn → exit → service inactive → removing child 흐름
+     | grep dev.tildaz                                # spawn → exit → service inactive → removing child 흐름
    tail -40 ~/Library/Logs/tildaz/tildaz_0.log        # worker 가 어디까지 갔는지 (dev 빌드는 tildaz-dev/)
    ```
 
@@ -1239,7 +1239,9 @@ tool\render-ab-shot\render-ab-shot_windows.ps1 … -NewTab        # Ctrl+Shift+T
     `%WINDIR%\ServiceProfiles\LocalService\AppData\Local\FontCache\*FontCache*.dat` 를 지운 뒤 다시 켜요. 서비스가 도는 동안은
     파일 이름 앞에 `~` 가 붙고 멈추면 떨어져서, `~FontCache-*` 로 지우면 아무것도 안 지워져요 (오류도 안 나요).
 - **판이 둘 이상이면 `-File` 이 아니라 `-Command` 로 불러요.** `powershell -File … -Bins a,b` 는 쉼표를 배열로 나누지 않아
-  `바이너리 없음: a,b` 로 멈춰요. `powershell -Command "& toolender-ab-shotender-ab-shot_windows.ps1 … -Bins 'a','b'"` 로 불러요
+  `바이너리 없음: a,b` 로 멈춰요. `powershell -Command "& tool
+ender-ab-shot
+ender-ab-shot_windows.ps1 … -Bins 'a','b'"` 로 불러요
   (2026-12-07 · [#887](https://github.com/ensky0/tildaz/issues/887)).
 - **빈 화면 캡처는 파일 크기로 먼저 갈려요.** 88x33 창에서 `render-test` 는 130 KB 쯤이고 빈 화면은 7 KB 쯤이에요.
   #887 (swap chain 이 준비 안 돼 건너뛴 프레임을 다시 그리지 않던 결함) 이 9 장 중 2 장을 그렇게 만들었어요. 두 판에서 다
@@ -1979,8 +1981,9 @@ echo "type touch /tmp/probe" > $R/vkbd.fifo; echo "key Return" > $R/vkbd.fifo   
 grim shot.png                                                          # sway 는 screencopy 를 내줘요
 ```
 
-- **사용자 config 를 복사하면 `hidden_start` 도 따라와요.** 그러면 창이 핫키를 기다리며 숨어 있어서 가상 키보드가 아무 데도
-  안 닿아요. 로그 끝이 `hidden_start — surface deferred until first hotkey toggle` 이면 이거예요. `auto_start` 와 함께 꺼요.
+- **창이 숨은 채 뜨면 가상 키보드가 아무 데도 안 닿아요.** 숨김은 `auto_start_hidden` 이 켜져 있고 **`--autostart` 로 띄운
+  경우만**이에요 ([#900](https://github.com/ensky0/tildaz/issues/900) — 그 전 `hidden_start` 는 실행 경로와 상관없이 숨겼어요).
+  로그 끝이 `auto_start_hidden — started at login, window hidden until the first hotkey` 이면 이거예요. 회차는 `--autostart` 없이 띄워요.
 - **한글 조합은 headless sway 에 격리한 fcitx5 를 붙여 재요** (2026-10-16 · #763). D-Bus 는 `dbus-daemon --session --fork` 로
   따로 띄우고, config 는 `~/.config/fcitx5` 사본을 `XDG_CONFIG_HOME` 으로 줘요 (fcitx5 는 끝날 때 profile 을 덮어써요).
   `WAYLAND_DISPLAY` 를 headless sway 로 주면 sway 의 input-method 에 붙고, 가상 키보드의 키가 그 입력기를 거쳐요. 사용자
@@ -2839,7 +2842,7 @@ open /Applications/TildaZ-dev.app                        # ✅ 이걸 써요
 - 터미널에 붙여서 로그를 보려고 직접 실행하는 건 **권한이 필요 없는 검증** (렌더링 / 파싱 / PTY 왕복)
   에서만 써요. 로그는 `Shift+Cmd+L` 이나 `~/Library/Logs/tildaz/tildaz_N.log` (dev 빌드는 `tildaz-dev/`) 로 봐요.
 - ad-hoc 서명은 매 빌드마다 바이너리 해시가 바뀌어서 Input Monitoring 권한이 stale 해져요 (#109).
-  핫키가 갑자기 안 들으면 시스템 설정에서 토글 OFF/ON 하거나 `tccutil reset All me.ensky0.tildaz`
+  핫키가 갑자기 안 들으면 시스템 설정에서 토글 OFF/ON 하거나 `tccutil reset All dev.tildaz`
   로 초기화하고 다시 허용해요.
 
 **빌드 / 검증 명령** (Windows 셸, 캐시는 `--cache-dir C:/ziglang/tildaz-cache`). 한 스크립트로는 [`dist/windows/build.ps1`](dist/windows/build.ps1) (`--release` / `--clean` / `--optimize` / `--check` / `--test` / `--no-simd` 지원). 직접 호출 시:
@@ -2980,7 +2983,7 @@ layer-shell namespace · **데스크톱 확장 (UUID · gschema)** · macOS bund
   hotkey 캡처 시작 · 끝 알림이 2026-10-18 까지 고정 이름 (`me.ensky0.tildaz.new-instance` 등) 이라, dev
   launcher 한 번에 **릴리즈 instance 0 도 다이얼로그를 띄웠어요** ([#760](https://github.com/ensky0/tildaz/issues/760)
   macOS 실기). 두 다이얼로그가 같은 자리에 겹쳐서 합성 키가 릴리즈 쪽으로 갔어요. 지금은 이름 앞에
-  `app_id.bundle_id` 를 붙여요 (릴리즈 이름은 그대로예요).
+  `app_id.bundle_id` 를 붙여요.
 - **⚠️ 창 *제목*을 가를 때는 확장의 토큰을 함께 봐요.** 그 제목은 **Linux 의 `xdg_toplevel`
   제목으로도 쓰이고** (`wayland_minimal.zig` 의 `createXdgToplevel`), GNOME · Cinnamon extension
   의 `workerIndex()` 가 그것으로 번호를 읽어요. 처음에는 확장이 `/^TildaZ-(\d+)$/` 리터럴로
@@ -3006,7 +3009,7 @@ layer-shell namespace · **데스크톱 확장 (UUID · gschema)** · macOS bund
   (`TildaZ-dev_N`). 옛 `install.sh` 줄 흡수 (`legacyInstallScriptEntryIndex`) 도 dev 는 하지 않아요 —
   basename 이 둘 다 `tildaz` 라 구별할 수 없어서요.
 - **macOS 는 LaunchAgent label 이 실제로 바뀐 유일한 자리예요** (`com.tildaz.app` →
-  `me.ensky0.tildaz`). 옛 plist 는 **앱이 지우지 않아요** — 사용자당 한 번이면 끝나는 정리를 매
+  `me.ensky0.tildaz`, #903 에서 다시 `dev.tildaz`). 옛 plist 는 **앱이 지우지 않아요** — 사용자당 한 번이면 끝나는 정리를 매
   실행마다 확인하는 코드로 두지 않기로 했어요 (2026-09-20 사용자 결정: *"딱 1 회만 필요한 작업을
   프로그램 코드에 계속 넣어놓고 있고 싶지 않아"*). dmg 드래그 설치라 설치 · 제거 훅이 없으니
   (`.pkg` 도 제거 훅은 없어요) 대신 README 와 릴리즈 노트 `Upgrade notes` 에 한 줄 명령

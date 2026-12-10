@@ -468,12 +468,13 @@ cmd_actions() {   # #692 — 공통 처리부 (`app_actions.zig`) 로 옮긴 액
     # 포인터를 처음 꽂은 뒤에는 같은 자리로 움직여도 진입 (enter) 이 안 와서 구석까지 크게 움직인다.
     local PLUS="1540 14" MORE="1588 14"
     ptr "move 0 0" "move 1599 999" "move 1200 500"; sleep 0.5
-    # `⋯` → End → ↑ 네 번 = *Fullscreen*. 메뉴의 전체화면은 상태 기준 토글이라 두 번 눌러 켜고 끈다
+    # `⋯` → Home → ↓ 여덟 번 = *Fullscreen*. 아래에서 세면 메뉴 끝에 항목이 늘 때마다 어긋난다
+    # (#869 · #900). 메뉴의 전체화면은 상태 기준 토글이라 두 번 눌러 켜고 끈다
     # (`fullscreenKind` 훅).
     base=$(wc -l < $L)
     menu_fullscreen() {
         ptr "move $MORE"; sleep 0.3; ptr "click left"; sleep 0.8
-        snd "key end" "key up" "key up" "key up" "key up"; sleep 0.3
+        snd "key home" "key down" "key down" "key down" "key down" "key down" "key down" "key down" "key down"; sleep 0.3
     }
     menu_fullscreen; step "menu → Fullscreen"     Return 'fullscreen → cover'
     sleep 0.5; ptr "move 1200 500"; sleep 0.3

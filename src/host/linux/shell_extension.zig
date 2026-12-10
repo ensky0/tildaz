@@ -259,7 +259,7 @@ test "#676 disabling a Shell extension restores hidden terminal windows" {
             return error.ExtensionMapDisconnectMissing;
         const restore_at = std.mem.find(u8, disable_body, "if (win.minimized) win.unminimize();") orelse
             return error.ExtensionWindowRestoreMissing;
-        // 복원이 다시 map handler를 타 hidden_start로 최소화되지 않게 먼저 끊는다.
+        // 복원이 다시 map handler를 타 auto_start_hidden로 최소화되지 않게 먼저 끊는다.
         try std.testing.expect(disconnect_at < restore_at);
         if (source.restores_opacity)
             try std.testing.expect(std.mem.find(u8, disable_body[0..restore_at], "actor.opacity = 255;") != null);

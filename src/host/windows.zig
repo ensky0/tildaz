@@ -260,8 +260,7 @@ pub fn run(rt: Runtime, opts: run_options.RunOptions) !void {
     } else {
         // 건너뛴 사실을 로그에 남긴다 — 측정 실행이 사용자의 핫키를 건드리지 않았는지
         // 확인하는 근거다. 이 줄은 Windows 에만 있다 — Linux · macOS 는 등록을 건너뛰기만
-        // 하고 로그를 남기지 않는다. `(stress run)` 어휘는 Linux 의 `hidden_start ignored
-        // (stress run)` 과 같다.
+        // 하고 로그를 남기지 않는다. `(stress run)` 어휘는 측정 실행을 뜻하는 공통 표기다.
         log.appendLine("hotkey", "global hotkey not registered (stress run)", .{});
     }
     log.appendLine("startup", "window initialized: dpi={d} cell={}x{}", .{
@@ -323,17 +322,18 @@ pub fn run(rt: Runtime, opts: run_options.RunOptions) !void {
     try app.createTab();
     log.appendLine("startup", "initial tab created: count={d}", .{app.session.count()});
 
-    // 측정 모드는 `hidden_start` 를 무시한다 (#382) — 숨겨져 있으면 렌더가 일어나지
-    // 않아 측정이 무의미하다.
-    // #801 — 시작 안내가 뜰 차례면 `hidden_start` 여도 띄운다. 다이얼로그 뒤에는 터미널이
+    // #900 — 로그인 자동 실행 + `auto_start_hidden` 이면 첫 hotkey 까지 숨긴다. 사람이 띄운
+    // 실행 · 측정 (#382) 은 늘 보인다 (`RunOptions.startHidden`).
+    // #801 — 시작 안내가 뜰 차례면 숨길 차례여도 띄운다. 다이얼로그 뒤에는 터미널이
     // 보여야 한다. 안내를 닫은 뒤에도 그대로 둔다 (사용자 결정 — 다시 숨길 일이 아니다).
     const notice_pending = config_mod.hasStartupNotice(&config);
-    if (!config.hidden_start or opts.isStressRun() or notice_pending) {
-        if (config.hidden_start and !opts.isStressRun() and notice_pending) {
-            log.appendLine("startup", "hidden_start ignored — a startup notice needs the window behind it", .{});
-        }
+    const start_hidden = opts.startHidden(config.auto_start_hidden);
+    if (!start_hidden or notice_pending) {
+        if (start_hidden) log.logStartVisibility(.shown_for_notice);
         log.appendLine("startup", "show window", .{});
         app.window.show();
+    } else {
+        log.logStartVisibility(.hidden);
     }
 
     // #501 — config 를 읽지 못했거나 만들지 못했으면 여기서 한 번 알린다. **fatal 이

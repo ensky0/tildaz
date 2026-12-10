@@ -100,8 +100,8 @@ UNUSABLE="This key cannot be used as a shortcut."
 cmd_up() {
     local ime=1; [ "${1:-}" = --no-ime ] && ime=0
     mkdir -m 700 -p $R; mkdir -p $WORK $HOMEDIR $CFGDIR $XDG/state $XDG/data $XDG/cache
-    # config 는 복사하지 않는다 — 앱이 첫 실행에 기본값으로 만든다 (dev 판 hotkey `F10` · hidden_start 꺼짐).
-    # 사용자 config 를 복사하면 그쪽의 hidden_start · 창 크기가 따라와 회차가 사용자 설정에 달라진다.
+    # config 는 복사하지 않는다 — 앱이 첫 실행에 기본값으로 만든다 (dev 판 hotkey `F10`. `--autostart` 없이 띄우니 `auto_start_hidden` 이 켜져 있어도 보인다 — #900).
+    # 사용자 config 를 복사하면 그쪽의 창 크기 같은 값이 따라와 회차가 사용자 설정에 달라진다.
     if [ ! -S $R/wayland-1 ]; then
         printf 'output HEADLESS-1 resolution %dx%d\ndefault_border none\nfocus_follows_mouse no\n' $OUTW $OUTH > $WORK/sway.conf
         env -u XDG_CURRENT_DESKTOP -u HYPRLAND_INSTANCE_SIGNATURE -u SWAYSOCK -u DBUS_SESSION_BUS_ADDRESS \
@@ -187,14 +187,14 @@ walk(json.load(sys.stdin))")
 }
 # 탭이 둘이어야 탭바 (`+ × ⋯`) 가 보인다.
 two_tabs() { snd "key ctrl+shift+t"; sleep 2.5; }
-# `⋯` 를 눌러 메뉴를 열고 키보드로 `Key Identifier Tool` 을 고른다 (End = 맨 아래 About, Up = 그 위).
+# `⋯` 를 눌러 메뉴를 열고 키보드로 `Key Identifier Tool` 을 고른다 (End = 맨 아래 Quit, 그 위 About, 그 위 — #900).
 # Enter 로 연다 — 메뉴의 Enter 가 셸에 새지 않는지 (#871 은 Windows 결함이지만 같은 칸을 둔다) 도 여기서 본다.
 open_tool_from_menu() {
     win_rect
     ptr "move $((WX + WW - 13)) $((WY + 14))"; sleep 0.3; ptr "click left"; sleep 0.8
     shot menu
     mark
-    snd "key end" "key up" "key Return"
+    snd "key end" "key up" "key up" "key Return"
     wait_log 'open prompt .*title=Key Identifier Tool'
 }
 # 캡처에서 primary 버튼 (파란색) 의 가운데를 찾는다. 좌표를 밖에서 계산하지 않는다.

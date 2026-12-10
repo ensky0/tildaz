@@ -1,6 +1,7 @@
 const std = @import("std");
 const toml = @import("toml");
 const app_id = @import("app_id.zig");
+const log = @import("log.zig");
 const config = @import("config.zig");
 const paths = @import("paths.zig");
 const runtime = @import("runtime.zig");
@@ -605,7 +606,9 @@ fn currentProcessId() u32 {
     };
 }
 
-pub fn spawnWorker(rt: Runtime, allocator: std.mem.Allocator, index: u32) !void {
+/// #900 — `autostart` 는 launcher 가 로그인 자동 실행으로 불렸는지다. worker 에 `--autostart` 로
+/// 넘겨, 그 worker 만 `auto_start_hidden` 으로 숨긴 채 시작한다.
+pub fn spawnWorker(rt: Runtime, allocator: std.mem.Allocator, index: u32, autostart: bool) !void {
     // #451 — `fs.selfExePath` ➡️ `std.process.executablePath` (길이를 돌려준다) ·
     // `process.Child.init` + `spawn` ➡️ `std.process.spawn(io, options)` (릴리즈 노트
     // *Process* 절). 기본 stdio 는 예전 `Child.init` 과 같은 상속이라 따로 안 적는다.
@@ -628,7 +631,21 @@ pub fn spawnWorker(rt: Runtime, allocator: std.mem.Allocator, index: u32) !void 
     // 자식을 기다리지 않는다 — worker 는 독립 프로세스이고, launcher 는 lock 파일로
     // 기동을 확인한 뒤 (`waitUntilRunning`) 곧 끝난다. 예전 `Child.init` + `spawn` 도
     // 같았다 (`wait` 를 부르지 않았다).
-    _ = try std.process.spawn(rt.io, .{ .argv = &.{ exe, "--instance", index_text } });
+    const argv: []const []const u8 = if (autostart)
+        &.{ exe, "--instance", index_text, "--autostart" }
+    else
+        &.{ exe, "--instance", index_text };
+    // #902 — macOS 는 번들을 LaunchServices 로 띄운다. spawn 하면 worker 의 권한을 곧 끝나는
+    // launcher 의 것으로 따져, 첫 권한 확인이 가끔 실패한다 (`worker_launch_macos.zig` 머리 주석).
+    if (comptime @import("builtin").target.os.tag == .macos) {
+        if (@import("worker_launch_macos.zig").launch(argv[1..], rt.environ.block.view().slice)) {
+            return;
+        } else |err| switch (err) {
+            error.NotInAppBundle => {},
+            error.LaunchFailed => log.appendLine("launcher", "LaunchServices launch failed — spawning the worker directly", .{}),
+        }
+    }
+    _ = try std.process.spawn(rt.io, .{ .argv = argv });
 }
 
 /// #577 — endpoint 상태 파일을 없앤다. 없으면 아무 일도 하지 않는다.

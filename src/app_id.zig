@@ -24,7 +24,9 @@ pub const name = if (build_options.dev) "tildaz-dev" else "tildaz";
 /// 모호해진다 — Linux 의 desktop ID shadowing 과 같은 모양이다. 대가는 TCC 권한
 /// (Input Monitoring · Accessibility) 1 회 재부여다. TCC 는 경로가 아니라 bundle id + 서명으로
 /// 앱을 식별하므로, 반대로 경로만 바꾸면 권한은 유지되지만 분리도 되지 않는다.
-pub const bundle_id = if (build_options.dev) "me.ensky0.tildaz.dev" else "me.ensky0.tildaz";
+/// #903 — 사이트 도메인 `tildaz.dev` 의 역순이다. 그 전에는 `me.ensky0.tildaz` · `me.ensky0.tildaz.dev` 였다.
+/// 바꾸면 macOS 가 다른 앱으로 보아 권한을 한 번 다시 켜야 한다 (릴리즈 노트 Upgrade notes).
+pub const bundle_id = if (build_options.dev) "dev.tildaz-dev" else "dev.tildaz";
 
 /// 사람이 읽는 앱 이름 — 설치 항목처럼 메뉴에 보이는 자리.
 pub const display_name = if (build_options.dev) "TildaZ (dev)" else "TildaZ";

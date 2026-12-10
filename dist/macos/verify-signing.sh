@@ -31,8 +31,8 @@ if ! grep -Fqx "Authority=$EXPECTED_IDENTITY" <<< "$SIGNING_DETAILS"; then
     echo "ERROR: app signer is not $EXPECTED_IDENTITY" >&2
     exit 1
 fi
-if ! grep -Fqx 'Identifier=me.ensky0.tildaz' <<< "$SIGNING_DETAILS"; then
-    echo "ERROR: app bundle identifier is not me.ensky0.tildaz" >&2
+if ! grep -Fqx 'Identifier=dev.tildaz' <<< "$SIGNING_DETAILS"; then
+    echo "ERROR: app bundle identifier is not dev.tildaz" >&2
     exit 1
 fi
 if [[ "$DESIGNATED_REQUIREMENT" != *"certificate leaf = H\"$EXPECTED_SHA1_LOWER\""* ]]; then

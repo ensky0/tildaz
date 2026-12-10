@@ -116,6 +116,26 @@ function ignoredConfigPath(index) {
   return GLib.build_filenamev([hotkeyStateDirPath(), `instance${index}.config-ignored`]);
 }
 
+/**
+ * #900 — 앱이 **로그인 자동 실행으로 떴다** 는 표시 (`gsettings_hotkey.recordAutostartLaunch`).
+ * `auto_start_hidden` 은 자동 실행에만 걸린다 — 사람이 띄운 창은 늘 보인다. 앱은 창을 map 하기
+ * 전에 자동 실행이면 이 파일을 쓰고, 아니면 지운다. 여기서는 map 때 읽고 지운다 — 같은 worker 가
+ * 창을 다시 만들어도 (출력이 바뀔 때 등) 한 번만 숨긴다.
+ */
+function autostartMarkerPath(index) {
+  return GLib.build_filenamev([hotkeyStateDirPath(), `instance${index}.autostart`]);
+}
+
+function consumeAutostartMarker(index) {
+  const file = Gio.File.new_for_path(autostartMarkerPath(index));
+  try {
+    file.delete(null);
+    return true;
+  } catch (_e) {
+    return false; // 표시가 없다 — 사람이 띄운 실행이다
+  }
+}
+
 /** 앱이 **지금 이 내용의** config 를 무시했는가. 사용자가 파일을 고치면 해시가 달라져 false 다. */
 function appIgnoredConfig(index, bytes) {
   let mark;
@@ -418,8 +438,8 @@ export default class TildazExtension extends Extension {
     );
 
     // auto_start 면 로그인(enable) 시 미리 launch. 표시/숨김은 map 핸들러가
-    // config(hidden_start) 로 결정한다 (false → 우측에 바로 표시, true → 배치 후
-    // 숨김, hotkey 로 등장). auto_start=false 면 로그인 시 안 뜨고(앱 그리드/터미널로
+    // config(auto_start_hidden) 와 앱의 자동 실행 표시로 결정한다 (#900 — 자동 실행 +
+    // true → 배치 후 숨김, hotkey 로 등장. 그 밖에는 우측에 바로 표시). auto_start=false 면 로그인 시 안 뜨고(앱 그리드/터미널로
     // 수동 실행), F1 은 실행 중일 때만 toggle(미실행 시 무동작). zig 는 GNOME 에서
     // autostart .desktop 을 삭제하므로 launch lifecycle 은 여기(extension)가 담당한다.
     if (this._configs.size === 0 || [...this._configs.values()].some(c => c.autoStart)) this._scheduleAutostart();
@@ -522,7 +542,7 @@ export default class TildazExtension extends Extension {
       try {
         // #676 — 확장을 끌 때 숨겨 둔 터미널을 최소화 상태로 남기면 사용자가
         // 전역 단축키도 창 목록도 없는 창을 잃는다. map handler를 위에서 먼저
-        // 끊었으므로 여기서 복원해도 hidden_start가 다시 minimize하지 않는다.
+        // 끊었으므로 여기서 복원해도 auto_start_hidden가 다시 minimize하지 않는다.
         const actor = win.get_compositor_private();
         if (actor) actor.opacity = 255;
         if (win.minimized) win.unminimize();
@@ -613,7 +633,8 @@ export default class TildazExtension extends Extension {
       op: 100,
       // #719 — 앱의 `Defaults.auto_start` 와 같다 (dev 판은 끈다).
       autoStart: !IS_DEV,
-      hiddenStart: false,
+      // #900 — 앱의 `Defaults.auto_start_hidden` 과 같다.
+      autoStartHidden: true,
     };
     try {
       const path = GLib.build_filenamev([
@@ -645,7 +666,7 @@ export default class TildazExtension extends Extension {
         if (typeof w.height_percent === "number") out.hp = w.height_percent;
         if (typeof w.offset_percent === "number") out.op = w.offset_percent;
         if (typeof j.auto_start === "boolean") out.autoStart = j.auto_start;
-        if (typeof j.hidden_start === "boolean") out.hiddenStart = j.hidden_start;
+        if (typeof j.auto_start_hidden === "boolean") out.autoStartHidden = j.auto_start_hidden;
       }
     } catch (e) {
       console.log(`${LOG_TAG} config read failed: ${e}`);
@@ -869,8 +890,8 @@ export default class TildazExtension extends Extension {
 
   // tildaz 의 map 시그널을 잡아 우측 드롭다운으로 배치하는 핸들러를 건다. enable()
   // 에서 auto_start 와 무관하게 항상 호출 — 앱 그리드/터미널로 *수동* 실행해도
-  // extension 이 그 창을 잡아 드롭다운으로 만든다. 표시/숨김은 실행 경로와 무관하게
-  // config(hidden_start) 단일 기준(핸들러 안에서 읽음).
+  // extension 이 그 창을 잡아 드롭다운으로 만든다. 숨김은 #900 부터 로그인 자동 실행으로
+  // 뜬 창에만 건다 — config(auto_start_hidden) + 앱의 자동 실행 표시 (핸들러 안에서 읽음).
   // window-created 는 Wayland 에서 app_id(wm_class) 미설정 시점이라 worker를 놓친다
   // (실측). map 은 app_id 확정 후라 wm_class 로 안정 식별 가능 — 여기서 잡는다.
   // 핸들러는 close→relaunch 도 잡도록 계속 살려두고, disable() 에서만 해제한다.
@@ -888,21 +909,23 @@ export default class TildazExtension extends Extension {
       if (index === null) return;
 
       // tildaz 가 뜰 때마다 config 를 다시 읽는다 (config = single source of truth).
-      // 사용자가 config_N.toml 의 hidden_start / 위치(dock/width/...) 를 바꾸고 tildaz 만
+      // 사용자가 config_N.toml 의 auto_start_hidden / 위치(dock/width/...) 를 바꾸고 tildaz 만
       // 재실행해도 extension reload 없이 반영된다. (hotkey 는 enable 의 gschema 바인딩
       // 이라 예외 — 바꾸면 extension reload/relogin 이 필요하다.)
       const cfg = this._readConfig(index);
       this._configs.set(index, cfg);
 
-      // 숨김 여부는 config(hidden_start)가 단일 기준 — 실행 경로(auto_start preload /
-      // 앱 그리드 / 터미널)와 무관하게 일관. hidden_start=true 면 배치 후 minimize
-      // (첫 hotkey 로 등장), false 면 우측 드롭다운으로 바로 표시.
+      // #900 — 숨김은 로그인 자동 실행으로 뜬 창에만 건다. config(auto_start_hidden)가 true
+      // 이고 앱이 남긴 자동 실행 표시가 있을 때만 배치 후 minimize (첫 hotkey 로 등장).
+      // 앱 그리드 / 터미널 / 메뉴로 사람이 띄운 창은 늘 우측 드롭다운으로 바로 표시한다.
+      // 표시는 여기서 지운다 (`consumeAutostartMarker`) — 조건과 상관없이 늘 읽어 지운다.
       // #801 — 다이얼로그 (시작 안내) 가 이미 있으면 숨기지 않는다. 다이얼로그가 이 map 보다
       // 먼저 생기면 부모 되살리기 (_watchDialogBeforeMap) 가 먼저 끝나고, 그 뒤의 minimize 가
       // 다이얼로그까지 숨겨 아무것도 안 보였다 (headless GNOME 51.1 · 2 회 중 2 회).
-      const hidden = cfg.hiddenStart && !this._dialogChildOf(win);
-      if (cfg.hiddenStart && !hidden)
-        console.log(`${LOG_TAG} hidden_start ignored — a dialog needs the window behind it`);
+      const startHidden = consumeAutostartMarker(index) && cfg.autoStartHidden;
+      const hidden = startHidden && !this._dialogChildOf(win);
+      if (startHidden && !hidden)
+        console.log(`${LOG_TAG} auto_start_hidden ignored — a dialog needs the window behind it`);
 
       // map 직후엔 mutter 의 map 애니메이션(opacity 0→255 ease)이 진행 중이다.
       // kill-window-effects 로 그 애니메이션을 *먼저* 끝낸 뒤(끝나면 opacity 가
@@ -927,7 +950,7 @@ export default class TildazExtension extends Extension {
         return;
       }
 
-      // 표시(수동 실행, 또는 auto_start + hidden_start=false): placement 가 정착
+      // 표시(수동 실행, 또는 자동 실행 + auto_start_hidden=false): placement 가 정착
       // (repaint)해 보일 준비가 되면 opacity 복원 + activate. stage-views-changed 가
       // 먼저 오면 그때, 안 오면 200ms 안전망.
       let shown = false;
@@ -1065,7 +1088,7 @@ export default class TildazExtension extends Extension {
   }
 
   // tildaz 를 실행. 이미 떠 있으면 no-op. 배치/숨김은 map 핸들러(_armMapHandler,
-  // enable 에서 이미 걸림)가 config(hidden_start) 기준으로 처리한다. auto_start
+  // enable 에서 이미 걸림)가 config(auto_start_hidden) + 앱의 자동 실행 표시로 처리한다. auto_start
   // preload 전용 경로다(수동 실행은 .desktop activate 가 직접 같은 핸들러를 탄다).
   _launchAutostart() {
     const exe = this._launcherExecutable();
@@ -1181,7 +1204,7 @@ export default class TildazExtension extends Extension {
 
   // #373 — 해상도 / 모니터 구성이 바뀌면 관리 중인 창을 모두 다시 배치한다. 모니터는
   // 창이 있던 그대로다 (SPEC `표시 모니터` — relayout 은 현재 모니터 유지, #859).
-  // minimized(hidden_start / F1 로 숨긴) 창도 재배치한다: mutter 가 minimize
+  // minimized(auto_start_hidden / F1 로 숨긴) 창도 재배치한다: mutter 가 minimize
   // 중에도 frame geometry 를 보존하므로 지금 맞춰 두면 다음 show 가 옳은 크기로 뜬다.
   _replaceAllForMonitorChange() {
     for (const win of this._managed || []) {
@@ -1201,7 +1224,7 @@ export default class TildazExtension extends Extension {
   // skip_taskbar 창을 두 목록에서 제외하므로, getter 를 true 로 override 한다
   // (creation 시점에 GObject property 라 set 은 못 하고 instance getter 만 덮어씀).
   // reference: quake-terminal quake-mode.js _configureSkipTaskbarProperty.
-  // hidden_start=true 의 로그인 백그라운드 대기(minimize)에서 단독 창이라도
+  // auto_start_hidden=true 의 로그인 백그라운드 대기(minimize)에서 단독 창이라도
   // overview thumbnail 로 안 보이게 하는 게 목적 — KDE 의 숨김과 동일한 결과.
   _skipTaskbar(win) {
     if (this._taskbarPatched.has(win)) return;

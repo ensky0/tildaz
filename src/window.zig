@@ -846,7 +846,7 @@ pub const Window = struct {
         self.rebuildFonts(self.font_size.spec(), init_dpi);
 
         // #386 — 프레임 clock 은 여기서 켜지 않는다 (이전엔 `SetTimer(…, 16, …)` 이었다).
-        // #770 — `show` 가 켠다. 여기서 켜면 `hidden_start` 로 숨긴 채 시작했을 때 첫 토글
+        // #770 — `show` 가 켠다. 여기서 켜면 `auto_start_hidden` 로 숨긴 채 시작했을 때 첫 토글
         // 전까지 숨은 창에 tick 이 주사율만큼 돌았다 (`hide` 가 불리지 않아 끌 곳도 없었다).
         // `visible = true` 가 되는 곳은 `show` 하나라서 보이는 창은 늘 clock 이 돈다.
     }
@@ -1431,7 +1431,11 @@ pub const Window = struct {
         self.expected_w = w;
         self.expected_h = h;
         self.expected_set = true;
-        const flags: UINT = if (self.layout_transition_active) SWP_REPAINT | SWP_NOREDRAW else SWP_REPAINT;
+        var flags: UINT = if (self.layout_transition_active) SWP_REPAINT | SWP_NOREDRAW else SWP_REPAINT;
+        // #900 — `SWP_NOACTIVATE` 가 없으면 `SetWindowPos` 는 창을 활성화한다 (숨은 창이어도).
+        // 숨긴 채 시작한 창이 맨 앞 창이 되어, 로그인 직후 친 키가 보이지 않는 창으로 갔다.
+        // 보이게 할 때는 `show` 가 `visible = true` 를 먼저 세우고 `forceForegroundActivation` 으로 활성화한다.
+        if (!self.visible) flags |= SWP_NOACTIVATE;
         _ = SetWindowPos(hwnd, HWND_TOPMOST, x, y, w, h, flags);
     }
 

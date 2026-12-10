@@ -4825,20 +4825,19 @@ pub fn run(rt: Runtime, opts: run_options.RunOptions) !void {
     setClipsToBounds(content_view, objc.sel("setClipsToBounds:"), true);
     g_metal_layer = layer;
 
-    // 4. 첫 dock rect 적용 후 표시 (hidden_start 면 표시 생략 — 첫 hotkey 까지
-    //    윈도우는 unmapped, F1 처음 눌렀을 때 첫 노출. Windows windows_host.run
-    //    의 `if (!config.hidden_start) app.window.show();` 와 동등).
+    // 4. 첫 dock rect 적용 후 표시. #900 — 로그인 자동 실행 + `auto_start_hidden` 이면 표시를
+    //    생략한다 (첫 hotkey 까지 숨김). 사람이 띄운 실행 · 측정 (#382) 은 늘 보인다
+    //    (`RunOptions.startHidden`). Windows `windows.zig` 의 같은 자리와 같은 규칙이다.
     repositionWindow();
-    // 측정 모드는 `hidden_start` 를 무시한다 (#382) — 창이 숨겨져 있으면 렌더가
-    // 일어나지 않아 측정이 무의미하다.
-    // #801 — 시작 안내가 뜰 차례면 `hidden_start` 여도 띄운다. 다이얼로그 뒤에는 터미널이
+    // #801 — 시작 안내가 뜰 차례면 숨길 차례여도 띄운다. 다이얼로그 뒤에는 터미널이
     // 보여야 한다. 안내를 닫은 뒤에도 그대로 둔다 (사용자 결정 — 다시 숨길 일이 아니다).
     const notice_pending = config.hasStartupNotice(&g_config);
-    if (!g_config.hidden_start or g_run_opts.isStressRun() or notice_pending) {
-        if (g_config.hidden_start and !g_run_opts.isStressRun() and notice_pending) {
-            log.appendLine("startup", "hidden_start ignored — a startup notice needs the window behind it", .{});
-        }
+    const start_hidden = g_run_opts.startHidden(g_config.auto_start_hidden);
+    if (!start_hidden or notice_pending) {
+        if (start_hidden) log.logStartVisibility(.shown_for_notice);
         showWindow();
+    } else {
+        log.logStartVisibility(.hidden);
     }
 
     // 4.5. screen parameter 변경 알림 등록 — 모니터 추가/제거, 해상도 변경,

@@ -47,6 +47,19 @@ pub const RunOptions = struct {
     /// **사용자 config 를 고치지 않고** 맞추기 위한 옵션이다.
     scrollback: ?usize = null,
 
+    /// #900 — 로그인 자동 실행으로 뜬 worker 인가. launcher 가 `--autostart` 로 불렸으면
+    /// worker 에게도 `--autostart` 를 넘긴다 (`instances.spawnWorker`). 사람이 띄운 실행
+    /// (아이콘 · 메뉴 · 터미널 · 첫 hotkey) 은 `false` 다.
+    autostart: bool = false,
+
+    /// #900 — 창을 숨긴 채 시작할지. `auto_start_hidden` 은 **자동 실행에만** 걸린다 —
+    /// 사람이 실행했는데 창이 안 보이면 앱이 안 켜진 것으로 읽힌다. 측정은 늘 보인다
+    /// (숨기면 렌더가 일어나지 않는다, #382). 시작 안내 · hotkey 경로 같은 host 별 조건은
+    /// 그 위에서 host 가 따로 본다.
+    pub fn startHidden(self: RunOptions, auto_start_hidden: bool) bool {
+        return auto_start_hidden and self.autostart and !self.isStressRun();
+    }
+
     /// config 값 위에 측정 override 를 얹는다. `-scrollback` 이 없으면 config 값 그대로.
     pub fn scrollLines(self: RunOptions, config_value: usize) usize {
         return self.scrollback orelse config_value;
@@ -58,7 +71,7 @@ pub const RunOptions = struct {
     /// - **전역 핫키 등록**: 등록하면 F1 이 두 프로세스에 걸린다.
     /// - **launcher 경로**: 다른 worker 를 spawn 하거나 새 instance 를 요청하면 안 된다.
     ///
-    /// 그리고 창을 **표시한 채** 시작한다 (`hidden_start` 무시) — 숨김이면 렌더가 일어나지
+    /// 그리고 창을 **표시한 채** 시작한다 (`auto_start_hidden` 무시) — 숨김이면 렌더가 일어나지
     /// 않아 측정이 무의미하다.
     pub fn isStressRun(self: RunOptions) bool {
         return self.command != null;

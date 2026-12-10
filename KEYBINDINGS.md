@@ -41,11 +41,11 @@ In the search panel: `Enter` next match (down), `Shift+Enter` previous (up), `Es
 ## Quit
 
 Quit asks first and shows how many tabs (and panes) will close. `Enter` quits, `Esc`
-cancels.
+cancels. **Quit TildaZ** in the `⋯` menu does the same.
 
-Closing the last tab or pane does not quit. TildaZ opens a new shell and hides, ready for
-the next hotkey press. Set `on_last_tab_close = "quit"` in your config to quit instead
-([CONFIG.md](CONFIG.md)).
+Closing the last tab or pane quits TildaZ. To keep it running instead, set
+`on_last_tab_close = "hide"` in your config: TildaZ then opens a new shell and hides, ready
+for the next hotkey press ([CONFIG.md](CONFIG.md)).
 
 ## Keys we do not take
 

@@ -277,6 +277,18 @@ pub fn instanceIgnoredConfigPath(rt: Runtime, allocator: std.mem.Allocator, inde
     return allocator.print("{s}{c}instance{d}.config-ignored", .{ dir, sep, index });
 }
 
+/// #900 — worker 가 **로그인 자동 실행으로 떴다** 는 표시 (`gsettings_hotkey.recordAutostartLaunch`).
+/// GNOME · Cinnamon 에서는 숨김을 확장이 하므로, 확장이 창을 map 할 때 이 파일이 있어야만
+/// `auto_start_hidden` 으로 숨긴다. 사람이 띄운 worker 는 시작할 때 이 파일을 지운다. 자리는 위
+/// `config-ignored` 와 같다 — 쓰는 쪽 (worker) 과 읽는 쪽 (확장) 의 방향도 같다.
+pub fn instanceAutostartMarkerPath(rt: Runtime, allocator: std.mem.Allocator, index: u32) ![]u8 {
+    const dir = try lockDir(rt, allocator);
+    defer allocator.free(dir);
+    try ensureDir(rt, dir);
+    const sep: u8 = if (builtin.target.os.tag == .windows) '\\' else '/';
+    return allocator.print("{s}{c}instance{d}.autostart", .{ dir, sep, index });
+}
+
 /// #708 — 업그레이드 넘어가는 동안 옛 확장이 쓰는 자리. v0.10.1 까지의 확장은 runtime
 /// 갈래에 `/run` 없이 `$XDG_RUNTIME_DIR/tildaz/instanceN.hotkey` 에 썼다 (#654 ⓑ 이전).
 /// 확장 코드는 셸이 로그인 때 한 번만 올리므로, 업그레이드 뒤 첫 실행에는 **옛 확장 + 새 앱**
@@ -579,6 +591,37 @@ test "#496 1-c the Shell extensions read the same config filename we write" {
     }
 }
 
+test "#904 the Cinnamon extension chains shell patches instead of overwriting them" {
+    // dev · 릴리즈 확장이 함께 켜지면 같은 셸 함수를 둘 다 고친다. 덮어쓰면 나중에 올라온 확장만
+    // 남아, 앞 확장의 숨은 창이 패널에 다시 보였다 (2026-12-09 · Cinnamon 6.8.4). 세 자리가 모두
+    // 지금 값을 이어 부르는 `chainPatch` 를 쓰는지, 끌 때 `unchainPatch` 로 자기 것만 빼는지 고정한다.
+    const js = @embedFile("cinnamon_extension_js");
+    const required = [_][]const u8{
+        "chainPatch(Cinnamon.WindowTracker.get_default(), \"is_window_interesting\"",
+        "chainPatch(ExpoProto, \"isExpoWindow\"",
+        "chainPatch(wm, \"_shouldAnimate\"",
+        "unchainPatch(link)",
+    };
+    for (required) |needle| {
+        if (std.mem.find(u8, js, needle) == null) {
+            std.debug.print("cinnamon extension 에 \"{s}\" 가 없다 — #904 이어 붙이기가 빠졌다\n", .{needle});
+            return error.ExtensionShellPatchNotChained;
+        }
+    }
+    // 원본을 직접 부르는 덮어쓰기로 돌아가면 다시 앞 확장의 패치를 지운다.
+    const forbidden = [_][]const u8{
+        ".is_window_interesting = function",
+        "._shouldAnimate = function",
+        ".isExpoWindow = function",
+    };
+    for (forbidden) |needle| {
+        if (std.mem.find(u8, js, needle) != null) {
+            std.debug.print("cinnamon extension 이 \"{s}\" 로 덮어쓴다 — #904\n", .{needle});
+            return error.ExtensionShellPatchOverwrites;
+        }
+    }
+}
+
 test "#616 the Cinnamon extension checks for a conflicting accelerator before registering" {
     // Cinnamon 의 `addHotKey` 는 겹침에 실패하지 않고, 겹치면 **먼저 등록된 쪽만 발화한다** (실측 ·
     // SPEC §2.1). 그래서 extension 이 등록 **전에** `Main.keybindingManager.bindings` 를 훑어 판정하고,
@@ -627,6 +670,29 @@ test "#758 the Shell extensions read the ignored-config marker where the worker 
                 return error.ExtensionIgnoredConfigOutOfSync;
             }
         }
+    }
+}
+
+test "#900 the Shell extensions read the autostart marker where the worker writes it" {
+    // `gsettings_hotkey.recordAutostartLaunch` 가 쓰고 확장이 map 때 읽어 지운다. 자리가 어긋나면
+    // 확장이 표시를 못 봐서 GNOME · Cinnamon 에서 자동 실행 창이 숨지 않는다 (보이는 쪽으로
+    // 틀리지만 #900 의 기본값이 효과가 없어진다). 키 이름도 앱의 TOML 키와 같아야 한다.
+    const sources = [_]struct { label: []const u8, js: []const u8, key: []const u8 }{
+        .{ .label = "gnome", .js = @embedFile("gnome_extension_js"), .key = "j.auto_start_hidden" },
+        .{ .label = "cinnamon", .js = @embedFile("cinnamon_extension_js"), .key = "j.auto_start_hidden" },
+    };
+    for (sources) |source| {
+        for ([_][]const u8{
+            "GLib.build_filenamev([hotkeyStateDirPath(), `instance${index}.autostart`])",
+            "consumeAutostartMarker(index)",
+            source.key,
+        }) |needle| {
+            if (std.mem.find(u8, source.js, needle) == null) {
+                std.debug.print("{s} extension 의 자동 실행 표시 규칙이 앱과 다르다: {s}\n", .{ source.label, needle });
+                return error.ExtensionAutostartMarkerOutOfSync;
+            }
+        }
+        if (std.mem.find(u8, source.js, "hidden_start") != null) return error.ExtensionReadsOldHiddenStartKey;
     }
 }
 

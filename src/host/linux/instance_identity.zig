@@ -21,7 +21,7 @@ pub fn appId(buf: []u8, index: u32) ![:0]u8 {
 /// Cinnamon extension 이 창 타이틀 (`TildaZ-N`) 과 이 app_id 로 사용자의 드롭다운 창을
 /// 찾는다 (`dist/linux/gnome-extension/…/extension.js` 의 `workerIndex`). 측정 창이
 /// worker 정체를 쓰면 extension 이 그것을 사용자 창으로 오인해 config 퍼센트 크기로
-/// 옮기고 (`-size` 가 깨진다) `hidden_start: true` 면 minimize 한다 (렌더가 없어져 측정이
+/// 옮기고 (`-size` 가 깨진다) `auto_start_hidden: true` 면 minimize 한다 (렌더가 없어져 측정이
 /// 무의미해진다).
 ///
 /// extension 이 이 창을 **아예 관리하지 않는 것이 의도한 결과**다 — 측정 창은 사용자의

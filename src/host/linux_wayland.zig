@@ -156,19 +156,21 @@ pub fn run(rt: Runtime, opts: run_options.RunOptions) !void {
     if (shell_extension_status != .not_applicable) {
         if (instance_context.workerIndex()) |index| {
             gsettings_hotkey.recordIgnoredConfig(rt, alloc, index, cfg.ignored_content_sha256);
+            // #900 — 숨김은 확장이 한다. 자동 실행으로 뜬 창만 숨기도록 확장에게 알린다.
+            gsettings_hotkey.recordAutostartLaunch(rt, alloc, index, opts.autostart and !opts.isStressRun());
         }
     }
 
     // GNOME/Cinnamon + tildaz extension: show/hide lifecycle 을 extension 이 담당한다.
-    // hidden_start(surface 보류)는 extension 이 잡을 *창 자체* 를 없애 무한 재launch
-    // 를 유발하므로(실측) 무시 — tildaz 는 항상 창을 만들고, 숨김(hidden_start=true)
+    // auto_start_hidden(surface 보류)는 extension 이 잡을 *창 자체* 를 없애 무한 재launch
+    // 를 유발하므로(실측) 무시 — tildaz 는 항상 창을 만들고, 숨김(auto_start_hidden=true)
     // 은 extension 이 map 직후 minimize + skip_taskbar 로 처리한다.
-    // in-memory 값만 바꾼다. extension 은 disk config 의 원래 hidden_start 를 다시
+    // in-memory 값만 바꾼다. extension 은 disk config 의 원래 auto_start_hidden 를 다시
     // 읽어 최초 minimize 여부를 결정하므로 disk 에 false 를 쓰면 안 된다.
     switch (shell_extension_status) {
         .active => |owner| {
-            g_config.?.hidden_start = false;
-            log.appendLine("autostart", "{s} + extension — hidden_start override (extension handles show/hide via minimize)", .{owner.displayName()});
+            g_config.?.auto_start_hidden = false;
+            log.appendLine("autostart", "{s} + extension — auto_start_hidden override (extension handles show/hide via minimize)", .{owner.displayName()});
         },
         else => {},
     }

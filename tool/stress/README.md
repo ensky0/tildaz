@@ -1826,7 +1826,7 @@ Command** 를 꺼요 ([iTerm2 문서](https://iterm2.com/documentation-preferenc
 | 창 타이틀 · Wayland app_id | worker 와 다른 이름 (개발 빌드 `TildaZ-dev-stress` · `tildaz-dev.stress`, 릴리즈 판 `TildaZ-stress` · `tildaz.stress` — [#654](https://github.com/ensky0/tildaz/issues/654)) — worker 창을 찾는 쪽이 (Windows 의 `FindWindowW`, GNOME · Cinnamon extension) 측정 창을 집지 않게요 |
 | 로그 파일 | `tildaz_stress.log` — 사용자 세션 로그 (`tildaz_N.log`) 와 섞이면 진단이 어려워요 |
 
-`hidden_start` 는 무시하고 창을 표시한 채 시작하고 (숨겨져 있으면 렌더가 일어나지 않아 측정이
+`auto_start_hidden` 은 무시하고 창을 표시한 채 시작하고 (숨겨져 있으면 렌더가 일어나지 않아 측정이
 무의미해요), producer 가 끝나면 스스로 종료해요.
 
 이 목록은 한 번에 다 갖춰진 게 아니라 **실기 검증에서 빠진 것이 드러날 때마다 채워졌어요** —

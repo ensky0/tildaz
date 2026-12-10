@@ -368,7 +368,10 @@ Linux 지원 수준은 desktop 이름이 아니라 실제 capability + 검증 �
   above/sticky/창 목록 숨김과 전역 hotkey를 해제해 보이는 일반 창으로 남긴다 (#676).
   숨기고 꺼낼 때 셸의 최소화 · 복원 효과는 그 한 번만 건너뛴다 — GNOME 은
   `Main.wm.skipNextEffect`, Cinnamon 6.6 은 그 함수가 없어 `Main.wm._shouldAnimate` 가 표시해
-  둔 창에 한 번만 false 를 돌려준다 ([#709](https://github.com/ensky0/tildaz/issues/709)). GNOME
+  둔 창에 한 번만 false 를 돌려준다 ([#709](https://github.com/ensky0/tildaz/issues/709)). Cinnamon
+  확장이 고치는 셸 함수 (`is_window_interesting` · `isExpoWindow` · `_shouldAnimate`) 는 덮지 않고
+  앞의 값을 이어 부른다 — dev · 릴리즈 확장을 함께 켜도 두 창이 모두 패널 · Expo 에서 빠진다
+  ([#904](https://github.com/ensky0/tildaz/issues/904)). GNOME
   확장의 `shell-version` 은 45~51 이다 — GNOME 은 목록 밖의 확장을 오류 없이 건너뛰므로, 새 GNOME
   이 나오면 [이전 안내](https://gjs.guide/extensions/upgrading/) 를 확인하고 목록에 더한다
   ([#710](https://github.com/ensky0/tildaz/issues/710)).
@@ -397,9 +400,9 @@ minimize/restore.
 **다이얼로그가 떠 있으면 터미널은 항상 그 뒤에 보이고, 다이얼로그가 맨 앞이다 — 세 platform 공통** ([#801](https://github.com/ensky0/tildaz/issues/801)).
 - 터미널이 보이면 hotkey 는 숨기지 않고 다이얼로그를 앞으로 가져온다.
 - 터미널이 숨어 있으면 hotkey 는 터미널을 띄우고 다이얼로그를 그 위에 올린다. 숨은 채 다이얼로그가 뜨는 경우에도 터미널을 꺼낼 수 있어야 해서다.
-- 시작 안내 (§11.5) 도 터미널을 띄운 뒤에 나온다. `hidden_start = true` 여도 안내가 있으면 터미널을 띄우고, 안내를 닫은 뒤에도 그대로 둔다 (2026-10-19 사용자 결정 — 다시 숨길 일이 아니다).
-- GNOME · Cinnamon 은 확장이 `hidden_start` 로 worker 를 숨기기 직전에, 그 worker 를 부모로 둔 다이얼로그가 이미 있는지 본다. 다이얼로그가 worker 의 map 보다 먼저 생기면 minimize 가 다이얼로그까지 숨겨 아무것도 안 보였다 (headless GNOME 51.1 2/2 · nested Cinnamon 6.6.9 3/4).
-- GNOME · Cinnamon 은 보이는 채로 뜬 worker 창을 확장이 활성화한다 (GNOME `reveal` · Cinnamon `onMap`). 셸이 새 창에 포커스를 주지 않을 때가 있어서, 안 하면 창은 보이는데 입력이 뒤 창으로 간다 (Cinnamon 6.8.4 실기 — 메뉴로 띄워도 그랬다, [#883](https://github.com/ensky0/tildaz/issues/883)). `hidden_start` 로 숨긴 창은 활성화하지 않는다.
+- 시작 안내 (§11.5) 도 터미널을 띄운 뒤에 나온다. `auto_start_hidden` 으로 숨길 차례여도 안내가 있으면 터미널을 띄우고, 안내를 닫은 뒤에도 그대로 둔다 (2026-10-19 사용자 결정 — 다시 숨길 일이 아니다).
+- GNOME · Cinnamon 은 확장이 `auto_start_hidden` 으로 worker 를 숨기기 직전에, 그 worker 를 부모로 둔 다이얼로그가 이미 있는지 본다. 다이얼로그가 worker 의 map 보다 먼저 생기면 minimize 가 다이얼로그까지 숨겨 아무것도 안 보였다 (headless GNOME 51.1 2/2 · nested Cinnamon 6.6.9 3/4).
+- GNOME · Cinnamon 은 보이는 채로 뜬 worker 창을 확장이 활성화한다 (GNOME `reveal` · Cinnamon `onMap`). 셸이 새 창에 포커스를 주지 않을 때가 있어서, 안 하면 창은 보이는데 입력이 뒤 창으로 간다 (Cinnamon 6.8.4 실기 — 메뉴로 띄워도 그랬다, [#883](https://github.com/ensky0/tildaz/issues/883)). `auto_start_hidden` 으로 숨긴 창은 활성화하지 않는다.
 Guake (`HidePrevention`) · iTerm2 (app-modal 창이 있으면 hotkey 무시) 와 같은 관례다. 예전에는 Windows · macOS · Linux layer-shell 이 터미널만 숨겨 다이얼로그가 홀로 남았고 (Windows · headless sway 실측, macOS 코드 판정), GNOME · Cinnamon 은 숨기자마자 터미널이 되살아났다 — 확장이 포커스를 넘긴 다이얼로그를 mutter · muffin 이 활성화하며 최소화된 부모를 되살린다 (`meta_window_activate_full` → `unminimize_window_and_all_transient_parents`, nested Cinnamon 6.6.9 · headless GNOME 51.1 실측).
 OS 가 그리는 fallback (Windows `MessageBoxW` · macOS `osascript`) 은 우리 창이 아니라 이 규칙 밖이다.
 
@@ -1060,7 +1063,7 @@ pane 이 좁으면 바도 폭을 따라 줄고 돋보기 → 컨트롤 (`‹ ›
 | 단일↔멀티 전환 시 cell 영역 동기화 | 단일 탭은 full 탭바 자리 없이 control strip만 overlay → 멀티탭 전환 시 full 탭바가 cell 영역을 줄이므로 모든 탭 cols/rows 재계산 (#127, #329). | `effectiveTabBarHeight()` + 공통 `app_actions.newTab` · `closeTab` 이 부르는 `syncGeometryAfterTabCountChange` | `syncTerminalGeometry` 호출 | `app_actions.newTab` · `app_actions.closeTab` · `drainExitedTabs` · `handleTabBarClick` 직후 `Client.ensureSessionGrid()` 호출 | ✅ | ✅ | ✅ |
 | 활성 인덱스 자동 조정 (close) | 닫힌 탭이 활성 앞이면 -1, 활성 자체였으면 새 마지막으로 | `nextActiveIndexAfterClose` | `closeTab` 안 동일 정책 | 동일 (SessionCore 공통) | ✅ | ✅ | ✅ |
 | PTY exit → 그 탭만 정리 | read thread → main thread 안전 | `WM_TAB_CLOSED` post → `handleTabClosed` → `tab_actions.closeByPtr` | 종료 콜백이 mutex 큐 (`g_pending_close_buf`) 에 넣고 main thread 의 `drainExitedTabs` → `tab_actions.closeByPtr` | 동일 (`Client.pending_close_buf` + `drainExitedTabs`) | ✅ | ✅ | ✅ |
-| 마지막 탭이 닫힘 → 숨김 또는 종료 ([#877](https://github.com/ensky0/tildaz/issues/877)) | `on_last_tab_close`. `hide` (기본): 새 셸을 띄우고 창을 숨긴다. `quit`: 앱 종료. 셸 종료 · 단축키 · `×` 가 같다. `-e` 실행은 늘 종료. 판단은 `app_actions.keepAliveAfterLastTab` 한 곳 | 종료는 `closeAfterShellExit` | 종료는 `NSApp.terminate:` | 종료는 wayland event loop break + `exit(0)`. 숨김은 hotkey 토글과 같은 길이다 (KWin unmap · sway scratchpad · 그 밖의 layer-shell 은 표면을 없앴다 다시 만든다). **확장이 창을 맡는 데스크톱 (GNOME · Cinnamon 의 xdg-shell 경로) 은 최소화를 요청한다** (`xdg_toplevel.set_minimized`) — 거기서는 확장이 창을 최소화 · 복원으로 토글해서, 창을 없애면 확장의 hotkey 가 되살릴 창이 없다. 메뉴의 Show / Hide 도 같다. 앱은 스스로 최소화한 창을 되살릴 수 없어서 (xdg-shell 에 그 요청이 없다), 키보드 포커스를 다시 받을 때까지를 숨은 것으로 본다 | 확인 필요 | ✅ | ✅ (KDE · sway · layer-shell · GNOME 51.2 nested 와 실제 세션 · Cinnamon 6.8.4 실제 세션) |
+| 마지막 탭이 닫힘 → 종료 또는 숨김 ([#877](https://github.com/ensky0/tildaz/issues/877)) | `on_last_tab_close`. `quit` (기본, [#900](https://github.com/ensky0/tildaz/issues/900)): 앱 종료. `hide`: 새 셸을 띄우고 창을 숨긴다. 셸 종료 · 단축키 · `×` 가 같다. `-e` 실행은 늘 종료. 판단은 `app_actions.keepAliveAfterLastTab` 한 곳 | 종료는 `closeAfterShellExit` | 종료는 `NSApp.terminate:` | 종료는 wayland event loop break + `exit(0)`. 숨김은 hotkey 토글과 같은 길이다 (KWin unmap · sway scratchpad · 그 밖의 layer-shell 은 표면을 없앴다 다시 만든다). **확장이 창을 맡는 데스크톱 (GNOME · Cinnamon 의 xdg-shell 경로) 은 최소화를 요청한다** (`xdg_toplevel.set_minimized`) — 거기서는 확장이 창을 최소화 · 복원으로 토글해서, 창을 없애면 확장의 hotkey 가 되살릴 창이 없다. 메뉴의 Show / Hide 도 같다. 앱은 스스로 최소화한 창을 되살릴 수 없어서 (xdg-shell 에 그 요청이 없다), 키보드 포커스를 다시 받을 때까지를 숨은 것으로 본다 | 확인 필요 | ✅ | ✅ (KDE · sway · layer-shell · GNOME 51.2 nested 와 실제 세션 · Cinnamon 6.8.4 실제 세션) |
 | Drag reorder 5px 임계 | drag 가 5px 미만 = click | `DragState.move` | 동일 (cross-platform `tab_interaction.zig`) | 동일 모듈 (L12-γ-3) | ✅ | ✅ | ✅ |
 | 탭 — MAX_TABS 32 한도 + dialog | `+` 는 자리 유지 + 비활성 색 + 클릭 noop ([#329](https://github.com/ensky0/tildaz/issues/329)), 단축키 시 dialog | `tab_actions.checkAtLimitAndDialog` (#159 v0.4.0) | 동일 (양쪽 같은 helper) | 동일 helper — dialog UI 는 §6 step 3 후 layer-shell overlay (#203) | ✅ | ✅ | ✅ |
 
@@ -1471,6 +1474,13 @@ macOS 의 조합 (과 조합 중 표시) 은 2026-08-27 실기로 확인했다 (
   `run()` 안에서만 심어지고 launcher 실패 경로는 `run()` 을 거치지 않으므로, Windows ·
   macOS 에서 그 자리는 `undefined` Runtime 을 읽고 있었다. Linux 에 다이얼로그를 붙이려고
   서명을 바꾸면서 함께 닫혔다.
+- macOS 는 worker 를 `posix_spawn` 이 아니라 LaunchServices (`NSWorkspace
+  openApplicationAtURL:configuration:completionHandler:`, `createsNewApplicationInstance`) 로
+  띄운다. spawn 하면 macOS 가 worker 의 권한을 곧 끝나는 launcher 의 것으로 따져, worker 의 첫
+  권한 확인이 가끔 실패하고 (`failed to construct a process for the responsible audit token`)
+  앱이 권한 안내를 띄우고 종료했다. 새로 설치한 직후에 잘 생겼다. 인자와 환경은 그대로 넘기고,
+  번들 밖에서 실행한 바이너리만 spawn 한다 (`worker_launch_macos.zig`,
+  [#902](https://github.com/ensky0/tildaz/issues/902)).
 - `launcher.lock`은 config 열거, index별 생존 확인, 누락 worker spawn, 새-instance 요청
   결정과 worker 0의 hotkey dialog/config 생성 transaction을 직렬화한다. 누락 worker를
   spawn한 launcher 또는 새 config를 만든 worker 0은 각 worker가 자기 lock을 획득하고
@@ -1498,8 +1508,8 @@ macOS 의 조합 (과 조합 중 표시) 은 2026-08-27 실기로 확인했다 (
 | `font.macos_smoothing` | bool — Apple font smoothing (`CGContextSetShouldSmoothFonts`, 획을 굵히는 회색 테두리) | 읽기만 한다 | `false` — iTerm2 (Retina) · ghostty · kitty 의 기본 굵기. `true` 는 Terminal.app · Alacritty 의 기본 굵기 ([#527](https://github.com/ensky0/tildaz/issues/527)) | 읽기만 한다 (FreeType 기본이 stem darkening 꺼짐이라 대응할 스위치가 없다) | — | ✅ | — |
 | `shell` | string (셸 경로) | `cmd.exe` | 첫 실행 시 host 의 `resolveShell` 이 `$SHELL` env (있으면) / `/bin/bash` (없으면) 을 disk 명시값으로 작성. 이후 실행은 disk 명시값 그대로. | 첫 실행 시 `$SHELL` env / `/bin/bash` fallback (mac 동등) | ✅ | ✅ | ✅ |
 | `auto_start` | bool | `true` | LaunchAgent (`~/Library/LaunchAgents/<bundle id>.plist`). plist 는 바이너리가 아니라 `/usr/bin/open -a <bundle> --args --autostart` 를 지목한다 — 직접 지목하면 단명 launcher 가 job 본체가 되어 launchd 가 job 을 닫을 때 worker 까지 거둔다 (#442) | XDG autostart (`$XDG_CONFIG_HOME/autostart/<앱이름>.desktop`, fallback `~/.config`), L11-α. 데스크톱 설정 화면에서 끈 것은 되살리지 않는다 — KDE Plasma `Hidden=true` · Cinnamon `X-GNOME-Autostart-enabled=false` 면 파일을 건드리지 않고, COSMIC 처럼 파일을 지웠으면 다시 만들지 않는다 (만든 사실을 상태 폴더의 `autostart-created` 로 기억한다. `auto_start` 를 모두 끄면 둘 다 지운다, #700) | ✅ | ✅ | ✅ |
-| `on_last_tab_close` | string `hide` \| `quit` — 마지막 탭이 닫힐 때 (셸 종료 · 단축키 · `×`). `hide` 는 새 셸을 띄우고 창을 숨긴다. `quit` 은 앱을 끝낸다. `quit` 액션과 `-e` 실행은 늘 끝난다. 숨긴 채 띄운 셸이 5초 안에 또 끝나면 셸이 뜨지 못하는 것으로 보고 끝낸다 ([#877](https://github.com/ensky0/tildaz/issues/877)) | `hide` | `hide` | `hide` | 확인 필요 | ✅ | ✅ |
-| `hidden_start` | bool | `false` | 첫 hotkey 까지 윈도우 unmapped | 첫 hotkey toggle 까지 layer-surface 생성 skip (L11-β). 확인된 hotkey 전달 경로 — direct KGlobalAccel(KDE Plasma) 또는 compositor keybind→`--toggle`(COSMIC/Hyprland/sway, `compositorHotkeyEnv`) — 가 있으면 존중하고, 없으면 warning + 즉시 show fallback으로 영구 숨김을 막는다. GNOME/Cinnamon + extension 환경은 항상 `false`로 override — 숨김은 extension이 map 직후 minimize로 처리 (`host/linux_wayland.zig`). 시작 안내 (§11.5) 가 있으면 세 platform 모두 숨기지 않고 띄운다 ([#801](https://github.com/ensky0/tildaz/issues/801)) | ✅ | ✅ | ✅ |
+| `on_last_tab_close` | string `quit` \| `hide` — 마지막 탭이 닫힐 때 (셸 종료 · 단축키 · `×`). `quit` 은 앱을 끝낸다. `hide` 는 새 셸을 띄우고 창을 숨긴다. `quit` 액션 · `⋯` 메뉴의 Quit TildaZ · `-e` 실행은 늘 끝난다. 숨긴 채 띄운 셸이 5초 안에 또 끝나면 셸이 뜨지 못하는 것으로 보고 끝낸다 ([#877](https://github.com/ensky0/tildaz/issues/877)). 기본값은 v0.10.11 에서 `hide` 였다가 `quit` 으로 되돌렸다 — `exit` 를 치면 끝나는 것이 일반 터미널의 습관이다 ([#900](https://github.com/ensky0/tildaz/issues/900)) | `quit` | `quit` | `quit` | 확인 필요 | ✅ | ✅ |
+| `auto_start_hidden` | bool — **로그인 자동 실행으로 뜰 때만** 첫 hotkey 까지 숨긴다. 사람이 띄운 실행 (아이콘 · 메뉴 · 터미널 · 첫 hotkey) 은 늘 보인다. launcher 가 `--autostart` 로 불리면 worker 에게도 `--autostart` 를 넘기고 (`instances.spawnWorker`), host 는 `RunOptions.startHidden` 으로 판정한다. 옛 이름 `hidden_start` 는 실행 경로와 상관없이 숨겼고 기본값이 `false` 였다 — 그대로 `true` 로 바꾸면 `quit` 기본에서 끈 뒤 아이콘을 다시 눌렀을 때 창이 안 보인다 ([#900](https://github.com/ensky0/tildaz/issues/900)). 옛 키는 읽지 않는다 (시작 안내가 새 이름 · 옛 이름을 함께 알린다) | `true` | 첫 hotkey 까지 윈도우 unmapped | 첫 hotkey toggle 까지 layer-surface 생성 skip (L11-β). 확인된 hotkey 전달 경로 — direct KGlobalAccel(KDE Plasma) 또는 compositor keybind→`--toggle`(COSMIC/Hyprland/sway, `compositorHotkeyEnv`) — 가 있으면 존중하고, 없으면 warning + 즉시 show fallback으로 영구 숨김을 막는다. GNOME/Cinnamon + extension 환경은 항상 `false`로 override — 숨김은 extension이 map 직후 minimize로 처리 (`host/linux_wayland.zig`). 자동 실행인지는 worker 가 실행 폴더에 남기는 `instanceN.autostart` 로 확장에게 알린다 — 자동 실행이면 쓰고 아니면 지우며, 확장은 map 때 읽고 지운다 (#900). 시작 안내 (§11.5) 가 있으면 세 platform 모두 숨기지 않고 띄운다 ([#801](https://github.com/ensky0/tildaz/issues/801)) | ✅ | ✅ | ✅ |
 | `max_scroll_lines` | integer 100..10_000_000 | 10_000 | 10_000 default. ghostty 에는 **byte 한도** (`max_scrollback_bytes`) 로 환산해 넘기고 줄 수 한도 (`max_scrollback_lines`) 는 끈다 ([#812](https://github.com/ensky0/tildaz/issues/812) — `session_core.scrollbackByteBudget`). page 수 = ⌈(줄 수 + 화면 줄 수) / page 당 줄 수⌉ + 1 이고, 한도 = page 수 × page 한 장 크기다. **줄 수 한도를 쓰지 않는 이유** — ghostty 는 줄 수 한도를 넘으면 오래된 page 를 지우며 물리 메모리를 OS 에 돌려주고 (Linux `MADV_DONTNEED`), 다음 page 를 4 KiB 마다 페이지 폴트로 다시 받는다. byte 한도는 맨 앞 page 를 지워 맨 뒤에서 다시 쓴다. #451 이 줄 수 한도로 바꾼 뒤 출력 처리량이 크게 떨어졌다 (해석기만 · `plain` · 미니PC Ryzen 7 8845HS: 페이지 폴트 4,226 → 657,965 번). **남는 줄은 설정값 이상이고, 넘는 것은 page 두 장 이내다** (단위 테스트가 지킨다). page 당 줄 수는 열 수에 따라 달라서 크기가 바뀌면 한도를 다시 넣는다 (`resizeTerminal`). 묶음 글자 (이모지 등) 가 많아 커진 page 는 실제 크기로 세어지므로, 그런 page 가 많으면 남는 줄이 설정보다 적을 수 있다. [#451](https://github.com/ensky0/tildaz/issues/451) 부터 #812 전까지는 줄 수 한도였다. | 동일 | ✅ | ✅ | ✅ |
 | `hotkey` | 상세 spec 은 §7.1 (테이블 아래). 기본값은 `config_0` 기준이고 번호마다 다르다 (개발 빌드는 반대 순서 — §7.1) | `F1` | `F1` | `F1` — `LinuxHotkey.fromString` + desktop별 native backend. KDE Plasma는 direct KGlobalAccel 충돌 owner 진단 + confirm + takeover. 자세한 알고리즘 §7.1 | ✅ | ✅ | ✅ (#207, #244) |
 
@@ -1970,7 +1980,7 @@ kglobalaccel 이 떠 있으면 D-Bus 로만 지우고 (그 파일을 kglobalacce
 ([#654](https://github.com/ensky0/tildaz/issues/654)). 둘이 같은 파일을 쓰면 버전이 다른
 판끼리 스키마가 어긋나 조용히 죽는다. 이름은 `src/app_id.zig` 한 곳이 정하고 config · 로그 ·
 lock · 소켓 · desktop 항목 · autostart 가 모두 그것을 탄다. macOS 는 bundle id 까지 갈린다
-(`me.ensky0.tildaz` / `me.ensky0.tildaz.dev`) — 경로만 바꾸면 LaunchServices 가 한 앱으로
+(`dev.tildaz` / `dev.tildaz-dev` — #903 이전에는 `me.ensky0.tildaz` / `me.ensky0.tildaz.dev`) — 경로만 바꾸면 LaunchServices 가 한 앱으로
 묶는다. 세 OS 의 state 디렉터리는 모두 `<base>/<앱이름>/run` 모양이다 — 예전에는 macOS 만
 대문자 `TildaZ` 였고 `/run` 이 붙다 말았다 (#654 ⓐⓑ). 확장이 쓰는 `instanceN.hotkey` 도
 같은 디렉터리라, 확장 소스의 경로 규칙은 `paths.lockDir` 와 **모양까지** 같아야 한다
@@ -2208,7 +2218,7 @@ Error: UnexpectedToken
 | Windows | 첫 탭을 만들고 창을 띄운 직후 (`app.window.show()` 뒤, 메시지 루프 직전) |
 | macOS | 렌더러 · 첫 탭 · display link · event tap 이 준비된 뒤, `[NSApp run]` 직전 |
 
-**안내 뒤에는 터미널이 보인다** ([#801](https://github.com/ensky0/tildaz/issues/801)). 예전에는 Windows 가 `window.init` 직후, macOS 가 `NSWindow` 생성 직후 — 둘 다 첫 표시 전 — 에 안내해서 안내 뒤에 터미널이 없었다. Windows 에서는 안내 중에 hotkey 를 누르면 아직 그려지지 않은 창이 포커스를 가져갔다 (2026-10-19 실기). `hidden_start = true` 여도 안내가 있으면 세 platform 모두 터미널을 띄운다 (`Config.hasStartupNotice`).
+**안내 뒤에는 터미널이 보인다** ([#801](https://github.com/ensky0/tildaz/issues/801)). 예전에는 Windows 가 `window.init` 직후, macOS 가 `NSWindow` 생성 직후 — 둘 다 첫 표시 전 — 에 안내해서 안내 뒤에 터미널이 없었다. Windows 에서는 안내 중에 hotkey 를 누르면 아직 그려지지 않은 창이 포커스를 가져갔다 (2026-10-19 실기). `auto_start_hidden` 으로 숨길 차례여도 안내가 있으면 세 platform 모두 터미널을 띄운다 (`Config.hasStartupNotice`).
 
 안내 문안은 **"그래서 지금 어떤 상태인가" 를 반드시 말한다.** 오류만 알려 주고 결과를 빼면 사용자는 자기 설정이 적용됐는지 모른 채 쓰게 되고, 그것은 이 이슈가 고치려는 증상 (조용한 기본값 동작) 과 사실상 같다. 형식은 §11.4 와 같다 — 경로가 첫 줄이다.
 
@@ -3098,7 +3108,7 @@ median 약 1.8 ms · p95 약 6.3 ms 로 같다. 값과 절차는 #839 의 정식
 | 드래그 selection 자동 copy | ✅ | #122 | `selection.finish()` 자동 + 더블클릭 word selection 후 자동 copy + ghostty selectWord 직접 구현 (wide char 처리, boundary 시작 reject). |
 | 마우스 우클릭 paste (양쪽 변경) | ✅ | #119 | Windows 가운데 버튼 (`WM_MBUTTONDOWN`, deprecated) → 우클릭 (`WM_RBUTTONDOWN`). macOS 우클릭 추가. |
 | 스크롤바 마우스 클릭 + 드래그 | ✅ | #123 | `scrollbarScrollToY` (Windows `scrollToY` 패턴 그대로). cross-platform `ScrollbarDragState` + ghostty `Pin` 기반 selection 으로 viewport 이동해도 selection 유지. |
-| autostart (LaunchAgent) | ✅ | #126, #442, #654 | `~/Library/LaunchAgents/me.ensky0.tildaz.plist` (RunAtLoad; label = bundle id, 개발 빌드는 `me.ensky0.tildaz.dev`. #654 이전의 `com.tildaz.app.plist` 는 앱이 지우지 않는다 — 1 회성 정리를 코드에 두지 않기로 했고 (2026-09-20), README · 릴리즈 노트의 한 줄 명령과 `uninstall.sh` 가 치운다), Windows Registry Run 동등. `ProgramArguments` 는 `/usr/bin/open -a` 경유 — 번들 밖 실행은 바이너리 직접 지목으로 fallback (#442) |
+| autostart (LaunchAgent) | ✅ | #126, #442, #654 | `~/Library/LaunchAgents/dev.tildaz.plist` (RunAtLoad; label = bundle id, 개발 빌드는 `dev.tildaz-dev`. #903 이전의 `me.ensky0.tildaz.plist` 와 #654 이전의 `com.tildaz.app.plist` 는 앱이 지우지 않는다 — 1 회성 정리를 코드에 두지 않기로 했고 (2026-09-20), README · 릴리즈 노트의 한 줄 명령과 `uninstall.sh` 가 치운다), Windows Registry Run 동등. `ProgramArguments` 는 `/usr/bin/open -a` 경유 — 번들 밖 실행은 바이너리 직접 지목으로 fallback (#442) |
 | 로그 시스템 (`~/Library/Logs/tildaz/tildaz_N.log`) | ✅ | #124, #654 | Windows 와 공통 `src/log.zig` (+ OS 별 `src/log/{windows,macos,linux}.zig`) 동등. `[exit]` 는 `atexit()` hook 으로 기록 — NSApp `terminate:` 가 `exit()` 직행이라 main 의 `defer` 안 거침. |
 | Developer ID 코드사인 + notarization | 🔴 (환경 한계) | #109 | 회사 keychain 정책 — fallback은 stable self-signed TildaZ identity |
 | config schema 확장 (font.* / shell / max_scroll_lines) | ✅ | #118 | Linux · macOS · Windows가 같은 schema를 사용하고 default만 OS별로 다름. |

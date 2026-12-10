@@ -105,6 +105,8 @@ pub const command_keyboard_shortcuts = "Keyboard Shortcuts";
 /// #869 — 누른 키의 config 이름을 알려 주는 창을 연다. 다이얼로그 제목과 같은 글자다.
 pub const command_key_tool = "Key Identifier Tool";
 pub const command_about = "About TildaZ";
+/// #900 — 메뉴의 끝내기. 단축키와 같이 `host.quit` 이 탭 수와 상관없이 확인을 묻는다 (`quit_confirm_title`, #116).
+pub const command_quit = "Quit TildaZ";
 
 /// #646 — 검색바 입력칸이 비어 있을 때의 안내문. **앱 UI 라 영어다** (AGENTS.md 의
 /// "프로그램 안에서 사용자에게 직접 표시되는 메시지는 영어").

@@ -644,7 +644,9 @@ function Run-Mouse {
     Record 'M1' '⋯ → Home ↓↓↓ = Split Right (#712)' 'split right — 2 panes' $(if ($ok) { Short (@(LogFind 'split right')[0]) } else { ((LogFind '\[pane\]') | ForEach-Object { Short $_ }) -join ' / ' }) $ok
     # M2 — 메뉴 Fullscreen 은 상태 기준 토글이다. 작업영역을 켠 뒤 메뉴 → 풀린다 (화면 전체로 안 바뀐다).
     TzSend @($VK.Shift, $VK.Alt, $VK.Enter) 900
-    $fsUp = @($VK.End, $VK.Up, $VK.Up, $VK.Up, $VK.Up)
+    # Fullscreen 은 위에서 센다 — Home → ↓ 여덟 번 (Show/Hide · New Tab · Close Tab · Split ×2 · Copy ·
+    # Paste · Find · Fullscreen). 아래에서 세면 메뉴 끝에 항목이 늘 때마다 어긋난다 (#869 · #900).
+    $fsUp = @($VK.Home, $VK.Down, $VK.Down, $VK.Down, $VK.Down, $VK.Down, $VK.Down, $VK.Down, $VK.Down)
     MenuKeys $fsUp; Start-Sleep -Milliseconds 400
     $r = [TzAct]::Rect($script:h)
     Record 'M2' '작업영역 중 ⋯ → Fullscreen = 풀림' $orig $r ($r -eq $orig)

@@ -158,6 +158,8 @@ pub fn runMenuCommand(host: anytype, command: command_menu.Command) void {
         .keyboard_shortcuts => openShortcuts(host),
         .key_tool => keyTool(host),
         .about => host.showAbout(),
+        // #900 — 단축키 `quit` 과 같은 길이다 (탭이 여럿이면 확인을 묻는다).
+        .quit => host.quit(),
     }
 }
 
@@ -179,6 +181,7 @@ pub fn menuCommandShortcut(command: command_menu.Command) ?input_policy.Shortcut
         .keyboard_shortcuts => .open_shortcuts,
         .key_tool => .open_key_tool,
         .about => .show_about,
+        .quit => .quit,
     };
 }
 

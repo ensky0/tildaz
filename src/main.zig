@@ -285,6 +285,9 @@ pub fn main(init: std.process.Init) void {
     }
 
     if (worker_index) |index| {
+        // #900 — launcher 가 자동 실행이면 worker 에게도 `--autostart` 를 넘긴다. 숨길지는 host 가
+        // `run_opts.startHidden` 으로 정한다.
+        run_opts.autostart = autostart_launch;
         instance_context.setWorkerIndex(index);
         initLogging(rt, arena);
         var worker_lock = (instances.acquireWorkerLock(rt, rt.gpa, index) catch |err| {
@@ -346,7 +349,7 @@ fn runLauncher(rt: Runtime, allocator: std.mem.Allocator, autostart_launch: bool
         for (indices) |index| {
             if (autostart_launch and !try instances.configAutoStart(rt, allocator, index)) continue;
             if (!try instances.isRunning(rt, allocator, index)) {
-                try instances.spawnWorker(rt, allocator, index);
+                try instances.spawnWorker(rt, allocator, index, autostart_launch);
                 try instances.waitUntilRunning(rt, allocator, index, 10 * std.time.ns_per_s);
                 spawned = true;
             }

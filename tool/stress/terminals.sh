@@ -540,8 +540,8 @@ mac_bundle_id() {
         alacritty) printf 'org.alacritty' ;;
         wezterm) printf 'com.github.wez.wezterm' ;;
         ghostty) printf 'com.mitchellh.ghostty' ;;
-        # dev 빌드 (기본) 는 `me.ensky0.tildaz.dev` 다 (#654) — 창을 고르는 awk 가 `.dev` 도 받는다.
-        tildaz) printf 'me.ensky0.tildaz' ;;
+        # dev 빌드 (기본) 는 `dev.tildaz-dev` 다 (#654 · #903) — 창을 고르는 awk 가 `-dev` 도 받는다.
+        tildaz) printf 'dev.tildaz' ;;
         *) printf '' ;;
     esac
 }
@@ -550,7 +550,7 @@ mac_bundle_id() {
 #
 #   mac_window_of <대상 이름> <color-capture 경로> [측정 전 창 id 목록 파일] [태그로 좁힘 (1)]
 #
-# bundle id 가 같거나 (dev 빌드는 `.dev` 가 붙는다), **앱 이름이 대상 이름으로 시작하는** 창이다.
+# bundle id 가 같거나 (dev 빌드는 `-dev` 가 붙는다 — #903), **앱 이름이 대상 이름으로 시작하는** 창이다.
 # 앱 이름을 함께 보는 이유는 CLI 로 띄운 alacritty 가 LaunchServices 를 안 거쳐 bundle id 가 비어서다
 # (`color-capture_macos.m` 의 `--list` 주석). 여러 개면 id 가 가장 큰 것 (가장 새 창).
 #
@@ -573,7 +573,7 @@ mac_window_of() {
         awk -v b="$(mac_bundle_id "$1")" -v t="$1" -v tag="$_mw_tag" -v ex="${3:-}" '
             BEGIN { if (ex != "") while ((getline l < ex) > 0) skip[l] = 1 }
             NR == 1 || ($1 in skip) { next }
-            (b != "" && ($2 == b || $2 == b ".dev")) || index(tolower($3), t) == 1 {
+            (b != "" && ($2 == b || $2 == b "-dev")) || index(tolower($3), t) == 1 {
                 if (tag == "" || index($0, tag) > 0) print $1
             }' |
         sort -n | tail -1

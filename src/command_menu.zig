@@ -57,6 +57,9 @@ pub const Command = enum {
     /// #869 — 누른 키의 config 이름을 알려 주는 창.
     key_tool,
     about,
+    /// #900 — 앱을 끝낸다. 종료가 단축키 (`quit` 액션) 하나뿐이면 그 키를 모르는 사람은 끌 수
+    /// 없었다. Guake · Yakuake 도 메뉴에 Quit 이 있다.
+    quit,
 };
 
 /// 메뉴 차례. **탭 → pane → 내용 → 창 → 앱** 순으로 다루는 대상이 점점 넓어진다
@@ -85,9 +88,12 @@ pub const entries = [_]?Command{
     .keyboard_shortcuts,
     .key_tool,
     .about,
+    null,
+    // #900 — 끝내기는 맨 아래 따로 둔다. macOS 앱 메뉴 (About … Quit) 와 같은 자리다.
+    .quit,
 };
 
-/// 전체 content 높이 (padding 제외) — 항목과 구분선을 `entries` 에서 센다 (항목 14 + 구분선 2).
+/// 전체 content 높이 (padding 제외) — 항목과 구분선을 `entries` 에서 센다 (항목 15 + 구분선 3).
 const CONTENT_HEIGHT_PT: f32 = blk: {
     var h: f32 = 0;
     for (entries) |entry| h += entryHeight(entry);
@@ -115,6 +121,7 @@ pub fn label(command: Command) []const u8 {
         .keyboard_shortcuts => messages.command_keyboard_shortcuts,
         .key_tool => messages.command_key_tool,
         .about => messages.command_about,
+        .quit => messages.command_quit,
     };
 }
 
@@ -483,7 +490,8 @@ test "command menu order and hit rectangles include separator gap" {
     // 항목 y (ITEM=22, SEP=9, PAD=6, top=28): toggle [34,56) / sep [56,65) /
     // new [65,87) / close [87,109) / split_right [109,131) / split_down [131,153) /
     // copy [153,175) / paste [175,197) / find [197,219) / fs [219,241) / sep [241,250) /
-    // config [250,272) / log [272,294) / ks [294,316) / key tool [316,338) / about [338,360).
+    // config [250,272) / log [272,294) / ks [294,316) / key tool [316,338) / about [338,360) /
+    // sep [360,369) / quit [369,391).
     try std.testing.expectEqual(Command.toggle_visibility, hit(v, 490, 40).?);
     try std.testing.expect(hit(v, 490, 60) == null); // first separator
     try std.testing.expectEqual(Command.new_tab, hit(v, 490, 70).?);
@@ -498,6 +506,8 @@ test "command menu order and hit rectangles include separator gap" {
     try std.testing.expectEqual(Command.keyboard_shortcuts, hit(v, 490, 300).?);
     try std.testing.expectEqual(Command.key_tool, hit(v, 490, 320).?);
     try std.testing.expectEqual(Command.about, hit(v, 490, 345).?);
+    try std.testing.expect(hit(v, 490, 364) == null); // third separator
+    try std.testing.expectEqual(Command.quit, hit(v, 490, 380).?);
     try std.testing.expect(hit(v, 470, 40) == null); // 메뉴 왼쪽 밖
 }
 
@@ -551,11 +561,11 @@ test "#329 menu keyboard focus cycles, activates, and consumes unknown keys" {
     try std.testing.expectEqual(KeyOutcome.consumed, onKey(.down, &focused));
     try std.testing.expectEqual(Command.toggle_visibility, focused.?);
     try std.testing.expectEqual(KeyOutcome.consumed, onKey(.up, &focused));
-    try std.testing.expectEqual(Command.about, focused.?); // wrap-around
+    try std.testing.expectEqual(Command.quit, focused.?); // wrap-around — 마지막 항목 (#900)
     try std.testing.expectEqual(KeyOutcome.consumed, onKey(.tab, &focused));
     try std.testing.expectEqual(Command.toggle_visibility, focused.?);
     try std.testing.expectEqual(KeyOutcome.consumed, onKey(.end, &focused));
-    try std.testing.expectEqual(Command.about, focused.?);
+    try std.testing.expectEqual(Command.quit, focused.?);
     try std.testing.expectEqual(KeyOutcome.consumed, onKey(.home, &focused));
     try std.testing.expectEqual(Command.toggle_visibility, focused.?);
     try std.testing.expectEqual(KeyOutcome{ .activate = .toggle_visibility }, onKey(.enter, &focused));
@@ -607,10 +617,10 @@ test "#343 rects — 정본 순서와 지오메트리 (배경 → 강조 → 구
     const palette = chrome_palette.derive(.{ 0, 0, 0 }, true);
     var buf: [MAX_RECTS]ui_rect.Rect = undefined;
 
-    // 잘림 없는 뷰 (viewport 800x600, 탭바 28) — entry 15개 전부 보이고 구분선 2개.
+    // 잘림 없는 뷰 (viewport 800x600, 탭바 28) — entry 18개 전부 보이고 구분선 3개.
     const v = view(800, 600, 28, 0);
     const with_hover = rects(&buf, v, .{ .open = true, .hover = .new_tab }, 1.0, &palette);
-    try std.testing.expectEqual(@as(usize, 4), with_hover.len); // bg + 강조 + 구분선 2
+    try std.testing.expectEqual(@as(usize, 5), with_hover.len); // bg + 강조 + 구분선 3
 
     // 배경 — View.rect 그대로.
     try std.testing.expectEqual(@as(f32, 480), with_hover[0].x);
@@ -637,13 +647,15 @@ test "#343 rects — 정본 순서와 지오메트리 (배경 → 강조 → 구
     // Linux(`@round` → 61) 와 GPU(`[60.5,61.5)` → 60) 가 갈렸다 (Windows 실측).
     try std.testing.expectEqual(@as(f32, 61), with_hover[2].y);
     try std.testing.expectEqual(@as(f32, 246), with_hover[3].y);
+    // #900 — Quit 앞의 세 번째 [360,369) 의 중앙 = 364.5 → 365.
+    try std.testing.expectEqual(@as(f32, 365), with_hover[4].y);
 
     // hover 도 focus 도 없으면 강조 rect 를 만들지 않는다.
     const plain = rects(&buf, v, .{ .open = true }, 1.0, &palette);
-    try std.testing.expectEqual(@as(usize, 3), plain.len);
+    try std.testing.expectEqual(@as(usize, 4), plain.len);
     // hover 가 없으면 keyboard focus 가 강조를 받는다 (hover orelse focused).
     const focused = rects(&buf, v, .{ .open = true, .focused = .about }, 1.0, &palette);
-    try std.testing.expectEqual(@as(usize, 4), focused.len);
+    try std.testing.expectEqual(@as(usize, 5), focused.len);
     try std.testing.expectEqual(itemRect(v, .about).?.y + 1, focused[1].y);
     // 스크롤로 안 보이는 항목이 focus 면 강조를 만들지 않는다 (itemRect = null).
     const short = view(800, 200, 28, 0);
@@ -686,10 +698,11 @@ test "#357 한 메뉴 안 두 구분선의 두께가 분수 배율에서도 균�
 
     inline for (.{ 1.0, 1.25, 1.5, 1.7, 1.75, 2.0, 2.5 }) |scale| {
         const rs = rects(&buf, v, .{ .open = true }, scale, &palette);
-        try std.testing.expectEqual(@as(usize, 3), rs.len); // bg + 구분선 2
+        try std.testing.expectEqual(@as(usize, 4), rs.len); // bg + 구분선 3 (#900 — Quit 앞)
 
-        // 두 구분선이 **같은 두께**이고, 정수 스냅 후에도 같아야 한다.
+        // 구분선이 모두 **같은 두께**이고, 정수 스냅 후에도 같아야 한다.
         try std.testing.expectEqual(rs[1].h, rs[2].h);
+        try std.testing.expectEqual(rs[1].h, rs[3].h);
         const a = ui_rect.snap(rs[1]);
         const b = ui_rect.snap(rs[2]);
         try std.testing.expectEqual(a.h, b.h);

@@ -33,14 +33,15 @@ APPS=("/Applications/TildaZ.app" "/Applications/TildaZ-dev.app")
 [[ -n "${TILDAZ_INSTALL_PATH:-}" ]] && APPS=("$TILDAZ_INSTALL_PATH")
 APP="${APPS[0]}"
 # launchd label 은 bundle id 와 같은 값이다 (src/app_id.zig · autostart/macos.zig).
-LAUNCH_LABELS=("me.ensky0.tildaz" "me.ensky0.tildaz.dev" "com.tildaz.app")
+# #903 이전 이름 (`me.ensky0.*`) 과 #654 이전 이름 (`com.tildaz.app`) 도 지운다 — 옛 판이 남긴 것이다.
+LAUNCH_LABELS=("dev.tildaz" "dev.tildaz-dev" "me.ensky0.tildaz" "me.ensky0.tildaz.dev" "com.tildaz.app")
 CONFIG_BASE="$HOME/.config"
 [[ "${XDG_CONFIG_HOME:-}" == /* ]] && CONFIG_BASE="$XDG_CONFIG_HOME"
 CERT_NAME="TildazLocal"
 CERT_CRT="$HOME/.tildaz/${CERT_NAME}.crt"
 CERT_P12="$HOME/.tildaz/${CERT_NAME}.p12"        # private key 백업 (cert-common.sh, #444)
 SYSTEM_KEYCHAIN="/Library/Keychains/System.keychain"
-BUNDLE_IDS=("me.ensky0.tildaz" "me.ensky0.tildaz.dev")          # Info.plist / tccutil
+BUNDLE_IDS=("dev.tildaz" "dev.tildaz-dev" "me.ensky0.tildaz" "me.ensky0.tildaz.dev")   # Info.plist / tccutil
 BUNDLE_ID="${BUNDLE_IDS[0]}"
 
 removed=0

@@ -385,6 +385,6 @@ echo "  - COSMIC: layer-shell drop-down. hotkey 는 실행 시 config_N별 RON s
 echo "          TildaZ 를 한 번 띄우면 ~/.config/cosmic/...Shortcuts/v1/custom 에 등록됨 → cosmic-comp 가 live 반영(안 되면 재로그인)."
 echo "          자동실행은 config.auto_start=true 면 XDG autostart 로 동작."
 echo "  - 기타 wlroots: layer-shell drop-down. 자동실행은 compositor 의 exec 류로 직접."
-echo "  - config: $TILDAZ_CONFIG_DIR/config_N.toml (instance별 auto_start/hidden_start/hotkey/위치)"
+echo "  - config: $TILDAZ_CONFIG_DIR/config_N.toml (instance별 auto_start/auto_start_hidden/hotkey/위치)"
 echo "  - autostart: 비-GNOME 은 config.auto_start=true 면 $CONFIG_HOME/autostart/"
 echo "    $TILDAZ_ID.desktop 자동 생성. GNOME 은 NotShowIn으로 건너뛰고 extension이 담당."

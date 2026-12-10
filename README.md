@@ -164,6 +164,14 @@ login, or keeps starting after you turned `auto_start` off, run this once:
 launchctl bootout gui/$(id -u)/com.tildaz.app 2>/dev/null; rm -f ~/Library/LaunchAgents/com.tildaz.app.plist
 ```
 
+Upgrading from a release before v0.11.0 on macOS: TildaZ has a new app ID. Run
+this once to remove the old TildaZ from the permission lists and the old auto-start
+entry. Then start TildaZ and grant the two permissions again:
+
+```sh
+tccutil reset All me.ensky0.tildaz; killall universalAccessAuthWarn 2>/dev/null; launchctl bootout gui/$(id -u)/me.ensky0.tildaz 2>/dev/null; rm -f ~/Library/LaunchAgents/me.ensky0.tildaz.plist
+```
+
 ## Configure
 
 Edit `config_0.toml`; the schema is documented in [CONFIG.md](CONFIG.md). Launch
@@ -179,8 +187,8 @@ Common fields:
   `opacity_percent`
 - `font.family`, `font.glyph_fallback`, `size_point`,
   `cell_width_ratio`, `line_height_ratio`
-- `theme`, `shell`, `hotkey`, `auto_start`, `hidden_start`,
-  `max_scroll_lines`
+- `theme`, `shell`, `hotkey`, `auto_start`, `auto_start_hidden`,
+  `on_last_tab_close`, `max_scroll_lines`
 
 Font fallback is capped at 8 families total: 1 primary `font.family` plus up to
 7 entries in `font.glyph_fallback`.

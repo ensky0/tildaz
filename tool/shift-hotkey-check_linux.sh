@@ -135,7 +135,7 @@ declare -A RESULT
 for hk in "${HOTKEYS[@]}"; do
     stop_worker
     sed -e "s|^hotkey  *= .*|hotkey           = \"$hk\"|" -e 's|^auto_start  *= .*|auto_start       = false|' \
-        -e 's|^hidden_start  *= .*|hidden_start     = false|' $WORK/template.toml > "$CONFIG"
+        -e 's|^auto_start_hidden  *= .*|auto_start_hidden = false|' $WORK/template.toml > "$CONFIG"
     [ "$NEEDS_SYNC" = 1 ] && "$TILDAZ" --desktop cleanup >/dev/null 2>&1
     : > "$LOG"
     TILDAZ_VERBOSE=1 setsid "$TILDAZ" --instance $INSTANCE >/dev/null 2>&1 </dev/null &

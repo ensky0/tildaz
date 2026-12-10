@@ -199,7 +199,7 @@ start_worker() {   # KEEP_CFG=1 이면 있는 config 를 그대로 쓴다
 two_tabs() { snd cmd+t; sleep 1.5; }
 # 셸을 `cat` 으로 바꿔 둔다 — 그 뒤 터미널에 들어온 글자가 줄 단위로 파일에 쌓인다.
 start_cat() { rm -f "$1"; type_text "cat > $1"; snd return; sleep 0.8; }
-# `⋯` 를 눌러 메뉴를 열고 키보드로 `Key Identifier Tool` 을 고른다 (End = 맨 아래 About, Up = 그 위).
+# `⋯` 를 눌러 메뉴를 열고 키보드로 `Key Identifier Tool` 을 고른다 (End = 맨 아래 Quit, 그 위 About, 그 위 — #900).
 open_tool_from_menu() {
     local r; r=$("$MI" window "$WPID") || return 1
     # shellcheck disable=SC2086
@@ -207,7 +207,7 @@ open_tool_from_menu() {
     "$MI" click $(($1 + $3 - 13)) $(($2 + 14)) --pid "$WPID" || return 1
     sleep 0.6
     mark
-    snd end up return
+    snd end up up return
     wait_log 'open prompt title=Key Identifier Tool' || return 1
     sleep 0.6
     wait_front "$WPID"

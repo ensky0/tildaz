@@ -2430,8 +2430,15 @@ pub const Defaults = struct {
     /// #683 — dev 판은 끈다. 한 번 띄운 dev 판이 다음 로그인부터 릴리즈와 함께 뜨지 않게.
     /// 이미 있는 config 는 적힌 값을 따른다.
     pub const auto_start: bool = !app_id.is_dev;
-    pub const hidden_start: bool = false;
-    pub const on_last_tab_close: []const u8 = "hide";
+    /// #900 — **로그인 자동 실행으로 뜰 때만** 숨긴다. 사람이 실행하면 늘 보인다. 예전
+    /// `hidden_start = false` (이 키의 옛 이름) 는 설치한 사람이 리부팅 뒤 자동 실행을 알아채라고 둔 값이었는데,
+    /// 늘 쓰는 사람에게는 로그인마다 창이 떠서 귀찮았다. 숨김을 자동 실행에만 거는 이유는
+    /// `quit` 기본과 함께 쓰기 때문이다 — `exit` 로 끈 뒤 아이콘을 다시 눌렀는데 창이 안
+    /// 보이면 앱이 안 켜진 것으로 읽힌다.
+    pub const auto_start_hidden: bool = true;
+    /// #900 — `exit` 를 치면 앱이 끝나는 것이 일반 터미널의 습관이다. v0.10.11 (#877) 이
+    /// `hide` 로 바꿨다가 되돌렸다. 숨기는 쪽은 Guake · Yakuake, 끝내는 쪽은 Tilda 의 기본이다.
+    pub const on_last_tab_close: []const u8 = "quit";
     /// 100,000 은 다른 터미널의 10~100 배였다 (#425 조사 — 2 위 alacritty · GNOME Terminal
     /// 이 10,000 이고 중앙값은 1,000~2,000, 우리가 자리를 물려받은 Tilda 는 5,000). 그 값이
     /// `cols=120` 에서 130.5 MiB 라 앱의 `parse` 시간이 1.82 배 · `yields` 가 0 → 86 만이
@@ -2587,22 +2594,24 @@ pub fn defaultConfigToml(
         \\# Global hotkey. Works even when TildaZ is not focused.
         \\# A function key (F1, F2, ...) works alone.
         \\# Other keys need ctrl, alt or super (cmd on macOS): "ctrl+space".
-        \\hotkey           = "{s}"
+        \\hotkey            = "{s}"
         \\
         \\# macOS, Linux: an absolute path, no arguments.
         \\# Windows: the first space ends the executable path, so arguments work.
         \\# Quote a path that has spaces: "\"C:\\Program Files\\Git\\bin\\bash.exe\""
-        \\shell            = "{s}"
+        \\shell             = "{s}"
         \\
-        \\auto_start       = {}
-        \\hidden_start     = {}
+        \\# auto_start_hidden: start hidden when TildaZ starts at login.
+        \\# Starting it yourself always shows the window.
+        \\auto_start        = {}
+        \\auto_start_hidden = {}
         \\
         \\# When the last tab closes. "hide": open a new shell and hide the window.
         \\# "quit": quit TildaZ.
         \\on_last_tab_close = "{s}"
         \\
-        \\theme            = "{s}"
-        \\max_scroll_lines = {d}
+        \\theme             = "{s}"
+        \\max_scroll_lines  = {d}
         \\
         \\[window]
         \\dock_position   = "{s}"   # top | bottom | left | right
@@ -2633,7 +2642,7 @@ pub fn defaultConfigToml(
         hotkey,
         shell_resolved,
         Defaults.auto_start,
-        Defaults.hidden_start,
+        Defaults.auto_start_hidden,
         Defaults.on_last_tab_close,
         Defaults.theme,
         Defaults.max_scroll_lines,
@@ -3675,6 +3684,7 @@ pub fn commandMenuHints(bindings: []const KeyBinding, toggle_hotkey: []const u8)
             // #869 — 메뉴 전용 항목이다. `[keys]` 액션이 없어 안내할 단축키도 없다.
             .key_tool => "",
             .about => firstBindingDisplay(&buf, bindings, .show_about),
+            .quit => firstBindingDisplay(&buf, bindings, .quit),
         };
         hints.setCommand(command, text);
     }
@@ -3707,7 +3717,7 @@ test "#683 — dev 판은 새 config 의 auto_start 기본값이 false 다" {
     try std.testing.expectEqual(!app_id.is_dev, Defaults.auto_start);
     const text = try defaultConfigToml(std.testing.allocator, Defaults.shell, Defaults.hotkeyFor(0));
     defer std.testing.allocator.free(text);
-    const want = if (app_id.is_dev) "auto_start       = false" else "auto_start       = true";
+    const want = if (app_id.is_dev) "auto_start        = false" else "auto_start        = true";
     try std.testing.expect(std.mem.find(u8, text, want) != null);
 }
 
@@ -3735,6 +3745,8 @@ test "#682 — 메뉴 글자는 실제 바인딩에서 나온다 · 기본값은
         // #869 — 메뉴 전용 항목이라 단축키 글자가 없다.
         .{ .command = .key_tool, .mac = "", .pc = "" },
         .{ .command = .about, .mac = "Shift+Cmd+I", .pc = "Ctrl+Shift+I" },
+        // #900 — 메뉴 끝의 Quit.
+        .{ .command = .quit, .mac = "Cmd+Q", .pc = "Alt+F4" },
     };
     try std.testing.expectEqual(@typeInfo(command_menu.Command).@"enum".field_names.len, expected.len);
     for (expected) |e| {
@@ -3900,7 +3912,9 @@ pub const Config = struct {
     /// 분기 없음). 빈 문자열은 허용하지 않음 — `shell_validate` 가 잡음.
     shell: []const u8 = default_shell,
     auto_start: bool = Defaults.auto_start,
-    hidden_start: bool = Defaults.hidden_start,
+    /// #900 — 자동 실행으로 뜰 때만 숨긴다 (`Defaults.auto_start_hidden`). 숨길지는 host 가
+    /// `RunOptions.startHidden` 으로 정한다 — 이 값만으로는 정하지 않는다.
+    auto_start_hidden: bool = Defaults.auto_start_hidden,
     /// #877 — 마지막 탭이 닫힐 때 끝낼지 숨길지 (`OnLastTabClose`).
     on_last_tab_close: OnLastTabClose = default_on_last_tab_close,
     max_scroll_lines: u32 = Defaults.max_scroll_lines,
@@ -4304,9 +4318,9 @@ pub const Config = struct {
             config.shell = allocator.dupe(u8, fallback) catch default_shell;
         }
 
-        // auto_start / hidden_start
+        // auto_start / auto_start_hidden
         config.auto_start = autoStartOrDefault(root.table);
-        if (root.table.get("hidden_start")) |v| config.hidden_start = v.boolean;
+        if (root.table.get("auto_start_hidden")) |v| config.auto_start_hidden = v.boolean;
         if (root.table.get("on_last_tab_close")) |v| {
             if (OnLastTabClose.fromString(v.string)) |policy| {
                 config.on_last_tab_close = policy;
@@ -4853,7 +4867,7 @@ test "#758 일반 파일이 아닌 config 는 오류 이름이 아니라 무엇�
 ///
 /// **fatal 이 아니다** — 보여주고 계속 돈다. `showError` 는 반환한다.
 /// #801 — 시작 안내 (`showLoadNotice` · `showConfigNotice`) 가 뜰 차례인지. 다이얼로그가 떠
-/// 있으면 터미널이 그 뒤에 보여야 해서, `hidden_start` 로 숨긴 채 시작하더라도 안내가 있으면
+/// 있으면 터미널이 그 뒤에 보여야 해서, `auto_start_hidden` 으로 숨긴 채 시작하더라도 안내가 있으면
 /// host 가 터미널을 먼저 띄운다.
 pub fn hasStartupNotice(config: *const Config) bool {
     return config.load_notice != null or pendingConfigNotice() != null;
@@ -6445,8 +6459,8 @@ test "#655 타입이 틀린 값은 지워져 기본값이 남는다 — parse �
     const full = try defaultConfigToml(allocator, Defaults.shell, Defaults.hotkeyFor(0));
     defer allocator.free(full);
     // #683 — 기본값이 빌드 종류마다 달라서 (dev `false`) 양식에 실제로 들어간 줄을 찾는다.
-    const default_line = if (Defaults.auto_start) "auto_start       = true" else "auto_start       = false";
-    const broken = try replaceFirst(allocator, full, default_line, "auto_start       = \"yes\"");
+    const default_line = if (Defaults.auto_start) "auto_start        = true" else "auto_start        = false";
+    const broken = try replaceFirst(allocator, full, default_line, "auto_start        = \"yes\"");
     defer allocator.free(broken);
 
     var config = try Config.parse(allocator, broken, "/home/user/.config/tildaz/config_0.toml");
@@ -6530,7 +6544,7 @@ test "default config TOML uses the common terminal font defaults" {
     // "부르는 법 → 안에서 도는 것 → 언제 뜨는가 → 어떻게 보이는가 → 한계" 의 의도가
     // 사라진다. TOML 은 파싱이 순서와 무관하므로 파싱 결과로는 잡히지 않는다.
     const order = [_][]const u8{
-        "hotkey",   "shell",  "auto_start", "hidden_start", "theme", "max_scroll_lines",
+        "hotkey",   "shell",  "auto_start", "auto_start_hidden", "theme", "max_scroll_lines",
         "[window]", "[font]",
     };
     var at: usize = 0;
@@ -6592,22 +6606,38 @@ test "#655 범위 밖 숫자는 기본값이 아니라 경계로 clamp 한다" {
 }
 
 test "#877 on_last_tab_close 는 quit · hide 를 읽고 모르는 값은 기본값으로 돌린다" {
-    try std.testing.expectEqual(OnLastTabClose.hide, default_on_last_tab_close);
+    // #900 — 기본값은 `quit` 이다 (#877 이 `hide` 로 바꿨다가 되돌렸다).
+    try std.testing.expectEqual(OnLastTabClose.quit, default_on_last_tab_close);
     {
-        var c = try parseWithReplaced("on_last_tab_close = \"hide\"", "on_last_tab_close = \"quit\"");
-        defer c.deinit();
-        try std.testing.expectEqual(OnLastTabClose.quit, c.config.on_last_tab_close);
-    }
-    {
-        var c = try parseWithReplaced("on_last_tab_close = \"hide\"", "on_last_tab_close = \"new_tab\"");
+        var c = try parseWithReplaced("on_last_tab_close = \"quit\"", "on_last_tab_close = \"hide\"");
         defer c.deinit();
         try std.testing.expectEqual(OnLastTabClose.hide, c.config.on_last_tab_close);
+    }
+    {
+        var c = try parseWithReplaced("on_last_tab_close = \"quit\"", "on_last_tab_close = \"new_tab\"");
+        defer c.deinit();
+        try std.testing.expectEqual(OnLastTabClose.quit, c.config.on_last_tab_close);
         try std.testing.expect(std.mem.find(u8, ValueCase.notice().repaired, "on_last_tab_close") != null);
     }
 }
 
+test "#900 옛 키 hidden_start 는 읽지 않고, 안내가 새 이름과 옛 이름을 함께 알린다" {
+    try std.testing.expect(Defaults.auto_start_hidden);
+    // 업그레이드한 사용자의 파일 — 템플릿이 모든 키를 적어서 옛 이름이 `false` 로 남아 있다.
+    var c = try parseWithReplaced(
+        if (Defaults.auto_start_hidden) "auto_start_hidden = true" else "auto_start_hidden = false",
+        "hidden_start     = false",
+    );
+    defer c.deinit();
+    // 옛 줄이 이기지 않는다 — 새 기본값 (숨김) 이 간다.
+    try std.testing.expectEqual(Defaults.auto_start_hidden, c.config.auto_start_hidden);
+    const n = ValueCase.notice();
+    try std.testing.expect(std.mem.find(u8, n.repaired, "auto_start_hidden") != null);
+    try std.testing.expect(std.mem.find(u8, n.removable, "hidden_start") != null);
+}
+
 test "#655 아래쪽 범위 밖도 경계로 들어온다" {
-    var c = try parseWithReplaced("max_scroll_lines = 10000", "max_scroll_lines = 1");
+    var c = try parseWithReplaced("max_scroll_lines  = 10000", "max_scroll_lines  = 1");
     defer c.deinit();
     try std.testing.expectEqual(@as(u32, 100), c.config.max_scroll_lines);
 }
@@ -6626,7 +6656,7 @@ test "#655 모르는 이름의 enum 값은 기본값으로 돌고, 부팅은 막
 }
 
 test "#655 모르는 테마 이름 — 기본 테마로 돌고 목록은 로그로 간다" {
-    var c = try parseWithReplaced("theme            = \"Tilda\"", "theme            = \"Nonesuch\"");
+    var c = try parseWithReplaced("theme             = \"Tilda\"", "theme             = \"Nonesuch\"");
     defer c.deinit();
     try std.testing.expectEqual(default_theme, c.config.theme);
     const n = ValueCase.notice();
@@ -6641,8 +6671,8 @@ test "#655 읽을 수 없는 hotkey 는 기본 hotkey 로 돌고 부팅은 된�
     // 기준 문서의 hotkey 는 `Defaults.hotkeyFor(0)` 파생이다 — 개발 빌드는 표를 거꾸로
     // 읽어 `F10` 이므로 (#654) 리터럴 `"F1"` 로 찾으면 그 빌드에서만 못 찾는다.
     var needle_buf: [32]u8 = undefined;
-    const needle = try std.mem.print(&needle_buf, "hotkey           = \"{s}\"", .{Defaults.hotkeyFor(0)});
-    var c = try parseWithReplaced(needle, "hotkey           = \"nosuchkey\"");
+    const needle = try std.mem.print(&needle_buf, "hotkey            = \"{s}\"", .{Defaults.hotkeyFor(0)});
+    var c = try parseWithReplaced(needle, "hotkey            = \"nosuchkey\"");
     defer c.deinit();
     try std.testing.expect(pendingFatalNotice() == null);
     try std.testing.expect(std.mem.find(u8, ValueCase.notice().repaired, "hotkey") != null);
@@ -6650,7 +6680,7 @@ test "#655 읽을 수 없는 hotkey 는 기본 hotkey 로 돌고 부팅은 된�
 
 test "#895 쓸 수 없는 hotkey 는 안내에 이유와 쓰는 키를 적는다" {
     var needle_buf: [32]u8 = undefined;
-    const needle = try std.mem.print(&needle_buf, "hotkey           = \"{s}\"", .{Defaults.hotkeyFor(0)});
+    const needle = try std.mem.print(&needle_buf, "hotkey            = \"{s}\"", .{Defaults.hotkeyFor(0)});
     var key_buf: [64]u8 = undefined;
     const used = hotkeyDisplay(&key_buf, Hotkey.fromString(Defaults.hotkeyFor(0)).?);
     const cases = [_]struct { value: []const u8, reason: []const u8 }{
@@ -6662,7 +6692,7 @@ test "#895 쓸 수 없는 hotkey 는 안내에 이유와 쓰는 키를 적는다
     };
     for (cases) |case| {
         var with_buf: [64]u8 = undefined;
-        const with = try std.mem.print(&with_buf, "hotkey           = \"{s}\"", .{case.value});
+        const with = try std.mem.print(&with_buf, "hotkey            = \"{s}\"", .{case.value});
         var c = try parseWithReplaced(needle, with);
         defer c.deinit();
         var want_buf: [128]u8 = undefined;

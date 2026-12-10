@@ -12,7 +12,7 @@ test "알림 이름은 판마다 갈린다 (#760)" {
     for ([_][]const u8{ request.notification_name, begin_notification_name, end_notification_name }) |n| {
         try std.testing.expect(std.mem.startsWith(u8, n, app_id.bundle_id ++ "."));
     }
-    if (app_id.is_dev) try std.testing.expectEqualStrings("me.ensky0.tildaz.dev.new-instance", request.notification_name);
+    if (app_id.is_dev) try std.testing.expectEqualStrings("dev.tildaz-dev.new-instance", request.notification_name);
 }
 
 var suspended = std.atomic.Value(bool).init(false);
