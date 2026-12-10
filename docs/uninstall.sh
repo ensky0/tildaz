@@ -112,7 +112,7 @@ uninstall_macos() {
     fi
     removed=0
     # Remove auto-start first, or launchd starts a deleted app at the next login.
-    # me.ensky0.tildaz is the label of releases before 0.10.12, com.tildaz.app before 0.10.
+    # me.ensky0.tildaz is the label of releases before 0.11.0, com.tildaz.app before 0.10.
     for label in dev.tildaz me.ensky0.tildaz com.tildaz.app; do
         launchctl bootout "gui/$(id -u)/$label" 2>/dev/null || true
         agent=$HOME/Library/LaunchAgents/$label.plist

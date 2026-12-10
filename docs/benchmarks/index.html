@@ -47,7 +47,7 @@
     <section class="page-hero">
       <p class="eyebrow">Benchmarks</p>
       <h1>TildaZ next to the terminals you know.</h1>
-      <p>TildaZ v0.10.11, measured with the terminals people use on each OS: throughput, key-to-screen latency, memory, and startup time. The weak spots are in the tables too.</p>
+      <p>TildaZ v0.11.0, measured with the terminals people use on each OS: throughput, key-to-screen latency, memory, and startup time. The weak spots are in the tables too.</p>
       <div class="hero-actions">
         <a class="button secondary" href="#linux">Linux</a>
         <a class="button secondary" href="#macos">macOS</a>
@@ -104,7 +104,7 @@
         <h2>Linux</h2>
       </div>
       <p class="perf-lede">TildaZ is first on five of the six throughput workloads; on plain text the four fastest terminals are within about 3% of each other. On Hangul it is 0.6% behind Alacritty. It starts first. foot has the lowest latency and uses the least memory; TildaZ is second on latency. Among the terminals that draw with the GPU, TildaZ uses the least memory.</p>
-      <p class="bench-machine">Lenovo Yoga Slim 7 14AKP10 · AMD Ryzen AI 7 350 · CachyOS · built-in display, 2880x1800 at 120 Hz · AC power · KDE Plasma 6.8.4 · December 10, 2026<br>TildaZ v0.10.12 release · foot 1.28.0 · Alacritty 0.17.0 · kitty 0.51.1 · WezTerm 20240203-110809-5046fc22 · Ghostty 1.4.0 · Konsole 26.08.3 · GNOME Terminal 3.60.0 · COSMIC Terminal 1.12.0</p>
+      <p class="bench-machine">Lenovo Yoga Slim 7 14AKP10 · AMD Ryzen AI 7 350 · CachyOS · built-in display, 2880x1800 at 120 Hz · AC power · KDE Plasma 6.8.4 · December 10, 2026<br>TildaZ v0.11.0 release · foot 1.28.0 · Alacritty 0.17.0 · kitty 0.51.1 · WezTerm 20240203-110809-5046fc22 · Ghostty 1.4.0 · Konsole 26.08.3 · GNOME Terminal 3.60.0 · COSMIC Terminal 1.12.0</p>
       <h3>Throughput · MiB/s, higher is better</h3>
       <div class="table-wrap">
         <table class="perf-table bench-table">
@@ -196,7 +196,7 @@
         <h2>macOS</h2>
       </div>
       <p class="perf-lede">TildaZ is first on all six throughput workloads and starts fastest. It uses the least memory with an empty screen. Latency is its weak spot: third of seven, about 5–6 ms behind Alacritty and kitty.</p>
-      <p class="bench-machine">MacBook Pro · Apple M5 Pro · macOS 27.2.1 · built-in display, 3024x1964 at 120 Hz · AC power · December 9, 2026<br>TildaZ v0.10.12 release · Alacritty 0.17.0 · kitty 0.51.1 · Ghostty 1.4.0 · WezTerm 20240203-110809-5046fc22 · iTerm2 3.7.9 · Terminal.app 2.15</p>
+      <p class="bench-machine">MacBook Pro · Apple M5 Pro · macOS 27.2.1 · built-in display, 3024x1964 at 120 Hz · AC power · December 9, 2026<br>TildaZ v0.11.0 release · Alacritty 0.17.0 · kitty 0.51.1 · Ghostty 1.4.0 · WezTerm 20240203-110809-5046fc22 · iTerm2 3.7.9 · Terminal.app 2.15</p>
       <h3>Throughput · MiB/s, higher is better</h3>
       <div class="table-wrap">
         <table class="perf-table bench-table">
@@ -284,8 +284,8 @@
         <p class="eyebrow">Ryzen AI 7 350 laptop · 120 Hz</p>
         <h2>Windows</h2>
       </div>
-      <p class="perf-lede">TildaZ is first on plain text, ANSI color, Hangul, and CJK output. Windows Terminal is about twice as fast with emoji, which it draws correctly too. TildaZ has the lowest latency, just ahead of Windows Terminal. Leaving conhost aside, TildaZ uses the least memory, both on an empty screen and with scrollback full. Only conhost starts faster.</p>
-      <p class="bench-machine">Same laptop as Linux · Windows 11 Pro 26H2 · built-in display, 2880x1800 at 120 Hz, 150% scale · AC power, Best performance mode · December 8, 2026<br>TildaZ v0.10.11 release · Windows Terminal 1.25.3131.0 · conhost (Windows build 26300) · Alacritty 0.17.0 · WezTerm 20240203-110809-5046fc22</p>
+      <p class="perf-lede">TildaZ is first on ANSI color, Hangul, and CJK output. Windows Terminal is 4% faster on plain text and about twice as fast with emoji, which it draws correctly too. TildaZ and Windows Terminal tie on latency. Leaving conhost aside, TildaZ uses the least memory, both on an empty screen and with scrollback full. Only conhost starts faster.</p>
+      <p class="bench-machine">Same laptop as Linux · Windows 11 Pro 26H2 · built-in display, 2880x1800 at 120 Hz, 150% scale · AC power, Best performance mode · December 10, 2026<br>TildaZ v0.11.0 release · Windows Terminal 1.25.3131.0 · conhost (Windows build 26300) · Alacritty 0.17.0 · WezTerm 20240203-110809-5046fc22</p>
       <h3>Throughput · MiB/s, higher is better</h3>
       <div class="table-wrap">
         <table class="perf-table bench-table">
@@ -294,12 +294,12 @@
             <tr><th scope="col">Workload</th><th scope="col" class="tz">TildaZ</th><th scope="col">Windows Terminal</th><th scope="col">conhost<sup class="bench-mark">†</sup></th><th scope="col">WezTerm</th><th scope="col">Alacritty</th></tr>
           </thead>
           <tbody>
-            <tr><th scope="row">Plain ASCII</th><td class="tz"><strong>325.6</strong></td><td>303.6</td><td>177.4</td><td>13.7</td><td>14.8</td></tr>
-            <tr><th scope="row">ANSI color escapes</th><td class="tz"><strong>132.6</strong></td><td>120.0</td><td>23.2</td><td>14.2</td><td>13.6</td></tr>
-            <tr><th scope="row">Hangul, wide cells</th><td class="tz"><strong>169.5</strong></td><td>149.0</td><td>90.5<sup class="bench-mark">‡</sup></td><td>7.2</td><td>6.5<sup class="bench-mark">‡</sup></td></tr>
-            <tr><th scope="row">Mixed CJK and emoji</th><td class="tz"><strong>164.2</strong></td><td>127.8</td><td>79.7<sup class="bench-mark">‡</sup></td><td>11.0<sup class="bench-mark">‡</sup></td><td>9.5<sup class="bench-mark">‡</sup></td></tr>
-            <tr><th scope="row">Emoji with VS-16</th><td class="tz">102.1</td><td><strong>222.3</strong></td><td>100.2<sup class="bench-mark">‡</sup></td><td>16.1<sup class="bench-mark">‡</sup></td><td>13.9<sup class="bench-mark">‡</sup></td></tr>
-            <tr><th scope="row">ZWJ emoji sequences</th><td class="tz">121.9</td><td><strong>252.1</strong></td><td>131.0<sup class="bench-mark">‡</sup></td><td>37.6</td><td>n/a</td></tr>
+            <tr><th scope="row">Plain ASCII</th><td class="tz">333.7</td><td><strong>347.6</strong></td><td>188.1</td><td>16.4</td><td>15.3</td></tr>
+            <tr><th scope="row">ANSI color escapes</th><td class="tz"><strong>133.9</strong></td><td>121.2</td><td>23.7</td><td>15.0</td><td>13.9</td></tr>
+            <tr><th scope="row">Hangul, wide cells</th><td class="tz"><strong>179.7</strong></td><td>168.0</td><td>85.3<sup class="bench-mark">‡</sup></td><td>8.4</td><td>7.5<sup class="bench-mark">‡</sup></td></tr>
+            <tr><th scope="row">Mixed CJK and emoji</th><td class="tz"><strong>163.2</strong></td><td>133.4</td><td>77.9<sup class="bench-mark">‡</sup></td><td>11.4<sup class="bench-mark">‡</sup></td><td>10.3<sup class="bench-mark">‡</sup></td></tr>
+            <tr><th scope="row">Emoji with VS-16</th><td class="tz">107.4</td><td><strong>240.0</strong></td><td>94.6<sup class="bench-mark">‡</sup></td><td>18.6<sup class="bench-mark">‡</sup></td><td>15.9<sup class="bench-mark">‡</sup></td></tr>
+            <tr><th scope="row">ZWJ emoji sequences</th><td class="tz">121.6</td><td><strong>244.4</strong></td><td>137.7<sup class="bench-mark">‡</sup></td><td>37.3</td><td>n/a</td></tr>
           </tbody>
         </table>
       </div>
@@ -311,11 +311,11 @@
             <tr><th scope="col">Terminal</th><th scope="col">Median</th><th scope="col">p95</th></tr>
           </thead>
           <tbody>
-            <tr class="tz-row"><th scope="row" class="tz">TildaZ</th><td class="tz"><strong>31.88</strong></td><td class="tz"><strong>36.32</strong></td></tr>
-            <tr><th scope="row">Windows Terminal</th><td>34.25</td><td>38.18</td></tr>
-            <tr><th scope="row">WezTerm</th><td>34.75</td><td>36.88</td></tr>
-            <tr><th scope="row">conhost</th><td>41.75</td><td>46.59</td></tr>
-            <tr><th scope="row">Alacritty</th><td>47.63</td><td>53.07</td></tr>
+            <tr><th scope="row">Windows Terminal</th><td><strong>32.12</strong></td><td>37.75</td></tr>
+            <tr class="tz-row"><th scope="row" class="tz">TildaZ</th><td class="tz">32.15</td><td class="tz"><strong>36.52</strong></td></tr>
+            <tr><th scope="row">WezTerm</th><td>34.66</td><td>37.01</td></tr>
+            <tr><th scope="row">conhost</th><td>39.36</td><td>44.39</td></tr>
+            <tr><th scope="row">Alacritty</th><td>46.86</td><td>52.24</td></tr>
           </tbody>
         </table>
       </div>
@@ -327,11 +327,11 @@
             <tr><th scope="col">Terminal</th><th scope="col">Empty MiB</th><th scope="col">Filled MiB</th><th scope="col">Idle CPU %</th></tr>
           </thead>
           <tbody>
-            <tr><th scope="row">conhost<sup class="bench-mark">†</sup></th><td>1.5</td><td>1.5</td><td>0.16</td></tr>
-            <tr class="tz-row"><th scope="row" class="tz">TildaZ</th><td class="tz"><strong>22.3</strong></td><td class="tz"><strong>56.0</strong></td><td class="tz"><strong>0.00</strong></td></tr>
-            <tr><th scope="row">Windows Terminal</th><td>45.0</td><td>67.1</td><td>0.26</td></tr>
-            <tr><th scope="row">Alacritty</th><td>67.7</td><td>168.4</td><td>0.00</td></tr>
-            <tr><th scope="row">WezTerm</th><td>249.7</td><td>301.5</td><td>0.10</td></tr>
+            <tr><th scope="row">conhost<sup class="bench-mark">†</sup></th><td>1.5</td><td>1.6</td><td>0.16</td></tr>
+            <tr class="tz-row"><th scope="row" class="tz">TildaZ</th><td class="tz"><strong>22.4</strong></td><td class="tz"><strong>55.9</strong></td><td class="tz"><strong>0.00</strong></td></tr>
+            <tr><th scope="row">Windows Terminal</th><td>45.1</td><td>67.0</td><td>0.31</td></tr>
+            <tr><th scope="row">Alacritty</th><td>67.7</td><td>168.6</td><td>0.00</td></tr>
+            <tr><th scope="row">WezTerm</th><td>249.7</td><td>301.2</td><td>0.10</td></tr>
           </tbody>
         </table>
       </div>
@@ -343,25 +343,25 @@
             <tr><th scope="col">Terminal</th><th scope="col">Median</th></tr>
           </thead>
           <tbody>
-            <tr><th scope="row">conhost</th><td><strong>172.6</strong></td></tr>
-            <tr class="tz-row"><th scope="row" class="tz">TildaZ</th><td class="tz">278.5</td></tr>
-            <tr><th scope="row">Alacritty</th><td>345.4</td></tr>
-            <tr><th scope="row">WezTerm</th><td>486.3</td></tr>
-            <tr><th scope="row">Windows Terminal</th><td>765.6</td></tr>
+            <tr><th scope="row">conhost</th><td><strong>175.2</strong></td></tr>
+            <tr class="tz-row"><th scope="row" class="tz">TildaZ</th><td class="tz">268.3</td></tr>
+            <tr><th scope="row">Alacritty</th><td>338.4</td></tr>
+            <tr><th scope="row">WezTerm</th><td>523.5</td></tr>
+            <tr><th scope="row">Windows Terminal</th><td>1042.6</td></tr>
           </tbody>
         </table>
       </div>
       <ul class="perf-notes">
-        <li><strong>No first place on Windows comes from drawing less.</strong> Windows Terminal drew every workload correctly, so its lead on emoji is real. conhost is 7% faster than TildaZ on ZWJ emoji, but it draws three small monochrome people instead of one family emoji.</li>
+        <li><strong>No first place on Windows comes from drawing less.</strong> Windows Terminal drew every workload correctly, so its lead on emoji is real. conhost is 13% faster than TildaZ on ZWJ emoji, but it draws three small monochrome people instead of one family emoji.</li>
         <li>CJK and emoji with VS-16 varied more between runs, so each terminal ran five times. The table shows the mean of the middle three (<a href="https://github.com/ensky0/tildaz/issues/890" target="_blank" rel="noopener">#890</a>).</li>
         <li><sup class="bench-mark">‡</sup> The terminal drew that workload incorrectly, so the value is left out when picking the best. conhost and Alacritty draw emoji as monochrome outlines, split the family emoji, and pack Hangul narrower than two cells. WezTerm squeezes ❤️ into one cell. TildaZ and Windows Terminal drew every workload correctly. <a href="renders/#windows">See the screenshots</a>.</li>
         <li>Without the one-second wait, TildaZ was 5–13% slower and Windows Terminal 6–19% slower, measured with v0.10.8 (<a href="https://github.com/ensky0/tildaz/issues/852" target="_blank" rel="noopener">#852</a>).</li>
         <li><sup class="bench-mark">†</sup> conhost has no scrollback: its buffer is the window.</li>
-        <li>Alacritty stops responding on the ZWJ workload on Windows. At 512 MiB it sometimes stopped in the middle of the output until a key was pressed: one of ten plain text runs and two of five Hangul runs. Those runs are left out, so its Hangul value comes from three runs. WezTerm was started with <code>-n</code>, which skips the user config.</li>
+        <li>Alacritty stops responding on the ZWJ workload on Windows. WezTerm was started with <code>-n</code>, which skips the user config.</li>
         <li><strong>The runs were pinned to the four fast CPU cores.</strong> This CPU mixes fast and small cores, and unpinned runs varied a lot. On Linux, pinned and unpinned runs gave the same results, so Linux was not pinned.</li>
         <li>Latency and startup end at the time Windows reports the frame was presented (DXGI <code>LastPresentTime</code>).</li>
-        <li><strong>Latency is about 22 ms higher than in the v0.10.9 round for every terminal.</strong> Windows changed, not the terminals. After a still screen, the built-in panel takes about 20 ms to show the next frame (Panel Self Refresh, <a href="https://github.com/ensky0/tildaz/issues/836" target="_blank" rel="noopener">#836</a>). On Windows 11 25H2 this went away after the laptop woke from sleep. On 26H2 it stays. TildaZ v0.10.10 measures the same as v0.10.11 (<a href="https://github.com/ensky0/tildaz/issues/890" target="_blank" rel="noopener">#890</a>).</li>
-        <li>Plain ASCII and Hangul were measured again with 512 MiB on December 8, 2026 (<a href="https://github.com/ensky0/tildaz/issues/892" target="_blank" rel="noopener">#892</a>).</li>
+        <li><strong>Latency is about 22 ms higher than in the v0.10.9 round for every terminal.</strong> Windows changed, not the terminals. After a still screen, the built-in panel takes about 20 ms to show the next frame (Panel Self Refresh, <a href="https://github.com/ensky0/tildaz/issues/836" target="_blank" rel="noopener">#836</a>). On Windows 11 25H2 this went away after the laptop woke from sleep. On 26H2 it stays.</li>
+        <li>On plain text, TildaZ and Windows Terminal were within 2% in earlier rounds. This round Windows Terminal is 4% ahead, and their runs do not overlap (<a href="https://github.com/ensky0/tildaz/issues/892" target="_blank" rel="noopener">#892</a>).</li>
       </ul>
     </section>
 
@@ -371,7 +371,7 @@
         <h2>Run it yourself.</h2>
       </div>
       <ul class="perf-notes">
-        <li>TildaZ is the v0.10.11 release. The versions of the other terminals are listed under each OS.</li>
+        <li>TildaZ is the v0.11.0 release. The versions of the other terminals are listed under each OS.</li>
         <li>Every run used AC power, with other windows minimized.</li>
         <li>The scripts are <code>compare-terminals.sh</code> (throughput), <code>compare-latency.sh</code>, <code>compare-memory.sh</code>, and <code>compare-startup.sh</code> in <a href="https://github.com/ensky0/tildaz/blob/main/tool/stress/README.md" target="_blank" rel="noopener">tool/stress</a>. Its README covers the setup and the pitfalls on each OS.</li>
         <li>How each terminal drew the throughput workloads: <a href="renders/">screenshots</a>.</li>
