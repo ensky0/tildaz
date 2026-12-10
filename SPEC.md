@@ -1973,6 +1973,12 @@ kglobalaccel 이 떠 있으면 D-Bus 로만 지우고 (그 파일을 kglobalacce
 - **자동 실행은 앱이 건다.** 스크립트는 마지막에 앱을 한 번 띄울 뿐이다 (GNOME 은 확장이 로그인 때
   올라오므로 띄우지 않고 다시 로그인하라고 알린다). Windows 의 옛 zip 판 자동 실행 값은 이름이 같아
   첫 실행이 덮어쓴다.
+- **macOS 는 옛 app id 의 권한 기록과 자동 실행을 지운다** ([#914](https://github.com/ensky0/tildaz/issues/914)).
+  0.11.0 이전 id (`me.ensky0.tildaz` · `com.ensky0.tildaz`) 의 기록이 남아 있으면 macOS 가 새 TildaZ 를 권한
+  목록에 넣지 않는다. 옛 앱이 없으면 `tccutil` 이 그 id 를 못 찾으므로, 옛 id 의 빈 앱을 설치 폴더에 잠깐
+  등록하고 지운다 (임시 폴더의 앱은 macOS 가 id 로 찾지 않는다). 설치는 현재 id (`dev.tildaz`) 의 기록을 건드리지
+  않고, 제거 (`docs/uninstall.sh`) 는 앱을 지우기 전에 현재 id 와 옛 id 의 기록을 모두 지운다. 사용자에게 정리
+  명령을 안내하지 않는다.
 - **제거는 자기가 깐 것만 지운다.** 설정 · 로그는 남긴다. Windows 는 설치 폴더가 없으면 아무것도 건드리지
   않고, 자동 실행 값은 설치 폴더를 가리킬 때만 지운다.
 

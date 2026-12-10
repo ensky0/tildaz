@@ -41,7 +41,7 @@ CERT_NAME="TildazLocal"
 CERT_CRT="$HOME/.tildaz/${CERT_NAME}.crt"
 CERT_P12="$HOME/.tildaz/${CERT_NAME}.p12"        # private key 백업 (cert-common.sh, #444)
 SYSTEM_KEYCHAIN="/Library/Keychains/System.keychain"
-BUNDLE_IDS=("dev.tildaz" "dev.tildaz-dev" "me.ensky0.tildaz" "me.ensky0.tildaz.dev")   # Info.plist / tccutil
+BUNDLE_IDS=("dev.tildaz" "dev.tildaz-dev" "me.ensky0.tildaz" "me.ensky0.tildaz.dev" "com.ensky0.tildaz")   # Info.plist / tccutil
 BUNDLE_ID="${BUNDLE_IDS[0]}"
 
 removed=0
@@ -129,9 +129,32 @@ if [[ "$PURGE" == "1" ]]; then
     # --- TCC 권한 (손쉬운 사용 / 입력 모니터링) reset ---
     # ListenEvent = Input Monitoring, Accessibility = 손쉬운 사용.
     # 두 신원 모두 — dev 판은 bundle id 가 달라 TCC 상 별개 앱이다 (#654).
+    # tccutil 은 디스크의 앱이 가진 id 만 받는다. 앱은 위에서 이미 지웠으므로 (#914) 그 id 의
+    # 빈 앱을 잠깐 등록하고 부른다. 임시 폴더의 앱은 macOS 가 id 로 찾지 않아서 앱 폴더에 둔다.
+    # docs/install.sh 의 reset_old_macos_ids 와 같은 방법이다.
+    LSREG=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+    tcc_reset() { tccutil reset Accessibility "$1" >/dev/null 2>&1 && tccutil reset ListenEvent "$1" >/dev/null 2>&1; }
     for id in "${BUNDLE_IDS[@]}"; do
-        tccutil reset Accessibility "$id" >/dev/null 2>&1 || true
-        tccutil reset ListenEvent "$id" >/dev/null 2>&1 || true
+        if ! tcc_reset "$id"; then
+            stub_dir=/Applications/.tildaz-old-id.$$
+            [[ -w /Applications ]] || stub_dir=$HOME/Applications/.tildaz-old-id.$$
+            stub=$stub_dir/old.app
+            mkdir -p "$stub/Contents/MacOS"
+            printf '#!/bin/sh\n' > "$stub/Contents/MacOS/old"
+            chmod +x "$stub/Contents/MacOS/old"
+            printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' '<plist version="1.0"><dict>' \
+                "<key>CFBundleIdentifier</key><string>$id</string>" \
+                '<key>CFBundleExecutable</key><string>old</string>' \
+                '<key>CFBundlePackageType</key><string>APPL</string>' '</dict></plist>' > "$stub/Contents/Info.plist"
+            "$LSREG" -f "$stub" >/dev/null 2>&1 || true
+            ok=0; tcc_reset "$id" && ok=1
+            "$LSREG" -u "$stub" >/dev/null 2>&1 || true
+            rm -rf "$stub_dir"
+            if [[ "$ok" != 1 ]]; then
+                echo "Failed: TCC reset for $id" >&2
+                continue
+            fi
+        fi
         echo "Reset: TCC (Accessibility / Input Monitoring) for $id"
     done
 fi
