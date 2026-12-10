@@ -164,12 +164,14 @@ login, or keeps starting after you turned `auto_start` off, run this once:
 launchctl bootout gui/$(id -u)/com.tildaz.app 2>/dev/null; rm -f ~/Library/LaunchAgents/com.tildaz.app.plist
 ```
 
-Upgrading from a release before v0.11.0 on macOS: TildaZ has a new app ID. Run
-this once to remove the old TildaZ from the permission lists and the old auto-start
-entry. Then start TildaZ and grant the two permissions again:
+Upgrading from a release before v0.11.0 on macOS: TildaZ has a new app ID. macOS
+keeps the permissions of the old ID, and while they are there the new TildaZ does
+not show up in the permission lists. Quit TildaZ and run the one-line installer
+again. It removes the old permissions and the old auto-start entry. Then grant the
+two permissions again:
 
 ```sh
-tccutil reset All me.ensky0.tildaz; killall universalAccessAuthWarn 2>/dev/null; launchctl bootout gui/$(id -u)/me.ensky0.tildaz 2>/dev/null; rm -f ~/Library/LaunchAgents/me.ensky0.tildaz.plist
+curl -LsSf https://tildaz.dev/install.sh | sh
 ```
 
 ## Configure

@@ -9,7 +9,9 @@
 #   3. Linux: unpacks the release tarball into $XDG_DATA_HOME/tildaz and runs its
 #      install.sh, which adds the app menu entry, the icon, ~/.local/bin/tildaz
 #      and the GNOME / Cinnamon Shell extension.
-#      macOS: copies TildaZ.app into /Applications (or ~/Applications).
+#      macOS: copies TildaZ.app into /Applications (or ~/Applications), and
+#      clears the permission records and auto-start entries of releases
+#      before 0.11.0, which used another app ID.
 #   4. Starts TildaZ once. TildaZ sets up auto-start itself on its first run.
 #
 # It always installs, even the version you already have, so running it again
@@ -224,6 +226,43 @@ brew_cask_installed() {
     return 1
 }
 
+# #914 — Releases before 0.11.0 used the app IDs me.ensky0.tildaz and
+# com.ensky0.tildaz. macOS keeps their permission records after the old app is
+# gone, and while they are there it does not add the new TildaZ to the Input
+# Monitoring and Device Control lists. tccutil only takes an app ID that an app
+# on disk claims, so when the old app is gone we register a stub app with the
+# old ID for a moment. The stub goes in <apps>: macOS does not look up apps in
+# the temporary folder. Records of the current TildaZ (dev.tildaz) are kept.
+reset_old_macos_ids() { # <apps>
+    lsreg=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+    for old_id in me.ensky0.tildaz com.ensky0.tildaz; do
+        tccutil reset All "$old_id" >/dev/null 2>&1 && continue
+        [ -x "$lsreg" ] || continue
+        STUB_DIR=$1/.tildaz-old-id.$$
+        stub=$STUB_DIR/old.app
+        mkdir -p "$stub/Contents/MacOS"
+        printf '#!/bin/sh\n' >"$stub/Contents/MacOS/old"
+        chmod +x "$stub/Contents/MacOS/old"
+        printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' \
+            '<plist version="1.0"><dict>' \
+            "<key>CFBundleIdentifier</key><string>$old_id</string>" \
+            '<key>CFBundleExecutable</key><string>old</string>' \
+            '<key>CFBundlePackageType</key><string>APPL</string>' \
+            '</dict></plist>' >"$stub/Contents/Info.plist"
+        "$lsreg" -f "$stub" >/dev/null 2>&1 || true
+        tccutil reset All "$old_id" >/dev/null 2>&1 ||
+            say "warning: could not clear the old permissions of $old_id"
+        "$lsreg" -u "$stub" >/dev/null 2>&1 || true
+        rm -rf "$STUB_DIR"
+        STUB_DIR=
+    done
+    # Their auto-start entries would start the new TildaZ a second time at login.
+    for label in me.ensky0.tildaz com.tildaz.app; do
+        launchctl bootout "gui/$(id -u)/$label" 2>/dev/null || true
+        rm -f "$HOME/Library/LaunchAgents/$label.plist"
+    done
+}
+
 install_macos() {
     command -v hdiutil >/dev/null 2>&1 || err "hdiutil is required"
     # Do not overwrite a Homebrew install. brew would keep the old version in its
@@ -256,6 +295,7 @@ install_macos() {
     swap_dir "$dest.new" "$dest"
     hdiutil detach -quiet "$mnt" || true
     MOUNTED=
+    reset_old_macos_ids "$apps"
     say "Installed TildaZ $TAG to $dest"
 
     if [ -n "${TILDAZ_NO_LAUNCH:-}" ]; then
@@ -271,6 +311,11 @@ install_macos() {
 
 cleanup() {
     if [ -n "${MOUNTED:-}" ]; then hdiutil detach -quiet "$MOUNTED" || true; fi
+    if [ -n "${STUB_DIR:-}" ]; then
+        /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister \
+            -u "$STUB_DIR/old.app" >/dev/null 2>&1 || true
+        rm -rf "$STUB_DIR"
+    fi
     rm -rf "$TMP"
 }
 
