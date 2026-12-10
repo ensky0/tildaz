@@ -77,7 +77,7 @@ open zig-out/TildaZ-dev.app
 
 `zig build` 는 기본이 dev 라 번들이 `TildaZ-dev.app` 이에요 (`-Drelease=true` 면 `TildaZ.app`).
 
-권한이 없으면 앱이 시작할 때 안내 다이얼로그를 띄우고, 닫으면 종료해요. 두 권한을 켜고 다시 실행해요:
+권한이 없으면 앱이 macOS 에 두 권한을 요청하고 안내 다이얼로그를 띄워요. 앱은 끝나지 않고 기다리다가, 두 권한이 켜지면 바로 전역 hotkey 를 켜요 (다시 실행할 필요 없어요 — [#909](https://github.com/ensky0/tildaz/issues/909)):
 - System Settings → Privacy & Security → Input Monitoring → tildaz ON
 - System Settings → Privacy & Security → **Device Control and Data Access** → tildaz ON
   - **macOS 27 에서 이름이 바뀌었어요** — 그 전에는 `Accessibility` (손쉬운 사용) 였어요

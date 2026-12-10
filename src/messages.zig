@@ -977,30 +977,22 @@ pub const new_instance_create_failed_fallback_msg = "The new TildaZ instance cou
 
 pub const macos_permission_required_title = "TildaZ — Permission required";
 pub const macos_permission_required_format =
-    \\TildaZ needs two macOS permissions to work.
-    \\Without them the {s} hotkey cannot be registered, and a drop-down
-    \\terminal you cannot summon is no terminal at all -- so TildaZ closes
-    \\when you dismiss this dialog. Grant both, then start it again.
+    \\TildaZ needs two macOS permissions for the {s} hotkey.
+    \\Turn both on and the hotkey works right away.
+    \\You do not need to restart TildaZ.
     \\
-    \\Please follow these steps:
+    \\If macOS asks too, click "Open System Settings".
     \\
     \\Step 1 — Input Monitoring
     \\  1. Open the Apple menu  →  System Settings.
     \\  2. In the sidebar, click "Privacy & Security".
     \\  3. Scroll down and click "Input Monitoring".
-    \\  4. Look for "tildaz" in the list:
-    \\    • If it is there, turn the switch ON.
-    \\    • If not, click the "+" button at the bottom,
-    \\      find TildaZ.app, click Open, then turn it ON.
+    \\  4. Turn "TildaZ" ON.
     \\
     \\Step 2 — {s}
     \\  1. Click "< Privacy & Security" to go back.
     \\  2. Click "{s}" instead.
-    \\  3. Same as above: turn "tildaz" ON,
-    \\    or click "+" to add TildaZ.app and then turn it ON.
-    \\
-    \\Step 3 — Start TildaZ again
-    \\  Launch the app. The new permissions take effect on the next start.
+    \\  3. Turn "TildaZ" ON here too.
     \\
     \\Current status:
     \\  Input Monitoring : {s}
@@ -1019,7 +1011,7 @@ pub const macos_accessibility_label_legacy = "Accessibility";
 pub const macos_accessibility_label_modern = "Device Control and Data Access";
 /// `bufPrint` 가 실패했을 때만 쓰는 짧은 안내다. 여기서는 권한 이름을 주입할 수 없으므로
 /// **양쪽 macOS 에서 다 통하는 표현**을 쓴다 (#674).
-pub const macos_permission_required_fallback_msg = "TildaZ needs two permissions: Input Monitoring, and the one that lets apps control your Mac (\"Device Control and Data Access\" on macOS 27 and later, \"Accessibility\" before that). Open System Settings -> Privacy & Security and enable both for tildaz.";
+pub const macos_permission_required_fallback_msg = "TildaZ needs two permissions: Input Monitoring, and the one that lets apps control your Mac (\"Device Control and Data Access\" on macOS 27 and later, \"Accessibility\" before that). Open System Settings -> Privacy & Security and enable both for TildaZ. The hotkey works as soon as both are on.";
 pub const permission_status_granted = "GRANTED";
 pub const permission_status_missing = "MISSING";
 

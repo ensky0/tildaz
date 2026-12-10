@@ -329,6 +329,26 @@ extern fn CGRequestListenEventAccess() bool;
 // Monitoring 만으로 충분하지만, 우리는 F1/Cmd+Q 를 다른 앱에 전달 안 되게
 // consume 해야 하므로 active 가 필수.
 extern fn AXIsProcessTrusted() bool;
+
+// #909 — 권한이 없을 때 macOS 가 앱을 목록에 넣고 안내 창을 띄우게 하는 요청이다.
+// `AXIsProcessTrusted` 는 묻기만 해서 목록에 아무것도 남지 않는다. `AXUIElement.h` 는
+// `kAXTrustedCheckOptionPrompt` 를 "앱을 시작할 때 늘 경고하는 데" 쓰라고 적고, 알림은
+// 비동기라 반환값과 무관하다고 적는다. Ghostty 의 전역 단축키도 같은 호출 뒤 1 초마다
+// 다시 확인한다 (`macos/Sources/Features/Global Keybinds/GlobalEventTap.swift`).
+extern fn AXIsProcessTrustedWithOptions(options: ?*const anyopaque) bool;
+extern const kAXTrustedCheckOptionPrompt: ?*const anyopaque;
+extern const kCFBooleanTrue: ?*const anyopaque;
+extern const kCFTypeDictionaryKeyCallBacks: opaque {};
+extern const kCFTypeDictionaryValueCallBacks: opaque {};
+extern fn CFDictionaryCreate(
+    allocator: ?*anyopaque,
+    keys: [*]const ?*const anyopaque,
+    values: [*]const ?*const anyopaque,
+    count: CFIndex,
+    key_callbacks: *const anyopaque,
+    value_callbacks: *const anyopaque,
+) ?*anyopaque;
+extern fn CFRunLoopTimerInvalidate(timer: CFRunLoopTimerRef) void;
 extern "c" fn atexit(func: *const fn () callconv(.c) void) c_int;
 
 /// `atexit` 핸들러 — Cmd+Q (NSApp `terminate:`) 가 defer 거치지 않고 `exit()`
@@ -5569,10 +5589,11 @@ fn renderFrameTick() void {
 
 /// CGEventTap 생성 + run loop source 등록 + 활성화.
 ///
-/// #510 — 권한이 없으면 안내 다이얼로그를 띄우고 **종료한다.** 다이얼로그 자체는 run
-/// loop 시작 후로 미뤄야 해서 (#249 — 그 전에는 key window 가 못 된다) 여기서는 예약만
-/// 하고 반환하고, 실제 종료는 `showPermDialogTrampoline` 이 한다. 그래서 이 함수의
-/// 반환이 "계속 진행" 을 뜻하지 않는다.
+/// #909 — 권한이 없으면 두 권한을 macOS 에 요청하고, 안내 다이얼로그를 띄우고, **끝내지
+/// 않고** 권한이 켜지기를 기다린다 (`startPermissionPoll`). 켜지면 그 자리에서 tap 을
+/// 만든다. #510 때는 안내를 닫으면 종료했는데, 그러면 우리 안내 아래에 가려진 macOS 의
+/// 권한 창이 답을 받기 전에 앱이 끝나 **두 목록 어디에도 TildaZ 가 남지 않았다** —
+/// 사용자는 `+` 로 앱을 찾아 넣어야 했다 (2026-12-10 v0.11.0 실기).
 fn installEventTap() !void {
     // active CGEventTap 은 두 권한이 모두 필요: Input Monitoring (preflight) +
     // Accessibility (이벤트 consume / 변조). 한쪽만 있으면 CGEventTapCreate 가
@@ -5581,6 +5602,7 @@ fn installEventTap() !void {
     const has_ax = AXIsProcessTrusted();
     if (!has_input or !has_ax) {
         if (!has_input) _ = CGRequestListenEventAccess();
+        if (!has_ax) requestAccessibilityPrompt();
         // 다이얼로그로 사용자에게 안내 + 로그 한 줄. stdout 으로 안 찍어 — 사용자가
         // .app 으로 띄우면 stdout 안 보고 다이얼로그를 봐야 함.
         var hotkey_buf: [64]u8 = undefined;
@@ -5611,17 +5633,74 @@ fn installEventTap() !void {
         // active 가 돼 런타임 다이얼로그와 똑같이 key 를 얻는다 (실측 확인).
         g_perm_msg_len = @min(msg.len, g_perm_msg_buf.len);
         @memcpy(g_perm_msg_buf[0..g_perm_msg_len], msg[0..g_perm_msg_len]);
+        startPermissionPoll();
         dispatch_async_f(&_dispatch_main_q, null, showPermDialogTrampoline);
         return;
     }
 
-    try createAndRegisterEventTap();
+    try createAndRegisterEventTap(true);
+}
+
+/// #909 — 기기 제어 (Accessibility) 권한을 "물어보기" 로 요청한다. macOS 가 TildaZ 를 그
+/// 목록에 넣고 자기 안내 창을 띄운다. 반환값은 보지 않는다 (알림이 비동기라서다).
+fn requestAccessibilityPrompt() void {
+    const keys = [_]?*const anyopaque{kAXTrustedCheckOptionPrompt};
+    const values = [_]?*const anyopaque{kCFBooleanTrue};
+    const options = CFDictionaryCreate(
+        null,
+        &keys,
+        &values,
+        keys.len,
+        &kCFTypeDictionaryKeyCallBacks,
+        &kCFTypeDictionaryValueCallBacks,
+    ) orelse {
+        log.appendLine("perm", "accessibility prompt skipped — could not build the options", .{});
+        return;
+    };
+    defer CFRelease(options);
+    _ = AXIsProcessTrustedWithOptions(options);
+}
+
+/// 권한이 켜지기를 기다리는 타이머 (#909). 1 초마다 `permissionPollFire` 가 돈다.
+var g_perm_timer: CFRunLoopTimerRef = null;
+const PERM_POLL_INTERVAL_S: f64 = 1.0;
+
+/// 공통 모드에 붙여서 우리 안내 다이얼로그가 떠 있는 동안 (modal) 에도 돈다.
+fn startPermissionPoll() void {
+    if (g_perm_timer != null) return;
+    g_perm_timer = CFRunLoopTimerCreate(
+        null,
+        CFAbsoluteTimeGetCurrent() + PERM_POLL_INTERVAL_S,
+        PERM_POLL_INTERVAL_S,
+        0,
+        0,
+        &permissionPollFire,
+        null,
+    );
+    if (g_perm_timer == null) {
+        log.appendLine("perm", "permission poll timer creation failed — restart TildaZ after granting", .{});
+        return;
+    }
+    CFRunLoopAddTimer(CFRunLoopGetMain(), g_perm_timer, kCFRunLoopCommonModes);
+}
+
+/// 기기 제어 권한이 생기면 tap 만들기를 시도한다. 입력 모니터링은 `CGPreflightListenEventAccess`
+/// 대신 **tap 이 실제로 만들어지는지**로 판정한다 — 그 확인 함수는 결과가 프로세스 안에 남아
+/// 늦게 바뀔 수 있다 (#902). 두 권한이 다 없으면 `CGEventTapCreate` 가 null 을 돌려준다.
+fn permissionPollFire(_: CFRunLoopTimerRef, _: ?*anyopaque) callconv(.c) void {
+    if (!AXIsProcessTrusted()) return;
+    createAndRegisterEventTap(false) catch return;
+    CFRunLoopTimerInvalidate(g_perm_timer);
+    CFRelease(g_perm_timer);
+    g_perm_timer = null;
+    log.appendLine("perm", "granted — global hotkey active", .{});
 }
 
 /// CGEventTapCreate + run loop source 등록 + Enable. Permission preflight 는
 /// 호출자 (`installEventTap` 또는 recreate path) 가 책임. 실패 시 module-level
-/// `g_event_tap` / `g_runloop_source` 는 null 인 채로 남음.
-fn createAndRegisterEventTap() !void {
+/// `g_event_tap` / `g_runloop_source` 는 null 인 채로 남음. `log_failure` 가 false 면 tap 을
+/// 못 만든 것을 로그에 남기지 않는다 — 권한을 기다리며 1 초마다 시도하는 자리 (#909) 다.
+fn createAndRegisterEventTap(log_failure: bool) !void {
     const mask: u64 = @as(u64, 1) << @as(u6, @intCast(kCGEventKeyDown));
     g_event_tap = CGEventTapCreate(
         kCGSessionEventTap,
@@ -5632,7 +5711,7 @@ fn createAndRegisterEventTap() !void {
         null,
     );
     if (g_event_tap == null) {
-        log.appendLine("hotkey", "CGEventTapCreate failed — permissions may need to be renewed", .{});
+        if (log_failure) log.appendLine("hotkey", "CGEventTapCreate failed — permissions may need to be renewed", .{});
         return error.TapCreateFailed;
     }
 
@@ -5663,7 +5742,7 @@ fn recreateEventTap() void {
         CFRelease(@ptrCast(g_event_tap));
         g_event_tap = null;
     }
-    createAndRegisterEventTap() catch |err| {
+    createAndRegisterEventTap(true) catch |err| {
         log.appendLine("hotkey", "recreateEventTap failed: {s}", .{@errorName(err)});
         return;
     };
@@ -5678,14 +5757,13 @@ fn recreateEventTapTrampoline(_: ?*anyopaque) callconv(.c) void {
 /// `dispatch_async_f` 트램폴린 — run loop 시작 후 권한 안내 다이얼로그 표시 (#249).
 /// 인자를 못 받아 메시지는 module-level `g_perm_msg_buf` 에서 읽는다.
 ///
-/// #510 — **다이얼로그를 닫으면 종료한다** (`showFatal` 은 `noreturn`). 예전에는
-/// `showInfo` 뒤에 창을 복원하고 계속 돌았다. 전역 핫키를 못 잡은 채 도는 드롭다운은
-/// 부를 수단이 없는 창이고, 세 platform 중 macOS 만 그 상태로 남아 있었다 — Windows 는
-/// `RegisterHotKey` 실패가 fatal 이고 (`window.zig`) Linux 도 이제 감지되는 경로는
-/// 전부 멈춘다. 안내문의 마지막 단계가 원래부터 "앱을 다시 시작하라" 라서, 여기서
-/// 종료하는 것이 그 안내와도 이어진다.
+/// #909 — **닫아도 끝내지 않는다.** #510 은 여기서 종료했다 (부를 수 없는 드롭다운은 쓸모가
+/// 없다는 이유였다). 그런데 이 안내는 macOS 자기 권한 창 위에 뜨고, 안내를 닫자마자 앱이
+/// 끝나면 그 창이 답을 받지 못해 권한 목록에 TildaZ 가 아예 남지 않았다. macOS 는 Windows ·
+/// Linux 와 달리 실행 중에 권한이 켜지므로, 끝내는 대신 `permissionPollFire` 가 기다렸다가
+/// hotkey 를 켠다.
 fn showPermDialogTrampoline(_: ?*anyopaque) callconv(.c) void {
-    dialog.showFatal(g_rt, messages.macos_permission_required_title, g_perm_msg_buf[0..g_perm_msg_len]);
+    dialog.showInfo(g_rt, messages.macos_permission_required_title, g_perm_msg_buf[0..g_perm_msg_len]);
 }
 
 /// CGEventTap 콜백 — keycode + modifier 검사해서 config.hotkey 면

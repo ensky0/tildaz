@@ -418,6 +418,12 @@ OS 가 그리는 fallback (Windows `MessageBoxW` · macOS `osascript`) 은 우�
 
 - **적용 대상은 기동 등록이다.** 기동 이후의 재등록 실패 (KDE 의 layout 전환 재bind 등) 는
   멈추지 않는다 — 그때 프로세스를 죽이면 **열려 있던 셸 세션이 함께 날아간다.** 로그만 남긴다.
+- **macOS 의 권한 부족은 멈추지 않는다** ([#909](https://github.com/ensky0/tildaz/issues/909)). 권한은
+  실행 중에 켤 수 있어서, 두 권한을 macOS 에 요청하고 (입력 모니터링 `CGRequestListenEventAccess` ·
+  기기 제어 `AXIsProcessTrustedWithOptions` + `kAXTrustedCheckOptionPrompt`) 안내를 띄운 뒤 1 초마다
+  다시 확인해 켜지는 순간 hotkey 를 켠다. 그전에는 안내를 닫으면 끝났는데, 우리 안내 아래에 가려진
+  macOS 의 권한 창이 답을 받기 전에 앱이 끝나 두 목록 어디에도 TildaZ 가 남지 않았다 (v0.11.0 실기 —
+  사용자가 `+` 로 앱을 넣어야 했다). Ghostty 의 전역 단축키도 같은 요청 뒤 1 초마다 다시 확인한다.
 - **측정 인스턴스 (`-e` · `-size`) 는 애초에 전역 hotkey 를 등록하지 않으므로** (#382) 이 정책
   밖이다.
 - 안내는 세 platform 모두 공통 dialog 경로를 쓴다. Linux 는 overlay 를 Wayland globals +
@@ -431,7 +437,7 @@ OS 가 그리는 fallback (Windows `MessageBoxW` · macOS `osascript`) 은 우�
 | 등록 상대 | 판정 방법 | 근거 |
 |---|---|---|
 | Windows | `RegisterHotKey` 반환값 / 위치 표기는 `WH_KEYBOARD_LL` 훅 설치 여부 | API 가 실패를 돌려준다 |
-| macOS | Input Monitoring · Accessibility preflight + `CGEventTapCreate` (Accessibility 의 설정 화면 이름은 macOS 27 부터 *Device Control and Data Access* — API 는 그대로, [#674](https://github.com/ensky0/tildaz/issues/674)) | 권한이 없어도 멈춘다 — 그 상태로는 hotkey 가 영영 안 온다 |
+| macOS | Input Monitoring · Accessibility preflight + `CGEventTapCreate` (Accessibility 의 설정 화면 이름은 macOS 27 부터 *Device Control and Data Access* — API 는 그대로, [#674](https://github.com/ensky0/tildaz/issues/674)) | 권한이 없으면 멈추지 않고 권한을 요청한 뒤 켜지기를 기다린다 — 아래 예외 ([#909](https://github.com/ensky0/tildaz/issues/909)) |
 | KDE Plasma | KGlobalAccel 의 사전 소유자 조회 → 사용자 확인 → 인수 → 사후 검증 | Linux 에서 유일하게 *남이 쥐고 있다* 를 직접 안다 |
 | GNOME | Shell extension 이 `grab_accelerator` 결과를 `instanceN.hotkey` 에 남기고 worker 가 부팅 때 읽는다 | 셸 **안에서만** 답이 나오고, 그 답이 worker 탄생보다 먼저 확정된다 (실측: GNOME Shell 50.4 에서 grab 실패 → 파일 기록 → worker 종료까지 연쇄 확인) |
 | Cinnamon | 같은 배선 + **extension 이 등록 전에 Cinnamon 의 단축키 목록을 직접 본다** ([#616](https://github.com/ensky0/tildaz/issues/616)) | `addHotKey` 는 accel 충돌에 **실패하지 않는다** (실측: Cinnamon 6.6.9). 그런데 겹치면 **먼저 등록된 쪽만 발화하고 나중 것은 조용히 죽는다** — 새 이름 두 쌍으로 등록 순서를 뒤집어 두 번 확인했고, Cinnamon 자체 바인딩은 extension 보다 먼저 등록된다 (같은 세션에서 자체 id 97~173 · 우리 것 168 = 71 개가 앞선다). 그래서 반환값이 아니라 `Main.keybindingManager.bindings` 를 훑어 같은 accel 을 쓰는 남의 항목을 찾고, 있으면 등록하지 않고 `instanceN.hotkey` 에 `failed` 를 남긴다. **목록이 바뀌면 다시 판정한다** — `org.cinnamon.desktop.keybindings{,.wm,.media-keys}` 의 `changed` 로 재등록하므로 사용자가 충돌을 없애면 그때 `ok` 로 바뀐다 |
