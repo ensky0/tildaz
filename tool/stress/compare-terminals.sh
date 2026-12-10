@@ -17,10 +17,10 @@
 #
 #   tool/stress/compare-terminals.sh --workload plain --repeat 5
 #
-# **`--mb` 를 안 주면 워크로드가 분량을 정한다** — `plain` · `hangul` 은 512 MiB, 나머지는 64 MiB
-# (#892). 이 둘은 빠른 터미널들이 1~2 % 안에 모여서, 새 창이 처음 그릴 때 한 번 드는 비용 (약 10 ms)
-# 이 64 MiB (0.2~0.4 초) 에서는 순위를 바꿨다. 512 MiB 에서는 그 비용이 묻힌다. 나머지 넷은 터미널
-# 사이 차이가 커서 64 MiB 로 충분하고, 느린 칸 (1.5 MiB/s) 은 512 MiB 면 한 회 6 분이라 못 늘린다.
+# **`--mb` 를 안 주면 워크로드가 분량을 정한다** — `plain` · `hangul` · `ansi` 는 512 MiB, 나머지는
+# 64 MiB (#892 · #907). 이 셋은 빠른 터미널들이 1~2 % 안에 모여서, 새 창이 처음 그릴 때 한 번 드는 비용
+# (약 10 ms) 이 64 MiB (0.2~0.4 초) 에서는 순위를 바꿨다. 512 MiB 에서는 그 비용이 묻힌다. 나머지 셋은
+# 터미널 사이 차이가 커서 64 MiB 로 충분하고, 느린 칸 (1.5 MiB/s) 은 512 MiB 면 한 회 6 분이라 못 늘린다.
 #
 # **창이 뜬 뒤 1 초 기다렸다가 잰다** (#852 · `--start-delay-ms`). 회차마다 터미널을 새로 띄우므로,
 # 곧바로 쏟으면 앱의 시작 처리와 측정 구간이 겹친다. macOS TildaZ 는 출력이 도착한 뒤 약 30 ms 동안
@@ -151,7 +151,7 @@ esac
 # 분량을 안 주면 워크로드로 정한다 (#892 — 머리 주석).
 if [ -z "$MB" ]; then
     case "$WORKLOAD" in
-        plain|hangul) MB=512 ;;
+        plain|hangul|ansi) MB=512 ;;
         *) MB=64 ;;
     esac
 fi
@@ -325,12 +325,12 @@ if [ "$REPEAT" -ge 5 ] && [ "$MB" -lt 64 ]; then
     echo "⚠ --mb $MB 는 기록용으로 쓰지 마세요 — 페이로드가 작으면 표가 뒤집혀요."
     echo "  producer 가 쓰기를 끝낸 시점 기준이라, 아직 소화 못 한 잔여 (대상마다 다름) 가"
     echo "  상대적으로 커져요. 실측으로 cjk 가 8 MiB 에서 114 %, 64 MiB 에서 56 % 였어요."
-    echo "  기록용은 --mb 를 빼고 내세요 (plain · hangul 512 MiB · 나머지 64 MiB — #892)."
+    echo "  기록용은 --mb 를 빼고 내세요 (plain · hangul · ansi 512 MiB · 나머지 64 MiB — #892 · #907)."
     echo ""
 elif [ "$REPEAT" -ge 5 ] && [ "$MB" -lt 512 ]; then
     case "$WORKLOAD" in
-        plain|hangul)
-            echo "⚠ $WORKLOAD 의 기록용 분량은 512 MiB 예요 (#892). --mb $MB 에서는 새 창의 첫 그리기"
+        plain|hangul|ansi)
+            echo "⚠ $WORKLOAD 의 기록용 분량은 512 MiB 예요 (#892 · #907). --mb $MB 에서는 새 창의 첫 그리기"
             echo "  (약 10 ms) 가 1~2 % 로 보여 순위가 바뀔 수 있어요. 기록용은 --mb 를 빼고 내세요."
             echo ""
             ;;
