@@ -988,6 +988,7 @@ pub const macos_permission_required_format =
     \\  2. In the sidebar, click "Privacy & Security".
     \\  3. Scroll down and click "Input Monitoring".
     \\  4. Turn "TildaZ" ON.
+    \\    If macOS offers to quit and reopen TildaZ, choose "Later".
     \\
     \\Step 2 — {s}
     \\  1. Click "< Privacy & Security" to go back.
