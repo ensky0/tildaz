@@ -156,24 +156,6 @@ Then grant **Input Monitoring** and **Device Control and Data Access** (called
 Those permissions are needed for the global hotkey and window control
 shortcuts.
 
-Upgrading from a release before v0.10.2 on macOS: the auto-start entry changed
-its name, and the old one is not removed for you. If TildaZ starts twice at
-login, or keeps starting after you turned `auto_start` off, run this once:
-
-```sh
-launchctl bootout gui/$(id -u)/com.tildaz.app 2>/dev/null; rm -f ~/Library/LaunchAgents/com.tildaz.app.plist
-```
-
-Upgrading from a release before v0.11.0 on macOS: TildaZ has a new app ID. macOS
-keeps the permissions of the old ID, and while they are there the new TildaZ does
-not show up in the permission lists. Quit TildaZ and run the one-line installer
-again. It removes the old permissions and the old auto-start entry. Then grant the
-two permissions again:
-
-```sh
-curl -LsSf https://tildaz.dev/install.sh | sh
-```
-
 ## Configure
 
 Edit `config_0.toml`; the schema is documented in [CONFIG.md](CONFIG.md). Launch

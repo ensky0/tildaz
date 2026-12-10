@@ -7,7 +7,8 @@
 #   Linux: runs the uninstall.sh that came with the release (app menu entry, icon,
 #          ~/.local/bin/tildaz, GNOME / Cinnamon Shell extension, auto-start, and
 #          the desktop hotkey entries), then deletes $XDG_DATA_HOME/tildaz.
-#   macOS: the auto-start LaunchAgent, TildaZ.app, and ~/Library/Caches/tildaz.
+#   macOS: the Input Monitoring and Device Control permissions of TildaZ, the
+#          auto-start LaunchAgent, TildaZ.app, and ~/Library/Caches/tildaz.
 #
 # Your config and logs are kept. The script prints where they are.
 #
@@ -102,6 +103,40 @@ brew_cask_installed() {
     return 1
 }
 
+# #914 — Removes the permission records of TildaZ, including those of releases
+# before 0.11.0 (me.ensky0.tildaz, com.ensky0.tildaz). Old records keep a later
+# install out of the permission lists. tccutil only takes an app ID that an app
+# on disk claims, so for an ID whose app is gone we register a stub app with that
+# ID for a moment. The stub goes in an app folder: macOS does not look up apps in
+# the temporary folder. Call it before the app is deleted.
+reset_macos_permissions() {
+    lsreg=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+    if [ -w /Applications ]; then apps=/Applications; else apps=$HOME/Applications; fi
+    [ -d "$apps" ] && had_apps=1 || had_apps=0
+    for app_id in dev.tildaz me.ensky0.tildaz com.ensky0.tildaz; do
+        tccutil reset All "$app_id" >/dev/null 2>&1 && continue
+        [ -x "$lsreg" ] || continue
+        STUB_DIR=$apps/.tildaz-old-id.$$
+        stub=$STUB_DIR/old.app
+        mkdir -p "$stub/Contents/MacOS"
+        printf '#!/bin/sh\n' >"$stub/Contents/MacOS/old"
+        chmod +x "$stub/Contents/MacOS/old"
+        printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' \
+            '<plist version="1.0"><dict>' \
+            "<key>CFBundleIdentifier</key><string>$app_id</string>" \
+            '<key>CFBundleExecutable</key><string>old</string>' \
+            '<key>CFBundlePackageType</key><string>APPL</string>' \
+            '</dict></plist>' >"$stub/Contents/Info.plist"
+        "$lsreg" -f "$stub" >/dev/null 2>&1 || true
+        tccutil reset All "$app_id" >/dev/null 2>&1 ||
+            say "warning: could not clear the permissions of $app_id"
+        "$lsreg" -u "$stub" >/dev/null 2>&1 || true
+        rm -rf "$STUB_DIR"
+        STUB_DIR=
+    done
+    if [ "$had_apps" -eq 0 ]; then rmdir "$apps" 2>/dev/null || true; fi
+}
+
 uninstall_macos() {
     # Leave a Homebrew install to brew, so its record goes away with the app.
     if brew_cask_installed; then
@@ -111,6 +146,9 @@ uninstall_macos() {
         err "TildaZ is running. Quit it (Cmd+Q) and run this uninstaller again."
     fi
     removed=0
+    if [ -e /Applications/TildaZ.app ] || [ -e "$HOME/Applications/TildaZ.app" ]; then
+        reset_macos_permissions
+    fi
     # Remove auto-start first, or launchd starts a deleted app at the next login.
     # me.ensky0.tildaz is the label of releases before 0.11.0, com.tildaz.app before 0.10.
     for label in dev.tildaz me.ensky0.tildaz com.tildaz.app; do
