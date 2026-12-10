@@ -2556,9 +2556,11 @@ magick /tmp/site.png -crop 1280x1000+0+3350 +repage /tmp/crop.png    # 볼 절�
 - Chromium 계열도 같은 일을 해요 (`--headless --screenshot --window-size=W,H`). 설치가 필요하면
   CachyOS 에서 `chromium` 은 공식 저장소이고 **`google-chrome` 은 AUR 전용**이에요.
 - **회사 Mac 에서 Firefox 를 다시 설치할 수 없으면 앱 안의 root 소유 파일을 봐요.** 2026-12-10 MacBook Pro (M5 Pro)
-  에서 `Firefox.app/Contents/Resources/endpoint_protector.cfg` 하나만 root 소유였어요 (12-09 생성). 나머지 파일은 모두 사용자 소유였어요.
+  에서 `Firefox.app/Contents/Resources/` 의 `endpoint_protector.cfg` 와 `defaults/pref/endpoint_protector.js` 가 root
+  소유였어요 (둘 다 12-09 생성). 나머지 파일은 모두 사용자 소유였어요. `.cfg` 는 같은 날 몇 분 뒤 다시 보니 없어졌어요 — 누가
+  지웠는지는 몰라요. 그래서 파일 이름을 외우지 말고 아래 명령으로 찾아요.
   회사 보안 프로그램 Endpoint Protector (자료 유출을 막는 프로그램) 가 넣은 것으로 추정해요. 이 파일을 못 지워 설치가
-  실패한다는 것도 추정이에요 — 재현하지 않았어요. 푸는 법은 `sudo rm` 으로 그 파일을 지우고 다시 설치하는 것이에요. 회사
+  실패한다는 것도 추정이에요 — 재현하지 않았어요. 푸는 법은 `sudo rm` 으로 그 파일들을 지우고 다시 설치하는 것이에요. 회사
   프로그램이 다시 넣을 수 있고 회사 정책에 걸릴 수 있으니, 지울지는 사용자가 정해요. 찾는 법:
 
     ```sh
