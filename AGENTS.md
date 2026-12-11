@@ -3191,7 +3191,17 @@ GitHub 이 **OS 최신 2 개 버전만** 지원하므로 핀은 주기적으로 
    ```
 
 6. Actions가 초록불이면 GitHub Release가 자동 생성돼요.
-7. 정식 버전이면 같은 워크플로가 이어서 AUR `tildaz-bin` 을 새 판으로 고쳐 push 해요 (아래 절).
+7. 정식 버전이면 같은 워크플로가 이어서 AUR `tildaz-bin` 과 Homebrew cask 를 새 판으로 고쳐 push 해요 (아래 절).
+8. **발행 뒤 AUR 과 Homebrew 가 새 판인지 확인해요** ([#921](https://github.com/ensky0/tildaz/issues/921)). 워크플로가 초록불이어도 봐요.
+   Homebrew 를 고치는 곳이 없던 동안 cask 가 v0.10.7 (2026-10-28) 에서 6주 넘게 멈춰 있었는데, 아무도 몰랐어요.
+
+   ```sh
+   A=$(mktemp -d); git clone -q --depth 1 https://aur.archlinux.org/tildaz-bin.git "$A" && grep -E 'pkgver|sha256sums' "$A/.SRCINFO"
+   gh api repos/ensky0/homebrew-tildaz/contents/Casks/tildaz.rb --jq .content | base64 -d | grep -E '^  (version|sha256)'
+   ```
+
+   AUR 은 git 을 직접 받아 봐요. 웹 페이지 (cgit · RPC) 는 늦게 바뀌어요 — v0.11.2 때 push 뒤 몇 분 동안 0.11.1 을 보였어요.
+   판이 새 판이고 sha256 이 Release 의 `.sha256` (`tildaz-vX.Y.Z-linux-x86_64.tar.gz.sha256` · `tildaz-vX.Y.Z-macos.dmg.sha256`) 과 같아야 해요.
 
 ## AUR `tildaz-bin` — 릴리즈가 나가면 CI 가 고쳐요 ([#862](https://github.com/ensky0/tildaz/issues/862))
 
@@ -3206,6 +3216,18 @@ Arch 패키지 (`.pkg.tar.zst`) 를 받지 않아도 x86_64 · aarch64 둘 다 �
 - **PKGBUILD 틀을 고치면** 다음 릴리즈에 함께 나가요. 판이 그대로인 채 바로 내보내야 하면 `pkgrel` 을 올려야 해요 — 스크립트는 같은 판에 다른 내용을 보면 멈춰요.
 - 손으로 돌릴 때: Arch 나 Debian (`pacman-package-manager` · `libarchive-tools`) 에서 `dist/linux/aur/update.sh --version X.Y.Z --dry-run`.
 - 패키지 의존성 (`depends` · `optdepends`) 은 공식 Arch 패키지 ([`dist/linux/package.sh`](dist/linux/package.sh)) 와 맞춰요. 한쪽을 고치면 다른 쪽도 봐요.
+
+## Homebrew cask — 릴리즈가 나가면 CI 가 고쳐요 ([#921](https://github.com/ensky0/tildaz/issues/921))
+
+macOS 사용자는 `brew install --cask ensky0/tildaz/tildaz` 로 깔아요. cask 는 tap 저장소 [`ensky0/homebrew-tildaz`](https://github.com/ensky0/homebrew-tildaz) 의 `Casks/tildaz.rb` 이고, Release 의 dmg 를 받아요.
+
+- cask 틀은 [`dist/macos/homebrew/tildaz.rb`](dist/macos/homebrew/tildaz.rb) 예요. 판과 sha256 두 줄만 자리표시예요. **tap 저장소를 손으로 고치지 않아요** — 다음 릴리즈가 틀로 덮어써요.
+- [`dist/macos/homebrew/update.sh`](dist/macos/homebrew/update.sh) 가 dmg 의 sha256 을 받아 채우고 push 해요.
+- [`.github/workflows/homebrew.yml`](.github/workflows/homebrew.yml) 이 `release.yml` 의 `publish` 뒤에 돌아요. 시험판은 건너뛰어요.
+- 비밀값 `HOMEBREW_TAP_SSH_PRIVATE_KEY` 가 tap 저장소에 쓰기 권한으로 등록한 deploy key 의 짝이에요.
+- **Homebrew 잡만 실패하면** Actions 에서 `Homebrew` 워크플로를 태그와 함께 손으로 돌려요 (`dry_run` 을 꺼야 push 해요).
+- **번들 ID · 자동 시작 label · config · 로그 경로를 바꾸면 틀의 `uninstall` · `zap` 도 같은 PR 에서 고쳐요.** #903 이 번들 ID 를 바꿨을 때 cask 는 옛 id 를 그대로 가리켰어요.
+- 권한 기록 (`tccutil`) 은 cask 가 지우지 못해요. 앱을 지운 뒤에는 `tccutil` 이 그 id 를 받지 않아요 (#914). 그건 한 줄 제거 (`docs/uninstall.sh`) 가 해요.
 
 ## 한 줄 설치 스크립트 — 릴리즈마다 고칠 필요는 없어요 ([#803](https://github.com/ensky0/tildaz/issues/803))
 

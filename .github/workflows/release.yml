@@ -646,3 +646,13 @@ jobs:
       tag: ${{ github.event.inputs.tag || github.ref_name }}
     secrets:
       AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+
+  # Homebrew cask 갱신 (#921). AUR 과 같은 이유로 발행 뒤에만 돌고, 시험판은
+  # homebrew.yml 이 건너뛴다. 이 잡만 실패하면 Homebrew 워크플로를 손으로 다시 돌린다.
+  homebrew:
+    needs: publish
+    uses: ./.github/workflows/homebrew.yml
+    with:
+      tag: ${{ github.event.inputs.tag || github.ref_name }}
+    secrets:
+      HOMEBREW_TAP_SSH_PRIVATE_KEY: ${{ secrets.HOMEBREW_TAP_SSH_PRIVATE_KEY }}
