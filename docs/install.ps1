@@ -99,9 +99,14 @@ public static extern IntPtr FindWindowW(string lpClassName, string lpWindowName)
     # An earlier copy started at login from another folder (an unzipped release).
     # The new copy takes over auto-start on its first run; the old folder stays.
     $oldDir = $null
+    # Since 0.11.2 the app registers a logon task (#917); older copies, and copies
+    # that Task Scheduler refused, use the Run registry value.
+    $oldExe = $null
+    $task = Get-ScheduledTask -TaskPath '\' -TaskName "TildaZ autostart ($env:USERNAME)" -ErrorAction SilentlyContinue
+    if ($task) { $oldExe = @($task.Actions)[0].Execute }
     $run = (Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name tildaz -ErrorAction SilentlyContinue).tildaz
-    if ($run -and $run -match '^"([^"]+)"') {
-        $oldExe = $Matches[1]
+    if (-not $oldExe -and $run -and $run -match '^"([^"]+)"') { $oldExe = $Matches[1] }
+    if ($oldExe) {
         if (-not $oldExe.StartsWith("$dest\", [StringComparison]::OrdinalIgnoreCase) -and (Test-Path -LiteralPath $oldExe)) {
             $oldDir = Split-Path $oldExe
         }

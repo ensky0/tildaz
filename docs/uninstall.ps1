@@ -3,7 +3,8 @@
 #   powershell -ExecutionPolicy ByPass -c "irm https://tildaz.dev/uninstall.ps1 | iex"
 #
 # What it removes:
-#   - the auto-start entry (HKCU\...\Run\tildaz), if it points at the installed app
+#   - the auto-start task ("TildaZ autostart (<user>)" in Task Scheduler) and the
+#     older Run registry value (HKCU\...\Run\tildaz), if they point at the installed app
 #   - the Start Menu shortcut
 #   - %LOCALAPPDATA%\Programs\TildaZ
 #   - %LOCALAPPDATA%\tildaz (run-time state)
@@ -56,6 +57,14 @@ public static extern IntPtr FindWindowW(string lpClassName, string lpWindowName)
     $run = (Get-ItemProperty -Path $runKey -Name tildaz -ErrorAction SilentlyContinue).tildaz
     if ($run -and $run.IndexOf($dest, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
         Remove-ItemProperty -Path $runKey -Name tildaz
+    }
+
+    # Since 0.11.2 the app starts at login through a logon task instead (#917). It
+    # falls back to the Run value above only when Task Scheduler refuses the task.
+    $taskName = "TildaZ autostart ($env:USERNAME)"
+    $task = Get-ScheduledTask -TaskPath '\' -TaskName $taskName -ErrorAction SilentlyContinue
+    if ($task -and ($task.Actions | Where-Object { $_.Execute -and $_.Execute.StartsWith("$dest\", [StringComparison]::OrdinalIgnoreCase) })) {
+        Unregister-ScheduledTask -TaskPath '\' -TaskName $taskName -Confirm:$false
     }
 
     foreach ($path in @($shortcut, $dest, $state)) {

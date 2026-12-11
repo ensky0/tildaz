@@ -38,6 +38,13 @@ for %%V in (tildaz tildaz-dev TildaZ) do (
     reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v %%V /f >nul 2>&1 && echo Removed: autostart [HKCU\...\Run\%%V]
 )
 
+REM --- autostart (logon task, #917) ---
+REM Since 0.11.2 the app registers "TildaZ autostart (<user>)" in Task Scheduler and
+REM uses the Run value above only when that is refused. Keep these on one line each,
+REM outside any ( ... ) block: the task names contain parentheses (see below).
+schtasks /Delete /TN "TildaZ autostart (%USERNAME%)" /F >nul 2>&1 && echo Removed: autostart task TildaZ
+schtasks /Delete /TN "TildaZ-dev autostart (%USERNAME%)" /F >nul 2>&1 && echo Removed: autostart task TildaZ-dev
+
 REM --- Start Menu shortcut ---
 REM #654 - do NOT expand these unquoted inside a ( ... ) block. "TildaZ (dev).lnk" has a
 REM closing paren, and cmd expands variables while PARSING the block, so the ) ends the

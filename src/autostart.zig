@@ -1,7 +1,7 @@
 //! Cross-platform 로그인 자동 시작 — 사용자 로그인 시 OS 가 tildaz 를 자동
 //! 실행. platform 별 mechanism:
 //!
-//!   - Windows: `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
+//!   - Windows: 작업 스케줄러의 로그온 작업, 막히면 `HKCU\...\Run` 값 (#917)
 //!   - macOS:   `~/Library/LaunchAgents/com.tildaz.app.plist` (launchd)
 //!   - Linux:   `$XDG_CONFIG_HOME/autostart/tildaz.desktop` (fallback `~/.config`)
 //!
