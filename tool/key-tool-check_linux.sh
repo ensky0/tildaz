@@ -89,6 +89,12 @@ want() {
     check "$1" "$got" "$exp"
 }
 shot() { grim "$OUT/$1.png" 2>/dev/null; }
+# #919 — 기본 단축키는 쓰임 줄이 붙는다 (`TildaZ 0: new_tab`). 도구는 config 파일이 있는 인스턴스만 보므로
+# config_0 이 없으면 줄이 없다. $1 칸 $2 이름 $3 config 이름 (액션 · hotkey).
+wu() {
+    if [ -f $CFGDIR/config_0.toml ]; then want "$1 · 쓰임 줄 (#919)" "$2" name true notice "TildaZ 0: $3"
+    else want "$1" "$2" name true -; fi
+}
 wait_log() {   # $1 패턴 — mark 뒤에 그 줄이 나올 때까지 최대 8 초
     local i; for i in $(seq 32); do since | grep -q "$1" && return 0; sleep 0.25; done; return 1
 }
@@ -231,7 +237,7 @@ cmd_key() {
     snd "hold shift"; sleep 0.4
     want "A4 Ctrl+Shift → 칸 ctrl+shift" "ctrl+shift" modifiers false notice "$MOD_HINT"
     snd "key t"; sleep 0.4
-    want "A5 그 상태에서 T → ctrl+shift+t" "ctrl+shift+t" name true -; shot 03_name
+    wu "A5 그 상태에서 T → ctrl+shift+t" "ctrl+shift+t" new_tab; shot 03_name
     mark; snd "release shift" "release ctrl"; sleep 0.4
     check "A6 수식키를 떼도 이름이 남는다" "$(states)" 0
     mark; snd "key Return"; sleep 0.4
@@ -248,7 +254,7 @@ cmd_key() {
     want "A9 수식키 없는 t → 이름 t (판정하지 않는다)" "t" name true -
     snd "key Return"; sleep 0.3
     mark; snd "key ctrl+slash"; sleep 0.4;        want "A10 Ctrl+/" "ctrl+/" name true -;            snd "key Return"; sleep 0.3
-    mark; snd "key ctrl+shift+equal"; sleep 0.4;  want "A10 Ctrl+Shift+=" "ctrl+shift+=" name true -
+    mark; snd "key ctrl+shift+equal"; sleep 0.4;  wu "A10 Ctrl+Shift+=" "ctrl+shift+=" increase_font_size
     mark; snd "key ctrl+home"; sleep 0.4;         want "A11 Ctrl+Home → 낱말 (#873)" "ctrl+home" name true -; snd "key Return"; sleep 0.3
     mark; snd "key ctrl+delete"; sleep 0.4;       want "A11 Ctrl+Delete → 낱말" "ctrl+delete" name true -
     mark; snd "key ctrl+semicolon"; sleep 0.4;    want "A10 Ctrl+; → 글자 (#873)" "ctrl+;" name true -
@@ -266,9 +272,9 @@ cmd_key() {
     mark; snd "key numlock"; sleep 0.4;           want "A12 NumLock → numlock (pause 가 아니다)" "numlock" name true -
     snd "key numlock"; sleep 0.3                  # lock 상태를 되돌린다
     # 수식키와 함께 누른 Enter · Backspace · Esc 는 이름으로 잡힌다. 수식키 없이 누를 때만 창을 조작한다.
-    mark; snd "key alt+Return"; sleep 0.4;        want "Alt+Enter → alt+enter (Copy 가 아니다)" "alt+enter" name true -
+    mark; snd "key alt+Return"; sleep 0.4;        wu "Alt+Enter → alt+enter (Copy 가 아니다)" "alt+enter" fullscreen
     mark; snd "key shift+Return"; sleep 0.4;      want "Shift+Enter → shift+enter" "shift+enter" name true -
-    mark; snd "key ctrl+shift+backspace"; sleep 0.4; want "Ctrl+Shift+Backspace → 이름 (지우기가 아니다)" "ctrl+shift+backspace" name true -
+    mark; snd "key ctrl+shift+backspace"; sleep 0.4; wu "Ctrl+Shift+Backspace → 이름 (지우기가 아니다)" "ctrl+shift+backspace" reset_font_size
     mark; snd "key ctrl+esc"; sleep 0.4;          want "Ctrl+Esc → 이름 (닫기가 아니다)" "ctrl+escape" name true -
     kill -0 $pid 2>/dev/null && ok "Ctrl+Esc 뒤에도 창이 열려 있다" || no "Ctrl+Esc 뒤에도 창이 열려 있다"
     mark; snd "key F1"; sleep 0.4;                want "F1" "f1" name true -
@@ -309,7 +315,7 @@ cmd_menu() {
     # A18 — 도구가 뜬 동안 전역 hotkey 는 창을 숨기지 않고 칸에 잡힌다.
     local hk; hk=$(sed -n 's/^hotkey *= *"\(.*\)"/\1/p' $CFGDIR/config_0.toml | head -1)
     mark; snd "key $hk"; sleep 0.6
-    want "A18 전역 hotkey ($hk) 가 칸에 잡힌다" "$(echo "$hk" | tr 'A-Z' 'a-z')" name true -
+    wu "A18 전역 hotkey ($hk) 가 칸에 잡힌다" "$(echo "$hk" | tr 'A-Z' 'a-z')" hotkey
     if since | grep -q '\[toggle\]'; then no "A18 터미널이 숨지 않는다 — toggle 로그가 있다"; else ok "A18 터미널이 숨지 않는다"; fi
 
     mark; snd "key ctrl+shift+equal"; sleep 0.4

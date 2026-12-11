@@ -99,6 +99,8 @@ extern "user32" fn SetWindowPos(HWND, HWND, c_int, c_int, c_int, c_int, UINT) ca
 extern "user32" fn GetWindowLongPtrW(HWND, c_int) callconv(.c) isize;
 extern "user32" fn SetWindowLongPtrW(HWND, c_int, isize) callconv(.c) isize;
 extern "user32" fn InvalidateRect(HWND, ?*const RECT, c_int) callconv(.c) c_int;
+extern "user32" fn FillRect(HDC, *const RECT, HBRUSH) callconv(.c) c_int;
+extern "user32" fn GetSysColor(c_int) callconv(.c) DWORD;
 
 const RECT = extern struct { left: c_long, top: c_long, right: c_long, bottom: c_long };
 const MONITORINFO = extern struct {
@@ -174,6 +176,10 @@ const WS_TABSTOP: DWORD = 0x00010000;
 const WS_BORDER: DWORD = 0x00800000;
 const WS_VSCROLL: DWORD = 0x00200000;
 const SS_CENTER: DWORD = 0x00000001;
+/// #919 — 상태 칸을 우리가 그린다 (`drawPromptStatus`). 이름만 굵게 그리려면 글꼴 둘이 필요한데
+/// 일반 `STATIC` 은 글꼴 하나로만 그린다.
+const SS_OWNERDRAW: DWORD = 0x0000000D;
+const COLOR_WINDOWTEXT: c_int = 8;
 const SS_ICON: DWORD = 0x00000003;
 const SS_REALSIZECONTROL: DWORD = 0x00000040;
 const SS_NOPREFIX: DWORD = 0x00000080;
@@ -1811,7 +1817,12 @@ fn promptWndProc(hwnd: HWND, msg: UINT, wparam: WPARAM, lparam: LPARAM) callconv
     } else if (msg == WM_NCHITTEST) {
         return dialogHitTest(hwnd, wparam, lparam);
     } else if (msg == WM_DRAWITEM) {
-        drawDialogButton(lparam);
+        const dis: *const DRAWITEMSTRUCT = @ptrFromInt(@as(usize, @bitCast(lparam)));
+        if (dis.hwndItem != null and dis.hwndItem == promptControls().status) {
+            drawPromptStatus(dis);
+        } else {
+            drawDialogButton(lparam);
+        }
         return 1;
     } else if (msg == WM_DPICHANGED) {
         // `scrollWndProc` 와 같은 규칙 — 우리 창일 때만 다시 놓는다.
@@ -1855,7 +1866,7 @@ fn updatePromptValidation() bool {
     var text_buf: [256]u8 = undefined;
     const text = promptText(&text_buf) orelse {
         if (controls.create != null) _ = EnableWindow(controls.create, 0);
-        if (controls.status != null) _ = SetWindowTextW(controls.status, std.unicode.utf8ToUtf16LeStringLiteral(""));
+        clearPromptStatusText(controls.status);
         return false;
     };
     const result = if (prompt_validator) |validator| validator.validate(text) else dialog.HotkeyValidation.check_failed;
@@ -1869,6 +1880,89 @@ var prompt_modifiers: u32 = 0;
 
 /// #869 — 떠 있는 캡처 창 상태 문구의 어조. `WM_CTLCOLORSTATIC` 이 색을 고를 때 읽는다.
 var prompt_status_tone: hotkey_status.Tone = .problem;
+/// #919 — 상태 칸에 그릴 글자 (UTF-8). `drawPromptStatus` 가 줄을 나누고 이름을 가르는 데 쓴다.
+var prompt_status_buf: [hotkey_status.max_used_text]u8 = undefined;
+var prompt_status_len: usize = 0;
+
+/// #919 — 상태 칸을 그린다. 줄마다 가운데에 두고, 쓰임 줄 (`TildaZ 0: new_tab`) 은 이름만 굵은 글꼴
+/// (`fonts.button` — 본문 크기 · 굵게) 로 그린다 (`hotkey_status.styledLine` — 세 OS 공통 규칙). 다른
+/// 문구는 예전 `SS_CENTER` 와 같게 `DT_WORDBREAK` 로 접는다 — 창 크기를 잰 측정기 (`DcStatusMeasurer`)
+/// 와 같은 접기다.
+fn drawPromptStatus(dis: *const DRAWITEMSTRUCT) void {
+    const ctx = prompt_ctx orelse return;
+    const dc = dis.hDC;
+    if (dc == null) return;
+    _ = FillRect(dc, &dis.rcItem, dialogBackgroundBrush());
+    _ = SetBkMode(dc, TRANSPARENT);
+    _ = SetTextColor(dc, if (prompt_status_tone == .problem) rgb(196, 43, 28) else GetSysColor(COLOR_WINDOWTEXT));
+    const previous = SelectObject(dc, ctx.fonts.body);
+    defer {
+        if (previous != null) _ = SelectObject(dc, previous);
+    }
+    const left = dis.rcItem.left;
+    const width = dis.rcItem.right - dis.rcItem.left;
+    var y = dis.rcItem.top;
+    var lines = std.mem.splitScalar(u8, prompt_status_buf[0..prompt_status_len], '\n');
+    while (lines.next()) |line| {
+        const styled = hotkey_status.styledLine(line);
+        if (styled.strong.len == 0) {
+            var buf: [256]WCHAR = undefined;
+            const w = DcStatusMeasurer.wide(&buf, line);
+            var rect = RECT{ .left = left, .top = y, .right = left + width, .bottom = y };
+            _ = DrawTextW(dc, w.ptr, @intCast(w.len), &rect, DT_CALCRECT | DT_WORDBREAK | DT_CENTER | DT_NOPREFIX);
+            const h = rect.bottom - rect.top;
+            rect = .{ .left = left, .top = y, .right = left + width, .bottom = y + h };
+            _ = DrawTextW(dc, w.ptr, @intCast(w.len), &rect, DT_WORDBREAK | DT_CENTER | DT_NOPREFIX);
+            y += h;
+            continue;
+        }
+        const pieces = [_]struct { text: []const u8, bold: bool }{
+            .{ .text = styled.plain, .bold = false },
+            .{ .text = styled.strong, .bold = true },
+            .{ .text = styled.tail, .bold = false },
+        };
+        var widths: [3]c_int = .{ 0, 0, 0 };
+        var line_h: c_int = 0;
+        for (pieces, 0..) |piece, i| {
+            _ = SelectObject(dc, if (piece.bold) ctx.fonts.button else ctx.fonts.body);
+            const size = singleLineSize(dc, piece.text);
+            widths[i] = size.w;
+            line_h = @max(line_h, size.h);
+        }
+        var x = left + @divTrunc(width - (widths[0] + widths[1] + widths[2]), 2);
+        for (pieces, 0..) |piece, i| {
+            if (piece.text.len == 0) continue;
+            _ = SelectObject(dc, if (piece.bold) ctx.fonts.button else ctx.fonts.body);
+            var buf: [256]WCHAR = undefined;
+            const w = DcStatusMeasurer.wide(&buf, piece.text);
+            var rect = RECT{ .left = x, .top = y, .right = x + widths[i], .bottom = y + line_h };
+            _ = DrawTextW(dc, w.ptr, @intCast(w.len), &rect, DT_SINGLELINE | DT_NOPREFIX);
+            x += widths[i];
+        }
+        _ = SelectObject(dc, ctx.fonts.body);
+        y += line_h;
+    }
+}
+
+/// 상태 칸을 비운다. 그리기 버퍼와 컨트롤의 글자를 함께 비우고 다시 그린다.
+fn clearPromptStatusText(status: HWND) void {
+    prompt_status_len = 0;
+    if (status == null) return;
+    _ = SetWindowTextW(status, std.unicode.utf8ToUtf16LeStringLiteral(""));
+    _ = InvalidateRect(status, null, 1);
+}
+
+const TextSize = struct { w: c_int, h: c_int };
+
+fn singleLineSize(dc: HDC, text: []const u8) TextSize {
+    var buf: [256]WCHAR = undefined;
+    const w = DcStatusMeasurer.wide(&buf, text);
+    // 빈 조각도 줄 높이는 잰다 — 글자 하나 (`M`) 로.
+    const probe = if (w.len > 0) w else std.unicode.utf8ToUtf16LeStringLiteral("M")[0..1];
+    var rect = RECT{ .left = 0, .top = 0, .right = 0, .bottom = 0 };
+    _ = DrawTextW(dc, probe.ptr, @intCast(probe.len), &rect, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+    return .{ .w = if (w.len > 0) rect.right else 0, .h = rect.bottom };
+}
 
 /// 캡처 창의 상태 칸과 primary 버튼을 한 결과로 맞춘다. 반환 = primary 를 누를 수 있는가.
 fn setPromptStatus(result: dialog.HotkeyValidation) bool {
@@ -1879,10 +1973,16 @@ fn setPromptStatus(result: dialog.HotkeyValidation) bool {
     prompt_status_tone = hotkey_status.tone(result);
     var status_buf: [256]u8 = undefined;
     const status = dialog.hotkeyValidationMessage(&status_buf, result);
+    prompt_status_len = @min(status.len, prompt_status_buf.len);
+    @memcpy(prompt_status_buf[0..prompt_status_len], status[0..prompt_status_len]);
+    // 글자도 컨트롤에 넣어 둔다 — 그리기는 위 버퍼로 하지만, 화면 읽기 프로그램 · 검사 도구가 읽는다.
     var wide_buf: [512]WCHAR = undefined;
     const len = std.unicode.utf8ToUtf16Le(&wide_buf, status) catch return available;
     wide_buf[len] = 0;
-    if (controls.status != null) _ = SetWindowTextW(controls.status, @ptrCast(wide_buf[0..len :0]));
+    if (controls.status != null) {
+        _ = SetWindowTextW(controls.status, @ptrCast(wide_buf[0..len :0]));
+        _ = InvalidateRect(controls.status, null, 1);
+    }
     return available;
 }
 
@@ -1947,7 +2047,7 @@ fn promptModifiersChanged() void {
             prompt_capture_kind = .empty;
             _ = SetWindowTextW(capture, std.unicode.utf8ToUtf16LeStringLiteral(""));
             if (controls.create != null) _ = EnableWindow(controls.create, 0);
-            if (controls.status != null) _ = SetWindowTextW(controls.status, std.unicode.utf8ToUtf16LeStringLiteral(""));
+            clearPromptStatusText(controls.status);
         },
     }
 }
@@ -2425,7 +2525,9 @@ pub fn promptHotkey(rt: Runtime, allocator: std.mem.Allocator, title: []const u8
     ctx.controls.capture = CreateWindowExW(0, std.unicode.utf8ToUtf16LeStringLiteral("STATIC"), std.unicode.utf8ToUtf16LeStringLiteral(""), WS_CHILD | WS_VISIBLE | SS_CENTER | SS_CENTERIMAGE, 0, 0, 0, 0, hwnd, @ptrFromInt(100), hinstance, null);
     // #721 — `SS_CENTERIMAGE` 를 두지 않는다. 그 스타일은 글자를 한 줄로만 그려서 긴 문구가
     // 잘렸다. 줄바꿈은 `SS_CENTER` 의 기본 동작이다.
-    ctx.controls.status = CreateWindowExW(0, std.unicode.utf8ToUtf16LeStringLiteral("STATIC"), std.unicode.utf8ToUtf16LeStringLiteral(""), WS_CHILD | WS_VISIBLE | SS_CENTER, 0, 0, 0, 0, hwnd, null, hinstance, null);
+    // #919 — 우리가 그린다 (`SS_OWNERDRAW` · `drawPromptStatus`). 접기 · 가운데 맞춤도 그쪽이 한다.
+    prompt_status_len = 0; // 앞 창의 글자가 남지 않게.
+    ctx.controls.status = CreateWindowExW(0, std.unicode.utf8ToUtf16LeStringLiteral("STATIC"), std.unicode.utf8ToUtf16LeStringLiteral(""), WS_CHILD | WS_VISIBLE | SS_OWNERDRAW, 0, 0, 0, 0, hwnd, null, hinstance, null);
     ctx.controls.cancel = CreateWindowExW(0, std.unicode.utf8ToUtf16LeStringLiteral("BUTTON"), promptSecondaryLabel(), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 0, 0, hwnd, @ptrFromInt(IDCANCEL), hinstance, null);
     ctx.controls.create = CreateWindowExW(0, std.unicode.utf8ToUtf16LeStringLiteral("BUTTON"), promptAcceptLabel(), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 0, 0, hwnd, @ptrFromInt(IDOK), hinstance, null);
     if (ctx.controls.create != null) _ = EnableWindow(ctx.controls.create, 0);

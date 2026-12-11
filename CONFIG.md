@@ -533,7 +533,7 @@ close_pane = ["ctrl+shift+f8"]
 
 Not sure what a key is called? Open **Key Identifier Tool** from the `⋯` menu, or run
 `tildaz --key`. Press the key and it shows the name to write here. The same names
-work in `[keys]`.
+work in `[keys]`. If the key is already in your config, it also shows where it is used.
 
 `hotkey` accepts a single key optionally combined with modifiers, joined by `+`
 (e.g. `"f1"`, `"ctrl+space"`, `"shift+cmd+t"`). Rules (validated at startup — an

@@ -245,6 +245,54 @@ fn setPromptStatusTone(status_tone: hotkey_status.Tone) void {
     setColor(prompt_status, objc.sel("setTextColor:"), color);
 }
 
+/// #919 — 상태 칸의 글자를 서식째 넣는다. 쓰임 줄 (`TildaZ 0: new_tab`) 은 이름만 굵게 그린다
+/// (`hotkey_status.styledLine` — 세 OS 공통 규칙). 서식 있는 글자는 칸의 글꼴 · 색 · 가운데 맞춤을
+/// 따르지 않아서 셋을 모두 글자에 붙인다. 글꼴 크기는 칸의 글꼴 (본문 크기) 에서 읽는다.
+fn setStatusFieldText(field: objc.id, text: []const u8, status_tone: hotkey_status.Tone) void {
+    const getObj = objc.objcSend(fn (objc.id, objc.SEL) callconv(.c) objc.id);
+    const getClassObj = objc.objcSend(fn (objc.Class, objc.SEL) callconv(.c) objc.id);
+    const setObj = objc.objcSend(fn (objc.id, objc.SEL, objc.id) callconv(.c) void);
+    const regular = getObj(field, objc.sel("font")) orelse return;
+    const pointSize = objc.objcSend(fn (objc.id, objc.SEL) callconv(.c) f64);
+    const size = pointSize(regular, objc.sel("pointSize"));
+    const NSFont = objc.getClass("NSFont");
+    const boldOf = objc.objcSend(fn (objc.Class, objc.SEL, f64) callconv(.c) objc.id);
+    const bold = boldOf(NSFont, objc.sel("boldSystemFontOfSize:"), size) orelse regular;
+    const color = getClassObj(objc.getClass("NSColor"), objc.sel(switch (status_tone) {
+        .problem => "systemRedColor",
+        .notice => "labelColor",
+    })) orelse return;
+    const paragraph = getClassObj(objc.getClass("NSMutableParagraphStyle"), objc.sel("new")) orelse return;
+    const setAlign = objc.objcSend(fn (objc.id, objc.SEL, c_long) callconv(.c) void);
+    setAlign(paragraph, objc.sel("setAlignment:"), 1); // NSTextAlignmentCenter
+
+    const alloc = objc.objcSend(fn (objc.Class, objc.SEL) callconv(.c) objc.id);
+    const raw = alloc(objc.getClass("NSMutableAttributedString"), objc.sel("alloc")) orelse return;
+    const initStr = objc.objcSend(fn (objc.id, objc.SEL, objc.id) callconv(.c) objc.id);
+    const attributed = initStr(raw, objc.sel("initWithString:"), nsStringFromSlice(text)) orelse return;
+    const Range = extern struct { location: usize, length: usize };
+    const addAttr = objc.objcSend(fn (objc.id, objc.SEL, objc.id, objc.id, Range) callconv(.c) void);
+    const whole: Range = .{ .location = 0, .length = std.unicode.calcUtf16LeLen(text) catch text.len };
+    addAttr(attributed, objc.sel("addAttribute:value:range:"), nsStringFromSlice("NSFont"), regular, whole);
+    addAttr(attributed, objc.sel("addAttribute:value:range:"), nsStringFromSlice("NSColor"), color, whole);
+    addAttr(attributed, objc.sel("addAttribute:value:range:"), nsStringFromSlice("NSParagraphStyle"), paragraph, whole);
+    var offset: usize = 0;
+    var lines = std.mem.splitScalar(u8, text, '\n');
+    while (lines.next()) |line| {
+        const styled = hotkey_status.styledLine(line);
+        if (styled.strong.len > 0) {
+            const start = offset + (std.unicode.calcUtf16LeLen(styled.plain) catch styled.plain.len);
+            const len = std.unicode.calcUtf16LeLen(styled.strong) catch styled.strong.len;
+            addAttr(attributed, objc.sel("addAttribute:value:range:"), nsStringFromSlice("NSFont"), bold, .{ .location = start, .length = len });
+        }
+        offset += (std.unicode.calcUtf16LeLen(line) catch line.len) + 1;
+    }
+    setObj(field, objc.sel("setAttributedStringValue:"), attributed);
+    const release = objc.objcSend(fn (objc.id, objc.SEL) callconv(.c) void);
+    release(attributed, objc.sel("release"));
+    release(paragraph, objc.sel("release"));
+}
+
 /// #869 — 캡처 창의 primary (버튼 · Return) 를 **창을 닫지 않고** 처리했는가. 키 이름 도구가
 /// 이 길이다: 그 자리에서 복사하고 다음 키를 기다린다. false 면 호출자가 예전대로 창을 닫는다.
 fn promptAcceptedInPlace() bool {
@@ -391,8 +439,7 @@ fn setPromptStatusText(text: []const u8) void {
     prompt_shown_status_len = @min(text.len, prompt_shown_status_buf.len);
     @memcpy(prompt_shown_status_buf[0..prompt_shown_status_len], text[0..prompt_shown_status_len]);
     if (prompt_status == null) return;
-    const set = objc.objcSend(fn (objc.id, objc.SEL, objc.id) callconv(.c) void);
-    set(prompt_status, objc.sel("setStringValue:"), nsStringFromSlice(text));
+    setStatusFieldText(prompt_status, text, prompt_shown_tone);
     const redraw = objc.objcSend(fn (objc.id, objc.SEL, bool) callconv(.c) void);
     redraw(prompt_status, objc.sel("setNeedsDisplay:"), true);
 }
@@ -950,8 +997,8 @@ const StatusFieldMeasurer = struct {
     field: objc.id,
 
     fn sizeAt(self: StatusFieldMeasurer, text: []const u8, width: f64) NSAlertSize {
-        const setStr = objc.objcSend(fn (objc.id, objc.SEL, objc.id) callconv(.c) void);
-        setStr(self.field, objc.sel("setStringValue:"), nsStringFromSlice(text));
+        // #919 — 그릴 때와 같은 서식 (이름만 굵게) 으로 잰다.
+        setStatusFieldText(self.field, text, .notice);
         const getObj = objc.objcSend(fn (objc.id, objc.SEL) callconv(.c) objc.id);
         const cell = getObj(self.field, objc.sel("cell")) orelse return .{ .w = 0, .h = 0 };
         const cellSize = objc.objcSend(fn (objc.id, objc.SEL, NSAlertRect) callconv(.c) NSAlertSize);

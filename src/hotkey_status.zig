@@ -26,6 +26,10 @@ pub const HotkeyValidation = union(enum) {
     modifiers_held,
     /// #869 — 키 이름 도구. 방금 이름을 복사했다. 창은 닫히지 않는다.
     copied,
+    /// #919 — 키 이름 도구. 누른 키가 TildaZ 설정에 이미 쓰이고 있다. 글자는 `usedText` 가 만든 것이고
+    /// 호출자의 버퍼에 산다 — 창이 문구를 그리는 동안 살아 있어야 한다. 판정이 아니라 사실이라 안내
+    /// (`notice`) 이고, 이름은 그대로 복사할 수 있다.
+    used: []const u8,
 };
 
 /// #869 — 캡처 창을 무엇에 쓰는가. 받는 키 · 상태 문구 후보 · 버튼 글자가 이것으로 갈린다.
@@ -39,7 +43,7 @@ pub const Purpose = enum {
 /// 이 결과에서 primary 버튼 (`Create` · `Copy`) 을 누를 수 있는가. 세 OS 가 같은 판정을 쓴다.
 pub fn accepts(result: HotkeyValidation) bool {
     return switch (result) {
-        .available => true,
+        .available, .used => true,
         .duplicate, .check_failed, .unsupported_key, .modifiers_held => false,
         // 복사한 이름은 그대로 남아 있다 — 다시 눌러도 된다.
         .copied => true,
@@ -53,7 +57,7 @@ pub const Tone = enum { notice, problem };
 
 pub fn tone(result: HotkeyValidation) Tone {
     return switch (result) {
-        .available, .copied, .modifiers_held => .notice,
+        .available, .copied, .modifiers_held, .used => .notice,
         .duplicate, .check_failed, .unsupported_key => .problem,
     };
 }
@@ -121,6 +125,7 @@ pub fn message(buf: []u8, result: HotkeyValidation) []const u8 {
         .unsupported_key => messages.key_tool_unsupported_msg,
         .modifiers_held => messages.key_tool_modifiers_held_msg,
         .copied => messages.key_tool_copied_msg,
+        .used => |text| text,
     };
 }
 
@@ -137,11 +142,125 @@ pub const candidates: [2 + max_index + 1][]const u8 = blk: {
     break :blk final;
 };
 
-/// #869 — 키 이름 도구의 상태 문구 전부.
+/// #919 — 한 키의 쓰임 하나. 같은 쓰임 (같은 액션 · 또는 전역 hotkey) 의 인스턴스 번호를 묶는다.
+pub const UsedGroup = struct {
+    /// 오름차순 인스턴스 번호.
+    indices: []const u32,
+    /// config 에 적는 액션 이름 (`new_tab`), 또는 `messages.key_tool_used_hotkey_name`.
+    name: []const u8,
+};
+
+/// 보여 주는 쓰임의 상한. 넘는 것은 개수만 적는다 — 상태 칸의 높이를 미리 잡아야 해서다 (`fit`).
+pub const max_used_groups = 3;
+
+/// 쓰임마다 한 줄 (`TildaZ 0, 1: new_tab`) 을 `\n` 으로 잇는다. 버퍼가 모자라면 잘린 글자다
+/// (호출자는 `max_used_text` 만큼 준다).
+pub fn usedText(buf: []u8, groups: []const UsedGroup) []const u8 {
+    var w: Appender = .{ .buf = buf };
+    const shown = @min(groups.len, max_used_groups);
+    for (groups[0..shown], 0..) |group, gi| {
+        if (gi > 0) w.add("\n");
+        w.add(messages.key_tool_used_instance);
+        for (group.indices, 0..) |index, ii| {
+            if (ii > 0) w.add(", ");
+            w.addNumber(index);
+        }
+        w.add(messages.key_tool_used_sep);
+        w.add(group.name);
+    }
+    if (groups.len > shown) {
+        var more: [32]u8 = undefined;
+        w.add(std.fmt.bufPrint(&more, messages.key_tool_used_more_format, .{groups.len - shown}) catch "");
+    }
+    return buf[0..w.len];
+}
+
+/// #919 — 상태 줄 한 줄을 그릴 조각으로 나눈다. 쓰임 줄 (`TildaZ 0, 1: new_tab and 2 more`) 은
+/// 이름만 굵게 그린다 — `plain` (`TildaZ 0, 1: `) · `strong` (`new_tab`) · `tail` (` and 2 more`).
+/// 다른 문구는 통째로 `plain` 이다. 세 OS 의 그리기와 측정이 모두 이것을 쓴다 — 잰 것과 그린 것이
+/// 같아야 창 크기가 맞는다.
+pub const StyledLine = struct {
+    plain: []const u8,
+    strong: []const u8 = "",
+    tail: []const u8 = "",
+};
+
+pub fn styledLine(line: []const u8) StyledLine {
+    const prefix = messages.key_tool_used_instance;
+    if (!std.mem.startsWith(u8, line, prefix)) return .{ .plain = line };
+    const sep = std.mem.indexOf(u8, line, messages.key_tool_used_sep) orelse return .{ .plain = line };
+    // 번호 자리에는 숫자 · 쉼표 · 공백만 온다 — 다른 문구를 쓰임 줄로 잘못 읽지 않는다.
+    for (line[prefix.len..sep]) |c| {
+        if (!std.ascii.isDigit(c) and c != ',' and c != ' ') return .{ .plain = line };
+    }
+    const name_start = sep + messages.key_tool_used_sep.len;
+    // 이름에는 공백이 없다 (config 이름) — 공백부터는 `and N more` 다.
+    const name_end = std.mem.indexOfScalarPos(u8, line, name_start, ' ') orelse line.len;
+    return .{ .plain = line[0..name_start], .strong = line[name_start..name_end], .tail = line[name_end..] };
+}
+
+const Appender = struct {
+    buf: []u8,
+    len: usize = 0,
+
+    fn add(self: *Appender, text: []const u8) void {
+        const n = @min(text.len, self.buf.len - self.len);
+        @memcpy(self.buf[self.len..][0..n], text[0..n]);
+        self.len += n;
+    }
+
+    fn addNumber(self: *Appender, value: u32) void {
+        var digits: [10]u8 = undefined;
+        self.add(std.fmt.bufPrint(&digits, "{d}", .{value}) catch return);
+    }
+};
+
+/// 가장 긴 액션 이름. `key_tool.zig` 의 테스트가 `KeyAction` 전부와 견준다 (이 모듈은 config 를 모른다).
+pub const longest_action_name = "fullscreen_workarea";
+
+/// `usedText` 가 낼 수 있는 가장 긴 글자의 상한. 버퍼 크기다.
+pub const max_used_text = 256;
+
+/// 쓰임 문구 중 가장 긴 두 경우. 한 인스턴스는 전역 hotkey 하나와 `[keys]` 액션 하나에만 걸리므로
+/// 번호는 모두 합쳐 `2 × (max_index + 1)` 개를 넘지 못한다. 줄은 늘 셋 이하다.
+/// - 쓰임이 셋: 번호 스물이 모두 보인다.
+/// - 쓰임이 넷 이상: 숨은 쓰임마다 번호가 하나 이상 빠지고 셋째 줄 끝에 "and N more" 가 붙는다.
+fn worstUsedTexts() [2][]const u8 {
+    const all = [_]u32{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 };
+    const name = longest_action_name;
+    const three = [_]UsedGroup{
+        .{ .indices = &all, .name = messages.key_tool_used_hotkey_name },
+        .{ .indices = all[0..5], .name = name },
+        .{ .indices = all[5..], .name = name },
+    };
+    const four = [_]UsedGroup{
+        .{ .indices = &all, .name = messages.key_tool_used_hotkey_name },
+        .{ .indices = all[0..5], .name = name },
+        .{ .indices = all[5..9], .name = name },
+        .{ .indices = all[9..], .name = name },
+    };
+    var out: [2][]const u8 = undefined;
+    for ([_][]const UsedGroup{ &three, &four }, 0..) |groups, i| {
+        var buf: [max_used_text]u8 = undefined;
+        const text = usedText(&buf, groups);
+        const copy: [text.len]u8 = text[0..text.len].*;
+        out[i] = &copy;
+    }
+    return out;
+}
+
+const worst_used = blk: {
+    @setEvalBranchQuota(20_000);
+    break :blk worstUsedTexts();
+};
+
+/// #869 — 키 이름 도구의 상태 문구 전부. 쓰임 문구 (#919) 는 가장 긴 것을 넣는다.
 pub const identify_candidates = [_][]const u8{
     messages.key_tool_unsupported_msg,
     messages.key_tool_modifiers_held_msg,
     messages.key_tool_copied_msg,
+    worst_used[0],
+    worst_used[1],
 };
 
 pub fn candidatesFor(purpose: Purpose) []const []const u8 {
@@ -223,6 +342,50 @@ test "#869 identify candidates cover every status message the key tool can show"
     try std.testing.expect(!accepts(.check_failed));
     try std.testing.expectEqualStrings("Copy", primaryLabel(.identify));
     try std.testing.expectEqualStrings("Create", primaryLabel(.new_instance));
+}
+
+test "#919 used text groups instances and caps the list" {
+    var buf: [max_used_text]u8 = undefined;
+    const a = [_]u32{ 0, 1 };
+    const b = [_]u32{2};
+    try std.testing.expectEqualStrings(
+        "TildaZ 0, 1: new_tab\nTildaZ 2: hotkey",
+        usedText(&buf, &.{ .{ .indices = &a, .name = "new_tab" }, .{ .indices = &b, .name = "hotkey" } }),
+    );
+    const groups = [_]UsedGroup{
+        .{ .indices = &b, .name = "hotkey" },
+        .{ .indices = &a, .name = "copy" },
+        .{ .indices = &b, .name = "paste" },
+        .{ .indices = &a, .name = "quit" },
+        .{ .indices = &b, .name = "find" },
+    };
+    try std.testing.expectEqualStrings(
+        "TildaZ 2: hotkey\nTildaZ 0, 1: copy\nTildaZ 2: paste and 2 more",
+        usedText(&buf, &groups),
+    );
+    try std.testing.expectEqual(Tone.notice, tone(.{ .used = "x" }));
+    try std.testing.expect(accepts(.{ .used = "x" }));
+    // 상한 버퍼 안에 든다 — 잘리지 않았다.
+    for (worst_used) |text| {
+        try std.testing.expect(text.len < max_used_text);
+        try std.testing.expectEqual(@as(usize, max_used_groups - 1), std.mem.count(u8, text, "\n"));
+    }
+}
+
+test "#919 styled line bolds only the name of a usage line" {
+    const l = styledLine("TildaZ 0, 1: paste and 2 more");
+    try std.testing.expectEqualStrings("TildaZ 0, 1: ", l.plain);
+    try std.testing.expectEqualStrings("paste", l.strong);
+    try std.testing.expectEqualStrings(" and 2 more", l.tail);
+    const h = styledLine("TildaZ 2: hotkey");
+    try std.testing.expectEqualStrings("hotkey", h.strong);
+    try std.testing.expectEqualStrings("", h.tail);
+    // 다른 문구는 그대로다.
+    for ([_][]const u8{ messages.key_tool_copied_msg, messages.key_tool_modifiers_held_msg, "Already used by TildaZ 3.", "TildaZ x: y" }) |text| {
+        const o = styledLine(text);
+        try std.testing.expectEqualStrings(text, o.plain);
+        try std.testing.expectEqualStrings("", o.strong);
+    }
 }
 
 test "#869 Enter · Esc · Backspace operate the tool only without a modifier" {

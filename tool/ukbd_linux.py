@@ -43,6 +43,8 @@ KEYS = {
     "Escape": 1, "Return": 28, "Space": 57, "Tab": 15,
     "LeftCtrl": 29, "LeftShift": 42, "LeftAlt": 56, "LeftMeta": 125,
     "a": 30, "t": 20, "w": 17, "q": 16,
+    # #919 — Key Identifier Tool 의 쓰임 줄 실기.
+    "k": 37, "y": 21, "j": 36,
     # #693 — 전역 hotkey 가 받는 글자 아닌 키.
     "PageUp": 104, "PageDown": 109, "Left": 105, "Right": 106, "Up": 103, "Down": 108,
     # #760 — Shift 와 함께 누른 기호 (`ctrl+shift+]`) 의 데스크톱 등록 실기.

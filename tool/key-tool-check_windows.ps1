@@ -312,7 +312,9 @@ function Run-ToolCases([IntPtr]$d) {
     Down $VK.Shift; $s = Dlg $d
     Record 'A4' 'Ctrl 을 누른 채 Shift' '칸 ctrl+shift' (Say $s) ($s.field -eq 'ctrl+shift')
     Down $VK.T; Up $VK.T; $s = Dlg $d
-    Record 'A5' '그 상태에서 T' '칸 ctrl+shift+t · 상태 비움 · Copy 활성' (Say $s) ($s.field -eq 'ctrl+shift+t' -and $s.status -eq '' -and $s.okOn)
+    # #919 — 기본 단축키라 쓰임 줄이 붙는다. 도구는 config 파일이 있는 인스턴스만 본다.
+    $usedA5 = if (Test-Path (Join-Path $script:AppDir 'config_0.toml')) { 'TildaZ 0: new_tab' } else { '' }
+    Record 'A5' '그 상태에서 T' "칸 ctrl+shift+t · 상태 '$usedA5' (본문 색) · Copy 활성" (Say $s) ($s.field -eq 'ctrl+shift+t' -and $s.status -eq $usedA5 -and $s.red -eq 0 -and $s.okOn)
     Up $VK.Shift; Up $VK.Ctrl; $s = Dlg $d
     Record 'A6' '수식키를 뗀다' '칸 ctrl+shift+t 그대로' (Say $s) ($s.field -eq 'ctrl+shift+t' -and $s.okOn)
 
