@@ -3193,13 +3193,14 @@ GitHub 이 **OS 최신 2 개 버전만** 지원하므로 핀은 주기적으로 
 6. Actions가 초록불이면 GitHub Release가 자동 생성돼요.
 7. 정식 버전이면 같은 워크플로가 이어서 AUR `tildaz-bin` 과 Homebrew cask 를 새 판으로 고쳐 push 해요 (아래 절).
 8. **발행 뒤 AUR 과 Homebrew 가 새 판인지 확인해요** ([#921](https://github.com/ensky0/tildaz/issues/921)). 워크플로가 초록불이어도 봐요.
-   Homebrew 를 고치는 곳이 없던 동안 cask 가 v0.10.7 에 두 달 가까이 멈춰 있었는데, 아무도 몰랐어요.
+   Homebrew 를 고치는 곳이 없던 동안 cask 가 v0.10.7 (2026-10-28) 에서 6주 넘게 멈춰 있었는데, 아무도 몰랐어요.
 
    ```sh
-   curl -fsSL 'https://aur.archlinux.org/cgit/aur.git/plain/.SRCINFO?h=tildaz-bin' | grep -E 'pkgver|sha256sums'
+   A=$(mktemp -d); git clone -q --depth 1 https://aur.archlinux.org/tildaz-bin.git "$A" && grep -E 'pkgver|sha256sums' "$A/.SRCINFO"
    gh api repos/ensky0/homebrew-tildaz/contents/Casks/tildaz.rb --jq .content | base64 -d | grep -E '^  (version|sha256)'
    ```
 
+   AUR 은 git 을 직접 받아 봐요. 웹 페이지 (cgit · RPC) 는 늦게 바뀌어요 — v0.11.2 때 push 뒤 몇 분 동안 0.11.1 을 보였어요.
    판이 새 판이고 sha256 이 Release 의 `.sha256` (`tildaz-vX.Y.Z-linux-x86_64.tar.gz.sha256` · `tildaz-vX.Y.Z-macos.dmg.sha256`) 과 같아야 해요.
 
 ## AUR `tildaz-bin` — 릴리즈가 나가면 CI 가 고쳐요 ([#862](https://github.com/ensky0/tildaz/issues/862))
