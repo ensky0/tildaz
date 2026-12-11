@@ -210,5 +210,6 @@ test "#919 a key is grouped by use across instances" {
         );
     }
     try std.testing.expectEqualStrings("TildaZ 0: hotkey", usedText(&buf, &usage, "f1").?);
-    try std.testing.expect(usedText(&buf, &usage, "ctrl+shift+f12") == null);
+    // 세 OS 기본값 어디에도 없는 키 — ctrl+shift+f12 는 Linux · Windows 의 dump_perf 라 못 쓴다.
+    try std.testing.expect(usedText(&buf, &usage, "ctrl+shift+j") == null);
 }
