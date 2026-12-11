@@ -117,9 +117,9 @@ Or download a package from
 | Platform | Artifact | Notes |
 |---|---|---|
 | Linux (any distro) — portable | `tildaz-vX.Y.Z-linux-{x86_64,aarch64}.tar.gz` | Extract, then run `./install.sh --release`. It adds the `.desktop` file, the icon, and the GNOME and Cinnamon Shell extensions under `~/.local/share`, plus a `~/.local/bin/tildaz` link. The binary stays in the extracted directory. |
+| Linux AppImage — single file | `TildaZ-X.Y.Z-{x86_64,aarch64}.AppImage` | `chmod +x TildaZ-*.AppImage && ./TildaZ-*.AppImage` — runs on any glibc 2.28+ system. |
 | Linux Debian / Ubuntu | `tildaz_X.Y.Z-1_{amd64,arm64}.deb` | `sudo dpkg -i tildaz_*.deb` (or open with the Software app). |
 | Linux Fedora / RHEL / openSUSE | `tildaz-X.Y.Z-1.{x86_64,aarch64}.rpm` | `sudo dnf install ./tildaz-*.rpm` (or `rpm -Uvh`). |
-| Linux distro-independent — single file | `TildaZ-X.Y.Z-{x86_64,aarch64}.AppImage` | `chmod +x TildaZ-*.AppImage && ./TildaZ-*.AppImage` — runs on any glibc 2.28+ system. |
 | Linux Arch / Manjaro / EndeavourOS / Arch Linux ARM | `tildaz-X.Y.Z-1-<x86_64\|aarch64>.pkg.tar.zst` | `sudo pacman -U tildaz-*.pkg.tar.zst`. Or install [`tildaz-bin`](https://aur.archlinux.org/packages/tildaz-bin) from the AUR (x86_64 / aarch64), e.g. `yay -S tildaz-bin`. |
 | macOS 15+ universal | `tildaz-vX.Y.Z-macos.dmg` | Drag `TildaZ.app` into Applications. Apple Silicon and Intel are both included. Or install it with Homebrew: `brew install --cask ensky0/tildaz/tildaz`. |
 | Windows 10 1809+ x64 | `tildaz-vX.Y.Z-win-x64.zip` | Unzip anywhere, keep the `_internal` folder next to `tildaz.exe`, and run `tildaz.exe`. 1809 (build 17763) is the minimum of the bundled ConPTY runtime; tested on Windows 11. |
