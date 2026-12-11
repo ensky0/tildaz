@@ -20,3 +20,5 @@ Internal changes belong in neither.
 ## Upgrade notes
 
 ## Body candidates
+
+- On Windows, TildaZ starts right after you sign in. It no longer waits behind other startup apps ([#917](https://github.com/ensky0/tildaz/issues/917)).
