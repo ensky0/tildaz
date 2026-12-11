@@ -61,9 +61,45 @@ jobs:
         with:
           fetch-depth: 1
 
+      # #923 — 문서 · CI 설정만 바뀐 PR 은 아래 빌드 · 테스트를 건너뛴다. 잡은 그대로 떠서
+      # 통과로 끝난다 — main 의 필수 검사가 세 verify 라, 잡을 아예 안 띄우면 (`paths-ignore`)
+      # 결과가 끝내 오지 않아 머지가 막힌다. 잡에 `if` 를 거는 것도 피한다 — 건너뛴 matrix 잡은
+      # 이름이 펼쳐지지 않아 필수 검사 이름과 어긋날 수 있다.
+      #
+      # 판정: base 와 checkout 한 merge 커밋의 트리를 견준다 (두 트리만 보면 되어 이력이 필요 없다).
+      # 모든 파일이 아래 목록 안이면 건너뛰고, 하나라도 밖이면 다 돈다 — 목록을 빠뜨려도 더 도는
+      # 쪽으로만 틀린다. push (main) 는 늘 다 돈다 — 캐시를 채우는 자리다 (#652).
+      - name: Decide whether code changed
+        id: changes
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "${{ github.event_name }}" != "pull_request" ]]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"; echo "not a pull request — full run"; exit 0
+          fi
+          git fetch -q --depth=1 origin "$BASE_SHA"
+          files="$(git diff --name-only "$BASE_SHA" HEAD)"
+          printf '%s\n' "$files"
+          code=false
+          while IFS= read -r f; do
+            [[ -z "$f" ]] && continue
+            case "$f" in
+              .github/workflows/pr-verify.yml) code=true ;;
+              *.md|docs/*|dist/release-notes/*|.github/workflows/*) ;;
+              *) code=true ;;
+            esac
+          done <<< "$files"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          if [[ "$code" == "false" ]]; then
+            echo "::notice::only docs / CI settings changed — build and test skipped (#923)"
+          fi
+
       # zig 버전은 `build.zig.zon` 한 곳 — action 이 읽는다 (#607 ②). fetch 는 action 이 재시도로 돈다
       # (ziglang.org · GitHub tarball 의 일시적 HTTP 실패).
       - uses: ./.github/actions/setup-zig
+        if: steps.changes.outputs.code == 'true'
         with:
           fetch: 'true'
 
@@ -74,6 +110,7 @@ jobs:
       # 캐시되므로, 패치를 고치면 옛 패치가 얹힌 소스가 되살아나 빌드가 멈춘다
       # (`build/vendor_patch.zig` 는 원본도 적용본도 아니면 멈춘다).
       - name: Cache fetched dependencies
+        if: steps.changes.outputs.code == 'true'
         uses: actions/cache@v6
         with:
           path: zig-pkg
@@ -87,6 +124,7 @@ jobs:
       # 온다. zig 캐시는 내용 해시 기반이라 우리 소스만 바뀌면 의존성 오브젝트는 그대로
       # 재사용된다. 오래된 항목은 GitHub 이 LRU 로 치운다.
       - name: Cache zig build outputs
+        if: steps.changes.outputs.code == 'true'
         uses: actions/cache@v6
         with:
           # 로컬 · 글로벌 두 폴더 (#889 — 같은 폴더면 zig 빌드 실행기가 죽는다. action 파일 머리).
@@ -106,13 +144,13 @@ jobs:
       # 회귀가 이 workflow 의 주된 존재 이유이고, native 빌드보다 빠르다. platform 과
       # 무관하므로 linux 에서만.
       - name: Compile-only verify (6 targets)
-        if: matrix.name == 'linux'
+        if: matrix.name == 'linux' && steps.changes.outputs.code == 'true'
         run: zig build check
 
       # #583 B19 — fmt 어긋남이 main 에 들어와도 CI 가 잡지 못했다 (세 파일이 걸린 채 머지됐다).
       # `zig fmt --check` 는 수정하지 않고 어긋난 파일 이름만 내고 실패한다.
       - name: Format check
-        if: matrix.name == 'linux'
+        if: matrix.name == 'linux' && steps.changes.outputs.code == 'true'
         run: zig fmt --check src/ build.zig
 
       # 로컬 검증이 이 플래그로 돌므로 CI 도 같은 조합을 본다 — 기본값과 codegen 이
@@ -126,16 +164,18 @@ jobs:
       # 20~53초). 기본 CPU 로 고정하면 어느 러너가 와도 캐시가 맞는다. 릴리즈도 `-Dtarget` 을 명시해
       # 기본 CPU 로 빌드하므로 검증 대상이 릴리즈와 같아진다.
       - name: Build (simd)
+        if: steps.changes.outputs.code == 'true'
         shell: bash
         run: zig build -Dsimd=true -Dcpu=baseline --summary all
 
       - name: Test
+        if: steps.changes.outputs.code == 'true'
         shell: bash
         run: zig build test -Dcpu=baseline --summary all
 
       # 캐시 전략은 크기가 정한다. #652 본문의 "1.0 GB" 는 로컬 추정이었는데 실제로는
       # 훨씬 작았다 (macOS 로컬 137 MB). OS 마다 다르므로 각 잡에서 찍어 둔다.
       - name: Report zig cache size
-        if: ${{ always() }}
+        if: ${{ always() && steps.changes.outputs.code == 'true' }}
         shell: bash
         run: du -sh .zig-cache .zig-global-cache 2>/dev/null || echo "(no zig cache)"
