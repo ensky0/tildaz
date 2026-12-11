@@ -3229,3 +3229,4 @@ median 약 1.8 ms · p95 약 6.3 ms 로 같다. 값과 절차는 #839 의 정식
 
 *마지막 업데이트: 2026-07-18 (#282 XDG base directory·perf clock 정합).
 이 문서는 living document — 코드 변경할 때 같은 커밋 안에서 update.*
+
