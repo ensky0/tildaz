@@ -2113,12 +2113,27 @@ pub const Renderer = struct {
                 .max_width = prompt_status_width,
                 .measure = status_measure,
             };
+            const status_color = switch (self.dialog_prompt_status_tone) {
+                .problem => dialog_status_problem_color,
+                .notice => dialog_text_color,
+            };
+            // #919 — 쓰임 줄 (`TildaZ 0: new_tab`) 은 이름만 굵게 그린다 (`hotkey_status.styledLine`
+            // — 세 OS 공통 규칙). 다른 문구는 통째로 `plain` 이라 예전과 같다.
+            const bold_measure = self.dialogButtonMeasure();
             while (status_lines.next()) |line| {
-                const line_x = text_x + @divTrunc(inner_w - status_measure.width(line), 2);
-                self.drawDialogTextLine(self.dialogFont(), .regular, memory, buffer_w, buffer_h, stride, line_x, text_y + ascent, line, switch (self.dialog_prompt_status_tone) {
-                    .problem => dialog_status_problem_color,
-                    .notice => dialog_text_color,
-                });
+                const styled = hotkey_status.styledLine(line);
+                const plain_w = status_measure.width(styled.plain);
+                const strong_w = bold_measure.width(styled.strong);
+                const line_w = plain_w + strong_w + status_measure.width(styled.tail);
+                const line_x = text_x + @divTrunc(inner_w - line_w, 2);
+                const base_y = text_y + ascent;
+                self.drawDialogTextLine(self.dialogFont(), .regular, memory, buffer_w, buffer_h, stride, line_x, base_y, styled.plain, status_color);
+                if (styled.strong.len > 0) {
+                    self.drawDialogTextLine(self.dialogFont(), .bold, memory, buffer_w, buffer_h, stride, line_x + plain_w, base_y, styled.strong, status_color);
+                }
+                if (styled.tail.len > 0) {
+                    self.drawDialogTextLine(self.dialogFont(), .regular, memory, buffer_w, buffer_h, stride, line_x + plain_w + strong_w, base_y, styled.tail, status_color);
+                }
                 text_y += ch;
             }
         }

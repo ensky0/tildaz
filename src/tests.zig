@@ -36,6 +36,7 @@ test "aggregate root imports every common and native-host test module" {
     _ = @import("input_policy.zig");
     _ = @import("instance_context.zig");
     _ = @import("instances.zig");
+    _ = @import("key_tool.zig");
     _ = @import("key_encode.zig");
     _ = @import("local_hostname.zig");
     _ = @import("link.zig");

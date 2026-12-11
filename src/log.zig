@@ -292,7 +292,17 @@ pub fn logOutputWakeInstalled() void {
 /// `field` 는 칸의 글자, `kind` 는 그 글자의 종류 (`hotkey_status.FieldKind`), `status` 는 상태
 /// 줄, `tone` 은 그 색 (`notice` · `problem`), `accept` 는 primary 버튼을 누를 수 있는가다.
 pub fn logPromptState(field: []const u8, kind: []const u8, status: []const u8, tone: []const u8, accept: bool) void {
-    appendLineVerbose("dialog", "prompt state field=\"{s}\" kind={s} status=\"{s}\" tone={s} accept={}", .{ field, kind, status, tone, accept });
+    // #919 — 상태 문구가 여러 줄일 수 있다 (쓰임 줄). 로그는 한 줄이어야 검사 도구가 읽으니 줄바꿈을
+    // ` / ` 로 적는다.
+    var flat_buf: [512]u8 = undefined;
+    var n: usize = 0;
+    for (status) |c| {
+        const piece: []const u8 = if (c == '\n') " / " else &.{c};
+        if (n + piece.len > flat_buf.len) break;
+        @memcpy(flat_buf[n..][0..piece.len], piece);
+        n += piece.len;
+    }
+    appendLineVerbose("dialog", "prompt state field=\"{s}\" kind={s} status=\"{s}\" tone={s} accept={}", .{ field, kind, flat_buf[0..n], tone, accept });
 }
 
 pub fn logDisplayTiming(refresh_hz: f64) void {

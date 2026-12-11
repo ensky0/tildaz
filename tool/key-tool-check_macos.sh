@@ -334,8 +334,11 @@ cmd_menu() {
     # A18 — 도구가 뜬 동안 전역 hotkey 는 창을 숨기지 않고 칸에 잡힌다.
     local hk; hk=$(sed -n 's/^hotkey *= *"\(.*\)"/\1/p' "$CFGDIR/config_0.toml" | head -1 | tr 'A-Z' 'a-z')
     mark; snd "$hk"; sleep 0.5
-    want "A18 전역 hotkey ($hk) 가 칸에 잡힌다" "$hk" name true -
+    # #919 — 쓰이는 키에는 그 쓰임이 붙는다 (본문 색 · Copy 는 그대로 된다). 줄바꿈은 로그에서 ` / ` 다.
+    want "A18 전역 hotkey ($hk) 가 칸에 잡힌다 · 쓰임 줄 (#919)" "$hk" name true notice "TildaZ 0: hotkey"
     if since | grep -q '\[toggle\]'; then no "A18 터미널이 숨지 않는다 — toggle 로그가 있다"; else ok "A18 터미널이 숨지 않는다"; fi
+    mark; snd cmd+t; sleep 0.3
+    want "U1 [keys] 의 키 (⌘T) → 쓰임 줄 (#919)" "cmd+t" name true notice "TildaZ 0: new_tab"
 
     mark; snd ctrl+shift+equal; sleep 0.3
     if "$MI" button "$WPID" Copy >/dev/null; then

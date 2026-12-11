@@ -735,6 +735,16 @@ fn hotkeyTextFromContent(allocator: std.mem.Allocator, content: []const u8, path
     return allocator.dupe(u8, config.hotkeyTextOrDefault(&parsed.value, index));
 }
 
+/// #919 — 그 인스턴스가 쓰는 `[keys]` 바인딩. 파일이 없거나 못 읽거나 문법이 깨졌으면 기본
+/// 바인딩이다 — 그 인스턴스도 그렇게 돈다 (#620 · #758).
+pub fn configKeyBindings(rt: Runtime, allocator: std.mem.Allocator, index: u32) !config.KeyBindingList {
+    const path = try paths.configPathFor(rt, allocator, index);
+    defer allocator.free(path);
+    const content = (try readConfigContent(rt, allocator, path)) orelse return config.Config.defaultKeyBindingList();
+    defer allocator.free(content);
+    return config.Config.keyBindingsFromContent(allocator, content);
+}
+
 pub fn hotkeyOwner(rt: Runtime, allocator: std.mem.Allocator, indices: []const u32, candidate: config.Hotkey) !?u32 {
     for (indices) |index| {
         // #719 · #758 — 그 인스턴스가 실제로 쓰는 키와 견준다. 못 읽거나 문법이 깨진 파일은 그 번호의

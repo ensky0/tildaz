@@ -5,7 +5,8 @@
 > will differ from this page — the `…` menu and your config file show your actual keys.
 >
 > **Not sure what a key is called?** Open **Key Identifier Tool** from the `…` menu, or run
-> `tildaz --key`. Press the key and it shows the name to write in your config.
+> `tildaz --key`. Press the key and it shows the name to write in your config,
+> and where that key is already used.
 
 | Action | Linux · Windows | macOS |
 |--------|-----------------|-------|

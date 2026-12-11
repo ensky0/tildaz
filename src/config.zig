@@ -3871,6 +3871,36 @@ fn copyInto(buf: []u8, text: []const u8) []const u8 {
 /// 액션 25 개 × 대개 1~2 개. 넉넉히 잡아 할당을 없앤다 (`font_families` 와 같은 방식).
 pub const MAX_KEY_BINDINGS = 64;
 
+/// #919 — 한 인스턴스의 바인딩 사본. `Config` 전체를 들고 다니지 않으려고 둔다.
+pub const KeyBindingList = struct {
+    items: [MAX_KEY_BINDINGS]KeyBinding = undefined,
+    len: usize = 0,
+
+    pub fn fromConfig(config: *const Config) KeyBindingList {
+        var list: KeyBindingList = .{};
+        const count: usize = config.key_binding_count;
+        @memcpy(list.items[0..count], config.key_bindings[0..count]);
+        list.len = count;
+        return list;
+    }
+
+    pub fn slice(self: *const KeyBindingList) []const KeyBinding {
+        return self.items[0..self.len];
+    }
+};
+
+/// #919 — Key Identifier Tool 이 보여 준 이름 (`ctrl+shift+t`) 이 이 바인딩들에서 무엇에 쓰이는가.
+/// config 를 읽을 때의 중복 판정 (`bindingWithHotkey`) 과 같게 **풀린 조합**으로 견준다 — 같은
+/// 키를 다르게 적어도 (`=` · `plus`) 같은 조합이면 맞는다.
+pub fn actionForKeyName(bindings: []const KeyBinding, name: []const u8) ?KeyAction {
+    const parsed = switch (parseHotkeyString(name, .app_binding)) {
+        .ok => |v| v,
+        else => return null,
+    };
+    const b = bindingWithHotkey(bindings, Hotkey.fromParsed(parsed)) orelse return null;
+    return b.action;
+}
+
 pub const Config = struct {
     /// #501 — config 를 읽지 못하거나 만들지 못한 사실. **fatal 이 아니다** — 시작을
     /// 거부하면 사용자가 스스로 잠긴다 (config 를 고칠 터미널이 tildaz 뿐일 수 있다).
@@ -4159,6 +4189,36 @@ pub const Config = struct {
             }
         }
         config.key_binding_count = @intCast(count);
+    }
+
+    /// #919 — 다른 인스턴스 config 의 `[keys]` 만 읽는다 (Key Identifier Tool 이 "이 키는 어디에 쓰이나"
+    /// 를 보여 주려고 부른다). 앱이 쓰는 것과 같은 규칙 (`parseKeys`) 으로 읽어 실제로 먹는 키와 같다.
+    ///
+    /// 읽다 생긴 안내는 **남기지 않는다** — 그 안내는 그 인스턴스가 뜰 때 이미 보였고, 지금 도는
+    /// 인스턴스의 안내 목록 · 로그를 남의 파일 내용으로 채우면 안 된다. 문법이 깨진 파일은 기본
+    /// 바인딩이다 (`instances.configHotkeyText` 와 같은 규칙 — #758).
+    pub fn keyBindingsFromContent(allocator: std.mem.Allocator, content: []const u8) KeyBindingList {
+        notice_muted = true;
+        defer notice_muted = false;
+        var config = Config{};
+        parse_keys: {
+            var parser: toml.Parser(toml.Table) = .init(allocator);
+            defer parser.deinit();
+            var parsed = parser.parseString(content) catch {
+                fillDefaultKeyBindings(&config);
+                break :parse_keys;
+            };
+            defer parsed.deinit();
+            parseKeys(.{ .table = &parsed.value }, &config);
+        }
+        return .fromConfig(&config);
+    }
+
+    /// #919 — 파일이 없는 인스턴스의 바인딩. 앱도 그때 기본값으로 돈다 (#620).
+    pub fn defaultKeyBindingList() KeyBindingList {
+        var config = Config{};
+        fillDefaultKeyBindings(&config);
+        return .fromConfig(&config);
     }
 
     fn parse(allocator: std.mem.Allocator, content: []const u8, config_path: []const u8) LoadError!Config {
@@ -5142,6 +5202,8 @@ var notice_allocator: ?std.mem.Allocator = null;
 var repaired_list: std.ArrayList(u8) = .empty;
 var removable_list: std.ArrayList(u8) = .empty;
 var notice_count: usize = 0;
+/// #919 — 남의 config 를 읽는 동안 안내 · 로그를 남기지 않는다 (`Config.keyBindingsFromContent`).
+var notice_muted: bool = false;
 var notice_truncated: bool = false;
 
 /// `Config.load` · `Config.parse` 가 시작할 때 심는다. 안내는 그 뒤 `showConfigNotice`
@@ -5200,6 +5262,7 @@ fn noticeLogFormat(comptime fmt: []const u8) []const u8 {
 
 /// 한 줄을 묶음에 더한다. **로그에는 언제나 남긴다** — 담지 못해도 원인이 사라지지 않게.
 fn appendNotice(list: *std.ArrayList(u8), comptime fmt: []const u8, args: anytype) void {
+    if (notice_muted) return;
     var line_buf: [512]u8 = undefined;
     // 조립 실패는 **조용히 넘기지 않는다.** 줄은 잃어도 "다 못 담았다" 는 사실은
     // 남아야 사용자가 로그를 본다.

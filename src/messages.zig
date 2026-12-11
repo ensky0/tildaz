@@ -971,6 +971,17 @@ pub const key_tool_unnamed_key_format = "key code {d}";
 pub const key_tool_modifiers_held_msg =
     "Now press another key. If nothing appears, your desktop or input method is using that combination.";
 pub const key_tool_copied_msg = "Copied.";
+/// #919 — 누른 키가 이미 TildaZ 설정에 쓰이고 있다. `hotkey_status.usedText` 가 쓰임마다 한 줄로 잇는다:
+///
+///     TildaZ 0, 1: new_tab
+///     TildaZ 2: hotkey
+///
+/// 이름 (`new_tab` · `hotkey`) 은 config 에 적는 그대로이고 굵게 그린다 (`hotkey_status.styledLine`).
+/// 쓰임이 셋을 넘으면 셋째 줄 끝에 `and N more` 를 붙인다.
+pub const key_tool_used_instance = "TildaZ ";
+pub const key_tool_used_sep = ": ";
+pub const key_tool_used_hotkey_name = "hotkey";
+pub const key_tool_used_more_format = " and {d} more";
 
 pub const new_instance_create_failed_format = "The new TildaZ instance could not be created.\n\n{s}";
 pub const new_instance_create_failed_fallback_msg = "The new TildaZ instance could not be created.";
