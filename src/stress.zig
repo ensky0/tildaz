@@ -39,6 +39,7 @@ const builtin = @import("builtin");
 const build_options = @import("build_options");
 
 const config = @import("config.zig");
+const exe_path_mod = @import("exe_path.zig");
 const instance_context = @import("instance_context.zig");
 const perf = @import("perf.zig");
 const session_core = @import("session_core.zig");
@@ -858,9 +859,7 @@ const ProducerSession = struct {
         self.* = .{ .rt = rt, .alloc = alloc, .shell_command = undefined };
 
         var exe_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
-        // #451 — `fs.selfExePath` ➡️ `std.process.executablePath` (길이를 돌려준다).
-        const exe_len = try std.process.executablePath(rt.io, &exe_buf);
-        self.shell_command = try toShellCommand(alloc, exe_buf[0..exe_len]);
+        self.shell_command = try toShellCommand(alloc, try exe_path_mod.current(rt, &exe_buf));
         errdefer freeShellCommand(alloc, self.shell_command);
 
         const bytes_text = try std.mem.print(&self.bytes_text, "{d}", .{opts.bytes});

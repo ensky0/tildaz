@@ -270,6 +270,11 @@ pub const desktop_autostart_added_format =
 /// 여기는 사용자가 방금 친 명령어와 같은 토큰이어야 복붙이 성립한다.
 pub const version_line_format = "tildaz {s}";
 
+/// #926 — `tildaz --update`. 터미널에 찍힌다. Windows 콘솔 코드페이지 때문에 ASCII 만 쓴다.
+pub const update_start_msg = "Running the TildaZ installer...";
+pub const update_dev_unsupported_msg = "tildaz: --update installs release builds only. This is a dev build.";
+pub const update_start_failed_format = "tildaz: could not run the installer: {s}";
+
 pub const help_text =
     \\TildaZ — drop-down terminal for Linux, macOS, and Windows.
     \\
@@ -288,6 +293,9 @@ pub const help_text =
     \\  --autostart      Start the way the desktop session starts TildaZ.
     \\  --key            Open the Key Identifier Tool, then exit. It shows the config
     \\                   name of the key you press.
+    \\  --update         Install the latest release, then exit. A running TildaZ
+    \\                   keeps running; quit and start it again to use the new
+    \\                   version.
     \\  -v, --version    Print the version, then exit.
     \\  -h, --help       Print this help, then exit.
     \\

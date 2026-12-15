@@ -22,6 +22,7 @@
 
 const std = @import("std");
 const app_id = @import("../app_id.zig");
+const exe_path = @import("../exe_path.zig");
 const paths = @import("../paths.zig");
 const Runtime = @import("../runtime.zig").Runtime;
 
@@ -68,9 +69,7 @@ fn plistPath(rt: Runtime, allocator: std.mem.Allocator) ![]u8 {
 /// `selfExePath` 가 ad-hoc sign 환경에서도 .app 안 경로를 그대로 돌려준다.
 fn currentExePath(rt: Runtime, allocator: std.mem.Allocator) ![]u8 {
     var buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
-    // #451 — `fs.selfExePath` ➡️ `std.process.executablePath` (길이를 돌려준다).
-    const n = try std.process.executablePath(rt.io, &buf);
-    return allocator.dupe(u8, buf[0..n]);
+    return allocator.dupe(u8, try exe_path.current(rt, &buf));
 }
 
 /// exe 경로에서 `.app` 번들 root 를 뽑는다 — `open -a` 가 지목할 대상.

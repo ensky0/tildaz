@@ -15,8 +15,10 @@
 #   4. Starts TildaZ once. TildaZ sets up auto-start itself on its first run.
 #
 # It always installs, even the version you already have, so running it again
-# repairs a broken install. If TildaZ is running, it stops before changing
-# anything and asks you to quit TildaZ first. Windows (install.ps1) does the same.
+# repairs a broken install. It also installs while TildaZ is running: the running
+# TildaZ keeps its open shells and stays on the old version until you quit it
+# and start it again. Windows (install.ps1) does the same. "tildaz --update"
+# runs this script.
 #
 # Everything goes into your user account. No sudo is needed.
 #
@@ -116,6 +118,11 @@ swap_dir() { # <new> <dest>
 # app: ~/Library/Caches/tildaz/run on macOS, and on Linux XDG_RUNTIME_DIR, then
 # XDG_CACHE_HOME, then ~/.cache. The lock is only read, never taken: holding it
 # while a worker starts would make that worker exit.
+#
+# #926 - A running TildaZ does not stop the install. The install folder is
+# swapped by rename, so the running process keeps the files it has open. This
+# check only decides whether to start TildaZ afterwards: starting it next to a
+# running one would ask to create another instance.
 release_running() {
     case "$(uname -s)" in
         Darwin) run_dir=$HOME/Library/Caches/tildaz/run ;;
@@ -158,9 +165,8 @@ install_linux() {
     esac
     dest=$data_home/tildaz
 
-    if release_running; then
-        err "TildaZ is running. Quit it and run this installer again."
-    fi
+    running=
+    if release_running; then running=1; fi
     # Do not install a second copy next to a package or an AppImage. Both copies
     # would share the menu entry name, the auto-start entry and the Shell extension,
     # and whichever ran last would own them.
@@ -205,6 +211,10 @@ install_linux() {
             return
             ;;
     esac
+    if [ -n "$running" ]; then
+        say "TildaZ is still running the old version. Quit it and start it again to use $TAG."
+        return
+    fi
     if [ -n "${TILDAZ_NO_LAUNCH:-}" ] || [ -z "${WAYLAND_DISPLAY:-}" ]; then
         say "Start TildaZ from your app menu."
         return
@@ -270,8 +280,23 @@ install_macos() {
     if brew_cask_installed; then
         err "TildaZ is already installed by Homebrew. Update it with: brew upgrade --cask tildaz"
     fi
-    if release_running; then
-        err "TildaZ is running. Quit it (Cmd+Q) and run this installer again."
+    if [ -w /Applications ]; then
+        apps=/Applications
+    else
+        apps=$HOME/Applications
+    fi
+    dest=$apps/TildaZ.app
+    running=
+    if release_running; then running=1; fi
+    # Releases before 0.11.0 used another app ID. Clearing its permission records
+    # (reset_old_macos_ids) while that TildaZ runs would take the hotkey away from
+    # it, and keeping them would hide the new TildaZ from the permission lists
+    # (#914). So that one upgrade still needs TildaZ to quit first.
+    if [ -n "$running" ] && [ -f "$dest/Contents/Info.plist" ]; then
+        old_id=$(/usr/bin/defaults read "$dest/Contents/Info" CFBundleIdentifier 2>/dev/null || true)
+        if [ "$old_id" != dev.tildaz ]; then
+            err "A TildaZ older than 0.11.0 is running. Quit it (Cmd+Q) and run this installer again."
+        fi
     fi
 
     name="tildaz-$TAG-macos.dmg"
@@ -283,21 +308,42 @@ install_macos() {
     MOUNTED=$mnt
     [ -d "$mnt/TildaZ.app" ] || err "the disk image has no TildaZ.app"
 
-    if [ -w /Applications ]; then
-        apps=/Applications
-    else
-        apps=$HOME/Applications
-        mkdir -p "$apps"
-    fi
-    dest=$apps/TildaZ.app
+    mkdir -p "$apps"
     rm -rf "$dest.new"
     ditto "$mnt/TildaZ.app" "$dest.new"
-    swap_dir "$dest.new" "$dest"
+    # macOS checks who a running app is by the signature of its executable on
+    # disk. If the old app folder is deleted while TildaZ runs, that check fails,
+    # and the next time the permission records change the running TildaZ loses
+    # its hotkey (#926). So the old folder is moved aside, not deleted. It is
+    # deleted by the next install that finds TildaZ not running.
+    kept=$HOME/Library/Caches/tildaz/replaced
+    kept_near=$apps/.tildaz-replaced
+    if [ -z "$running" ] || [ ! -e "$dest" ]; then
+        rm -rf "$kept" "$kept_near"
+        swap_dir "$dest.new" "$dest"
+    else
+        mkdir -p "$kept"
+        # mv across volumes copies and deletes, which is the deletion to avoid.
+        if [ "$(stat -f %d "$kept")" != "$(stat -f %d "$dest")" ]; then
+            kept=$kept_near
+            mkdir -p "$kept"
+        fi
+        aside=$kept/TildaZ-$$.app
+        mv "$dest" "$aside"
+        if ! mv "$dest.new" "$dest"; then
+            mv "$aside" "$dest"
+            err "could not install to $dest. Nothing was changed."
+        fi
+    fi
     hdiutil detach -quiet "$mnt" || true
     MOUNTED=
     reset_old_macos_ids "$apps"
     say "Installed TildaZ $TAG to $dest"
 
+    if [ -n "$running" ]; then
+        say "TildaZ is still running the old version. Quit it (Cmd+Q) and start it again to use $TAG."
+        return
+    fi
     if [ -n "${TILDAZ_NO_LAUNCH:-}" ]; then
         say "Start TildaZ from Launchpad or Spotlight."
         return

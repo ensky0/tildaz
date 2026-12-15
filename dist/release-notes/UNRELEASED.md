@@ -20,3 +20,5 @@ Internal changes belong in neither.
 ## Upgrade notes
 
 ## Body candidates
+
+- `tildaz --update` installs the latest release, and the install command now works while TildaZ is running. Quit and start TildaZ again to use the new version. ([#926](https://github.com/ensky0/tildaz/issues/926))

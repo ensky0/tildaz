@@ -3241,7 +3241,14 @@ macOS 사용자는 `brew install --cask ensky0/tildaz/tildaz` 로 깔아요. cas
 - 실기 때 알아 둘 함정이에요.
   - 이 저장소 기기에는 패키지 판 (`/usr/bin/tildaz`) 이 깔린 경우가 많아요. 그러면 `install.sh` 가 멈춰요 —
     격리 `HOME` 에서 그 경로만 바꾼 사본으로 재요. 실행 중 판정은 릴리즈 앱의 잠금 파일 (`<runtime>/tildaz/run/instanceN.lock` 의 PID) 을 봐요. 격리 `HOME` · `XDG_RUNTIME_DIR` 이면 사용자의 TildaZ 에 걸리지 않아요.
-  - **설치 스크립트는 언제나 설치하고, 릴리즈 TildaZ 가 실행 중이면 바꾸기 전에 멈춰요** ([#897](https://github.com/ensky0/tildaz/issues/897) — 세 OS 같은 규칙). 판정은 앱의 잠금 파일이에요 (Windows 는 창 이름 `TildaZWindow`). `pgrep` 으로 바꾸지 말아요 — macOS `pgrep` 은 조상 프로세스를 빼서 TildaZ 안에서 돌리면 못 보고, `-a` 를 붙이면 판정 글자가 든 조상 셸을 잡아요. Linux `pgrep -x tildaz` 는 dev 판까지 잡아요.
+  - **설치 스크립트는 언제나 설치해요. 릴리즈 TildaZ 가 실행 중이어도 설치하고, 그때는 앱을 띄우지 않아요** ([#926](https://github.com/ensky0/tildaz/issues/926) — 세 OS 같은 규칙. [#897](https://github.com/ensky0/tildaz/issues/897) 의 "실행 중이면 멈춤" 을 2026-12-14 사용자 결정으로 뒤집었어요). 떠 있는 앱은 옛 판으로 계속 돌고, 종료하고 다시 켜면 새 판이에요. `tildaz --update` 가 같은 스크립트를 받아 실행해요 (`src/self_update.zig` — `uv self update` 와 같은 방식).
+    - 실행 중 판정은 띄울지 말지만 정해요. 앱의 잠금 파일을 봐요 (Windows 는 창 이름 `TildaZWindow`). `pgrep` 으로 바꾸지 말아요 — macOS `pgrep` 은 조상 프로세스를 빼서 TildaZ 안에서 돌리면 못 보고, `-a` 를 붙이면 판정 글자가 든 조상 셸을 잡아요. Linux `pgrep -x tildaz` 는 dev 판까지 잡아요.
+    - **macOS 는 실행 중이면 옛 번들을 지우지 않고 옮겨만 둬요** (`~/Library/Caches/tildaz/replaced/`). macOS 는 떠 있는 앱이 누구인지를 디스크에 있는 실행 파일의 서명으로 확인해요. 옛 번들을 지운 뒤 권한 기록이 바뀌면 (설치 스크립트의 `tccutil reset` 이 그래요) 떠 있는 앱이 키 감시 (CGEventTap) 를 다시 만들지 못해 전역 hotkey 가 죽어요 (`CGEventTapCreate failed`). 2026-12-15 MacBook Pro (M5 Pro) · macOS 27.2 에서 릴리즈 앱으로 한 번 겪고 dev 앱으로 재현했어요. 지우기만 하거나 `tccutil reset` 만 하면 안 죽고, 둘이 겹치면 죽어요. 옮겨 둔 번들은 다음 설치 때 앱이 안 떠 있으면 지워요.
+    - **실행 중 설치를 확인할 때는 hotkey 까지 봐요.** 앱이 살아 있고 창이 멀쩡해도 hotkey 만 죽을 수 있어요. 키 감시를 강제로 다시 만들게 하려면 앱을 멈춘 채 (`kill -STOP`) 합성 키를 몇 개 보내고 풀어요 (`kill -CONT`). 30 초 안에 두 번 하면 앱이 감시를 새로 만들고 로그에 `CGEventTap recreated` 나 `CGEventTapCreate failed` 가 남아요. macOS 의 `[toggle] show` · `hide` 줄은 자세한 로그에서만 찍혀요 — `open --env TILDAZ_VERBOSE=1 <앱>` 으로 띄워요.
+    - **Linux · macOS 는 설치 폴더를 이름 바꾸기로 통째로 바꿔요.** 그 뒤 Linux 의 `/proc/self/exe` 는 `… (deleted)` 를 돌려줘요. 그래서 앱은 실행 파일 경로를 시작할 때 한 번만 읽어요 — 경로가 필요하면 `std.process.executablePath` 대신 `exe_path.current` 를 써요.
+    - **Windows 는 실행 중인 파일을 덮어쓰거나 지울 수 없고, 이름 바꾸기는 돼요.** 쓰는 중인 파일을 `<이름>.tildaz-old` 로 치우고 새 파일을 놓아요. 치운 파일은 다음 설치 때 지워요.
+    - **멈추는 경우가 둘 남아 있어요.** Windows 에서 새 판이 `conpty.dll` · `OpenConsole.exe` 를 바꾸는 경우 (떠 있는 앱은 옛 DLL 을 쓰는데 새 탭은 디스크의 새 `OpenConsole.exe` 를 띄워요), macOS 에서 0.11.0 이전 판이 떠 있는 경우 (옛 앱 ID 의 권한 기록을 지워야 해요 — #914) 예요.
+    - 제거 스크립트는 그대로 실행 중이면 멈춰요.
   - 앱을 실제로 띄워 볼 때는 `WAYLAND_DISPLAY` 를 그 세션의 실제 소켓으로 줘요 (이 미니PC 의 KDE 는
     `wayland-1` 이었어요 — `wayland-0` 으로 줘서 회차 하나를 버렸어요).
   - Windows 에서 `pwsh -c "irm …/uninstall.ps1 | iex"` (PowerShell 7 을 새로 띄우는 모양) 를 Microsoft Defender 가

@@ -8,6 +8,10 @@
 #   3. Installs to %LOCALAPPDATA%\Programs\TildaZ and adds a Start Menu shortcut.
 #   4. Starts TildaZ once. TildaZ sets up auto-start itself on its first run.
 #
+# It always installs, even the version you already have. It also installs while
+# TildaZ is running: the running TildaZ keeps its open shells and stays on the old
+# version until you quit it and start it again. "tildaz --update" runs this script.
+#
 # Everything goes into your user profile. No admin rights are needed.
 #
 # Environment:
@@ -79,10 +83,13 @@ function Install-TildaZ {
         default { throw "Unsupported CPU: $cpu (TildaZ ships x64 and arm64)." }
     }
 
-    # A running TildaZ locks its files. Do not stop it here: it may hold open shells.
-    # A release TildaZ started from anywhere else, such as an unzipped release, counts
-    # too: the new copy would only ask it to open another instance. Every release
-    # since v0.0.1 names its window class TildaZWindow (dev builds use TildaZ-devWindow).
+    # A running TildaZ is not stopped here: it may hold open shells. Windows does not
+    # let a running program's files be overwritten or deleted, but it lets them be
+    # renamed, so the files in use are moved aside and the new ones take their names
+    # (#926; uv self update does the same with uv.exe). A release TildaZ started from
+    # anywhere else, such as an unzipped release, counts as running too: starting the
+    # new copy would only ask it to open another instance. Every release since v0.0.1
+    # names its window class TildaZWindow (dev builds use TildaZ-devWindow).
     if (-not ('TildaZInstall.Win32' -as [type])) {
         Add-Type -Namespace TildaZInstall -Name Win32 -MemberDefinition @'
 [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -92,9 +99,8 @@ public static extern IntPtr FindWindowW(string lpClassName, string lpWindowName)
     $window = [TildaZInstall.Win32]::FindWindowW('TildaZWindow', [NullString]::Value)
     $running = @(Get-Process -Name tildaz, OpenConsole -ErrorAction SilentlyContinue |
         Where-Object { $_.Path -and $_.Path.StartsWith("$dest\", [StringComparison]::OrdinalIgnoreCase) })
-    if ($window -ne [IntPtr]::Zero -or $running.Count -gt 0) {
-        throw "TildaZ is running. Quit it and run this installer again."
-    }
+    $isRunning = ($window -ne [IntPtr]::Zero -or $running.Count -gt 0)
+    $aside = '.tildaz-old'
 
     # An earlier copy started at login from another folder (an unzipped release).
     # The new copy takes over auto-start on its first run; the old folder stays.
@@ -134,8 +140,8 @@ public static extern IntPtr FindWindowW(string lpClassName, string lpWindowName)
         Expand-Archive -Path $zip -DestinationPath $unpacked
         if (-not (Test-Path (Join-Path $unpacked 'tildaz.exe'))) { throw 'The release zip has no tildaz.exe.' }
 
-        # Copy next to the destination first, then swap, so a failed copy never
-        # leaves a half-installed app.
+        # Copy next to the destination first, so a failed copy never leaves a
+        # half-installed app.
         $parent = Split-Path $dest
         New-Item -ItemType Directory -Force -Path $parent | Out-Null
         $new = "$dest.new"
@@ -144,12 +150,62 @@ public static extern IntPtr FindWindowW(string lpClassName, string lpWindowName)
         Copy-Item -Recurse -Path $unpacked -Destination $new
         Get-ChildItem -Recurse -File $new | Unblock-File
         if (Test-Path $old) { Remove-Item -Recurse -Force $old }
+
+        # Files an earlier install moved aside. They can be deleted once the TildaZ
+        # that used them has quit.
         if (Test-Path $dest) {
-            try { Rename-Item -Path $dest -NewName (Split-Path $old -Leaf) }
-            catch { throw "Could not replace $dest. A file in it is in use: quit TildaZ and run this installer again." }
+            Get-ChildItem -Recurse -File -Force $dest -Filter "*$aside*" |
+                Remove-Item -Force -ErrorAction SilentlyContinue
         }
-        Rename-Item -Path $new -NewName (Split-Path $dest -Leaf)
-        if (Test-Path $old) { Remove-Item -Recurse -Force $old -ErrorAction SilentlyContinue }
+
+        if (-not $isRunning -or -not (Test-Path $dest)) {
+            # Nothing is in use: swap the whole folder.
+            if (Test-Path $dest) {
+                try { Rename-Item -Path $dest -NewName (Split-Path $old -Leaf) }
+                catch { throw "Could not replace $dest. A file in it is in use: quit TildaZ and run this installer again." }
+            }
+            Rename-Item -Path $new -NewName (Split-Path $dest -Leaf)
+            if (Test-Path $old) { Remove-Item -Recurse -Force $old -ErrorAction SilentlyContinue }
+        } else {
+            # The running TildaZ loaded conpty.dll once and starts OpenConsole.exe from
+            # disk for every new tab. If this release changes them, a new tab would pair
+            # the old DLL with the new OpenConsole.exe, so that update needs TildaZ to quit.
+            foreach ($rel in @('_internal\conpty.dll', '_internal\OpenConsole.exe')) {
+                $have = Join-Path $dest $rel
+                $next = Join-Path $new $rel
+                if ((Test-Path $have) -and (Test-Path $next) -and
+                    (Get-FileHash -Algorithm SHA256 $have).Hash -ne (Get-FileHash -Algorithm SHA256 $next).Hash) {
+                    throw "TildaZ $tag updates the console host, which the running TildaZ is using. Quit TildaZ and run this installer again."
+                }
+            }
+
+            # Move each file in use aside and put the new file under its name. On a
+            # failure, put the moved files back so the running TildaZ keeps working.
+            $moved = @()
+            $placed = @()
+            try {
+                foreach ($file in Get-ChildItem -Recurse -File -Force $new) {
+                    $rel = $file.FullName.Substring($new.Length + 1)
+                    $target = Join-Path $dest $rel
+                    New-Item -ItemType Directory -Force -Path (Split-Path $target) | Out-Null
+                    if (Test-Path -LiteralPath $target) {
+                        $away = "$target$aside"
+                        if (Test-Path -LiteralPath $away) { $away = "$target$aside." + [guid]::NewGuid().ToString('N') }
+                        Move-Item -LiteralPath $target -Destination $away
+                        $moved += , @($away, $target)
+                    }
+                    Copy-Item -LiteralPath $file.FullName -Destination $target
+                    $placed += $target
+                }
+            } catch {
+                foreach ($path in $placed) { Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue }
+                foreach ($pair in $moved) { Move-Item -LiteralPath $pair[0] -Destination $pair[1] -ErrorAction SilentlyContinue }
+                throw "Could not replace the files in $dest ($($_.Exception.Message)). Quit TildaZ and run this installer again."
+            }
+            Remove-Item -Recurse -Force $new -ErrorAction SilentlyContinue
+            # Files that were not in use go now; the rest go on the next install.
+            foreach ($pair in $moved) { Remove-Item -LiteralPath $pair[0] -Force -ErrorAction SilentlyContinue }
+        }
     } finally {
         Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
     }
@@ -165,6 +221,10 @@ public static extern IntPtr FindWindowW(string lpClassName, string lpWindowName)
     Write-Host "Added Start Menu shortcut: $shortcut"
     if ($oldDir) {
         Write-Host "An earlier TildaZ is in $oldDir. Your config is shared, so you can delete that folder."
+    }
+    if ($isRunning) {
+        Write-Host "TildaZ is still running the old version. Quit it and start it again to use $tag."
+        return
     }
     if ($env:TILDAZ_NO_LAUNCH) {
         Write-Host 'Start TildaZ from the Start Menu. Auto-start moves to this copy on its first run.'
