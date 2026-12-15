@@ -12,6 +12,7 @@ const builtin = @import("builtin");
 const app_id = @import("app_id.zig");
 const console = @import("console.zig");
 const messages = @import("messages.zig");
+const terminal = @import("terminal.zig");
 const Runtime = @import("runtime.zig").Runtime;
 
 /// 스크립트를 파일로 받은 뒤에 실행한다. `curl … | sh` 는 받기가 실패해도 `sh` 가 빈 입력으로
@@ -32,6 +33,24 @@ const posix_command =
 
 /// 사이트의 설치 안내와 같은 명령이다.
 const windows_command = "irm https://tildaz.dev/install.ps1 | iex";
+
+/// `⋯` 메뉴의 Update 가 새 탭에서 실행하는 명령. 설치가 끝나도 글이 남게 Enter 를 기다린다 —
+/// 명령이 끝나면 탭이 닫힌다.
+///
+/// Windows 는 설치를 PowerShell 안의 PowerShell 로 돌린다. `install.ps1` 은 실패하면 `exit 1`
+/// 로 그 프로세스를 끝내서, 한 프로세스로 돌리면 Enter 를 기다리지 못하고 탭이 닫힌다.
+pub fn tabCommand() terminal.Command {
+    if (builtin.target.os.tag == .windows) {
+        return .{ .shell = std.unicode.utf8ToUtf16LeStringLiteral(
+            "powershell -NoProfile -ExecutionPolicy ByPass -c \"powershell -NoProfile -ExecutionPolicy ByPass -c '" ++
+                windows_command ++ "'; Read-Host '" ++ messages.update_close_tab_msg ++ "'\"",
+        ), .inherit_cwd = false };
+    }
+    return .{ .shell = "/bin/sh", .args = &.{ "-c", posix_tab_command }, .inherit_cwd = false };
+}
+
+/// 설치는 `( … )` 안에서 돈다 — 안의 `exit` 가 Enter 대기까지 끝내지 않게.
+const posix_tab_command = "(\n" ++ posix_command ++ "\n)\nprintf '\\n%s ' '" ++ messages.update_close_tab_msg ++ "'\nread _\n";
 
 /// 설치 스크립트의 종료 코드를 돌려준다.
 pub fn run(rt: Runtime) u8 {

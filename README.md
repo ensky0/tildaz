@@ -89,9 +89,10 @@ and back in first so the Shell extension loads. You can read
 
 ### Update
 
-Run `tildaz --update`, or run the install command again. Your config is kept.
-You can do this inside TildaZ: it keeps running the old version with your
-shells open, and uses the new version after you quit it and start it again.
+Choose **Update TildaZ** from the `⋯` menu. A new tab opens and runs the
+installer. `tildaz --update` and the install command do the same. Your config
+is kept. TildaZ keeps running the old version with your shells open, and uses
+the new version after you quit it and start it again.
 It always installs, even the version you already have, so it also repairs an
 install.
 

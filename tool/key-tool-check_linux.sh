@@ -193,14 +193,14 @@ walk(json.load(sys.stdin))")
 }
 # 탭이 둘이어야 탭바 (`+ × ⋯`) 가 보인다.
 two_tabs() { snd "key ctrl+shift+t"; sleep 2.5; }
-# `⋯` 를 눌러 메뉴를 열고 키보드로 `Key Identifier Tool` 을 고른다 (End = 맨 아래 Quit, 그 위 About, 그 위 — #900).
+# `⋯` 를 눌러 메뉴를 열고 키보드로 `Key Identifier Tool` 을 고른다 (End = 맨 아래 Quit, 그 위 About, Update, 그 위 — #900 · #926).
 # Enter 로 연다 — 메뉴의 Enter 가 셸에 새지 않는지 (#871 은 Windows 결함이지만 같은 칸을 둔다) 도 여기서 본다.
 open_tool_from_menu() {
     win_rect
     ptr "move $((WX + WW - 13)) $((WY + 14))"; sleep 0.3; ptr "click left"; sleep 0.8
     shot menu
     mark
-    snd "key end" "key up" "key up" "key Return"
+    snd "key end" "key up" "key up" "key up" "key Return"
     wait_log 'open prompt .*title=Key Identifier Tool'
 }
 # 캡처에서 primary 버튼 (파란색) 의 가운데를 찾는다. 좌표를 밖에서 계산하지 않는다.
