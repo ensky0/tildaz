@@ -134,6 +134,7 @@ release_running() {
             esac ;;
         esac ;;
     esac
+    RUNNING_PIDS=
     for lock in "$run_dir"/instance*.lock; do
         [ -f "$lock" ] || continue
         pid=$(sed -n 's/^v1 \([0-9][0-9]*\)$/\1/p' "$lock" | head -n 1)
@@ -141,9 +142,21 @@ release_running() {
         # A crash can leave the PID behind. Count it only if it is still tildaz
         # (macOS ps shows the full path, Linux ps the name).
         name=$(ps -p "$pid" -o comm= 2>/dev/null) || continue
-        if [ "${name##*/}" = tildaz ]; then return 0; fi
+        if [ "${name##*/}" = tildaz ]; then RUNNING_PIDS="$RUNNING_PIDS $pid"; fi
     done
-    return 1
+    [ -n "$RUNNING_PIDS" ]
+}
+
+# On Linux the install replaces the folder, so a running TildaZ sees its own
+# path as "<path> (deleted)". A TildaZ that knows --update reads its path once
+# at startup. An older one would write the deleted path into its menu and
+# auto-start entries (#926). /proc/<pid>/exe still runs after the replace, so
+# the running TildaZ itself is asked.
+running_can_update_linux() {
+    for pid in $RUNNING_PIDS; do
+        "/proc/$pid/exe" --help 2>/dev/null | grep -q -- '--update' || return 1
+    done
+    return 0
 }
 
 install_linux() {
@@ -180,6 +193,10 @@ install_linux() {
         "$data_home"/applications/tildaz.instance*.desktop 2>/dev/null | head -n 1)
     if [ -n "$appimage" ]; then
         err "TildaZ is already installed as an AppImage ($appimage). Keep using it, or run \"$appimage\" --desktop remove, delete the AppImage, and run this installer again."
+    fi
+
+    if [ -n "$running" ] && ! running_can_update_linux; then
+        err "This TildaZ is too old to update while it runs. Quit it and run this installer again."
     fi
 
     name="tildaz-$TAG-linux-$arch"
