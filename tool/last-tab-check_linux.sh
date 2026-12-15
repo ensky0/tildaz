@@ -605,7 +605,7 @@ if [ -n "$WPID" ]; then
         sleep 0.5; focus_click
     fi
     if [ -n "$(shell_pid)" ]; then ok "Q4 처음 뜬 창의 셸에 키가 닿는다"; else no "Q4 셸에 키가 닿지 않는다"; fi
-    # 메뉴의 Quit TildaZ — 탭이 둘이어야 `⋯` 가 보인다. 맨 아래 항목이다 (End).
+    # 메뉴의 Quit TildaZ — 맨 아래 항목이다 (End). `⋯` 는 탭이 하나여도 떠 있다 (#329). 탭을 둘로 만드는 것은 종료 확인 창을 보려는 것이다 (#900).
     two_tabs
     if [ $KIND = sway ]; then win_rect; else WX=$((OUTW / 2)); WY=0; WW=$((OUTW / 2)); fi
     ptr "move $((WX + WW - 13)) $((WY + 14))"; sleep 0.3; ptr "click left"; sleep 0.8

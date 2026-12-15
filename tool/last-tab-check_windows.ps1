@@ -281,7 +281,7 @@ function Run-Issue900 {
     Record 'Q4' 'hotkey 로 처음 뜬다' '보임 · 포커스' "$(if ($shown) { '보임' } else { '숨음' })" $shown
     if (-not $shown) { return }
 
-    # 메뉴의 Quit TildaZ — 탭이 둘이어야 `⋯` 가 보인다. 맨 아래 항목이다 (End).
+    # 메뉴의 Quit TildaZ — 맨 아래 항목이다 (End). `⋯` 는 탭이 하나여도 떠 있다 (#329). 탭을 둘로 만드는 것은 종료 확인 창을 보려는 것이다 (#900).
     [KT]::Topmost($script:h, $true)
     Tap @($VK.Ctrl, $VK.Shift, $VKT); Start-Sleep -Seconds 2
     $m = MorePt; ClickMain $m[0] $m[1]

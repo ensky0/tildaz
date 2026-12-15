@@ -195,7 +195,7 @@ start_worker() {   # KEEP_CFG=1 이면 있는 config 를 그대로 쓴다
     local i; for i in $(seq 24); do [ -f "$WORK/p" ] && break; sleep 0.25; done
     [ -f "$WORK/p" ] || die "합성 키가 셸에 닿지 않는다"
 }
-# 탭이 둘이어야 탭바 (`+ × ⋯`) 가 보인다.
+# 탭을 둘로 만들어 탭바가 있는 상태에서 잰다. `+ × ⋯` 는 탭이 하나여도 떠 있다 (#329).
 two_tabs() { snd cmd+t; sleep 1.5; }
 # 셸을 `cat` 으로 바꿔 둔다 — 그 뒤 터미널에 들어온 글자가 줄 단위로 파일에 쌓인다.
 start_cat() { rm -f "$1"; type_text "cat > $1"; snd return; sleep 0.8; }

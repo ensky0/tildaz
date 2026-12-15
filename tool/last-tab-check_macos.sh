@@ -128,7 +128,7 @@ if wait_log 'enter NSApp run loop'; then
     check "Q3 자동 실행은 숨긴 채 시작한다" "$(since | grep -c 'auto_start_hidden — started at login')" 1
     check "Q3 창이 맨 앞에 오지 않는다" "$([ "$("$MI" front)" = "$WPID" ] && echo front || echo back)" back
     if show_again; then ok "Q4 hotkey 로 처음 뜬다"; else no "Q4 hotkey 로 뜨지 않는다"; fi
-    # 메뉴의 Quit TildaZ — 탭이 둘이어야 `⋯` 가 보인다. 맨 아래 항목이다 (End).
+    # 메뉴의 Quit TildaZ — 맨 아래 항목이다 (End). `⋯` 는 탭이 하나여도 떠 있다 (#329). 탭을 둘로 만드는 것은 종료 확인 창을 보려는 것이다 (#900).
     two_tabs
     r=$("$MI" window "$WPID")
     # shellcheck disable=SC2086
