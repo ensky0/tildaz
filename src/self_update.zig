@@ -43,7 +43,7 @@ pub fn tabCommand() terminal.Command {
     if (builtin.target.os.tag == .windows) {
         return .{ .shell = std.unicode.utf8ToUtf16LeStringLiteral(
             "powershell -NoProfile -ExecutionPolicy ByPass -c \"powershell -NoProfile -ExecutionPolicy ByPass -c '" ++
-                windows_command ++ "'; Read-Host '" ++ messages.update_close_tab_msg ++ "'\"",
+                windows_command ++ "'; Write-Host; Write-Host -NoNewline '" ++ messages.update_close_tab_msg ++ " '; Read-Host\"",
         ), .inherit_cwd = false };
     }
     return .{ .shell = "/bin/sh", .args = &.{ "-c", posix_tab_command }, .inherit_cwd = false };

@@ -121,6 +121,7 @@ public static extern IntPtr FindWindowW(string lpClassName, string lpWindowName)
     $name = "tildaz-$tag-win-$arch.zip"
     $base = "https://github.com/$repo/releases/download/$tag"
     $tmp = Join-Path ([IO.Path]::GetTempPath()) ("tildaz-install-" + [guid]::NewGuid().ToString('N'))
+    $new = "$dest.new"
     New-Item -ItemType Directory -Path $tmp | Out-Null
     try {
         $zip = Join-Path $tmp $name
@@ -144,7 +145,6 @@ public static extern IntPtr FindWindowW(string lpClassName, string lpWindowName)
         # half-installed app.
         $parent = Split-Path $dest
         New-Item -ItemType Directory -Force -Path $parent | Out-Null
-        $new = "$dest.new"
         $old = "$dest.old"
         if (Test-Path $new) { Remove-Item -Recurse -Force $new }
         Copy-Item -Recurse -Path $unpacked -Destination $new
@@ -194,8 +194,9 @@ public static extern IntPtr FindWindowW(string lpClassName, string lpWindowName)
                         Move-Item -LiteralPath $target -Destination $away
                         $moved += , @($away, $target)
                     }
-                    Copy-Item -LiteralPath $file.FullName -Destination $target
+                    # Before the copy: a copy that fails halfway leaves a partial file.
                     $placed += $target
+                    Copy-Item -LiteralPath $file.FullName -Destination $target
                 }
             } catch {
                 foreach ($path in $placed) { Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue }
@@ -208,6 +209,8 @@ public static extern IntPtr FindWindowW(string lpClassName, string lpWindowName)
         }
     } finally {
         Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+        # Left over only when the install stopped or failed.
+        if (Test-Path $new) { Remove-Item -Recurse -Force $new -ErrorAction SilentlyContinue }
     }
 
     $exe = Join-Path $dest 'tildaz.exe'
