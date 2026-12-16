@@ -54,6 +54,19 @@ pub const Options = struct {
     /// 표기는 **탭의 셸 기준**이다 — WSL 탭은 host 가 Windows 여도 Linux 경로다
     /// (`isWslShell` 참조).
     cwd: ?[]const u8 = null,
+    /// `shell` 뒤에 붙일 인자 (#926). POSIX 만 쓴다 — Windows 의 `shell` 은 인자까지 담은
+    /// 명령줄이다. 비어 있으면 보통의 셸 탭이다 (macOS 는 login shell `-l`).
+    args: []const []const u8 = &.{},
+};
+
+/// 탭이 셸 대신 실행할 명령 (#926 — `⋯` 메뉴의 Update).
+pub const Command = struct {
+    shell: ShellCommand,
+    /// `Options.args` 와 같다.
+    args: []const []const u8 = &.{},
+    /// 활성 탭의 현재 폴더에서 시작할지. 그 경로는 설정된 셸의 표기라서 (WSL 탭은 Linux
+    /// 경로) 다른 프로그램은 `false` 로 홈에서 시작한다.
+    inherit_cwd: bool = true,
 };
 
 /// 이 셸 커맨드가 WSL 탭인지. WSL 안 셸은 Linux 경로를 보고하고 새 탭도

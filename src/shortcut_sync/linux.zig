@@ -75,9 +75,7 @@ fn desktopContains(rt: Runtime, name: []const u8) bool {
 
 fn syncHyprland(rt: Runtime, allocator: std.mem.Allocator, indices: []const u32) !void {
     var exe_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
-    // #451 — `fs.selfExePath` ➡️ `std.process.executablePath` (길이를 돌려준다).
-    const exe_len = try std.process.executablePath(rt.io, &exe_buf);
-    const exe = exe_buf[0..exe_len];
+    const exe = try exe_path.current(rt, &exe_buf);
 
     // #695 — 설정이 Lua (`hyprland.lua` — 0.56 이 처음 실행 때 만든다) 면 `hyprctl keyword`
     // 가 `keyword can't work with non-legacy parsers. Use eval.` 로 거부된다. 종료 코드는
@@ -1384,8 +1382,7 @@ pub fn hyprlandForeignBinding(
     out_buf: []u8,
 ) !?[]const u8 {
     var exe_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
-    const exe_len = try std.process.executablePath(rt.io, &exe_buf);
-    const exe = exe_buf[0..exe_len];
+    const exe = try exe_path.current(rt, &exe_buf);
 
     var want_buf: [96]u8 = undefined;
     const want = try hyprlandAccel(&want_buf, hotkey);

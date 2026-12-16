@@ -56,6 +56,8 @@ pub const Command = enum {
     keyboard_shortcuts,
     /// #869 — 누른 키의 config 이름을 알려 주는 창.
     key_tool,
+    /// #926 — 새 탭에서 설치 스크립트를 실행한다. 떠 있는 앱은 다시 켜야 새 판이다.
+    update,
     about,
     /// #900 — 앱을 끝낸다. 종료가 단축키 (`quit` 액션) 하나뿐이면 그 키를 모르는 사람은 끌 수
     /// 없었다. Guake · Yakuake 도 메뉴에 Quit 이 있다.
@@ -87,13 +89,14 @@ pub const entries = [_]?Command{
     .open_log,
     .keyboard_shortcuts,
     .key_tool,
+    .update,
     .about,
     null,
     // #900 — 끝내기는 맨 아래 따로 둔다. macOS 앱 메뉴 (About … Quit) 와 같은 자리다.
     .quit,
 };
 
-/// 전체 content 높이 (padding 제외) — 항목과 구분선을 `entries` 에서 센다 (항목 15 + 구분선 3).
+/// 전체 content 높이 (padding 제외) — 항목과 구분선을 `entries` 에서 센다 (항목 16 + 구분선 3).
 const CONTENT_HEIGHT_PT: f32 = blk: {
     var h: f32 = 0;
     for (entries) |entry| h += entryHeight(entry);
@@ -120,6 +123,7 @@ pub fn label(command: Command) []const u8 {
         .open_log => messages.command_open_log,
         .keyboard_shortcuts => messages.command_keyboard_shortcuts,
         .key_tool => messages.command_key_tool,
+        .update => messages.command_update,
         .about => messages.command_about,
         .quit => messages.command_quit,
     };
@@ -490,8 +494,8 @@ test "command menu order and hit rectangles include separator gap" {
     // 항목 y (ITEM=22, SEP=9, PAD=6, top=28): toggle [34,56) / sep [56,65) /
     // new [65,87) / close [87,109) / split_right [109,131) / split_down [131,153) /
     // copy [153,175) / paste [175,197) / find [197,219) / fs [219,241) / sep [241,250) /
-    // config [250,272) / log [272,294) / ks [294,316) / key tool [316,338) / about [338,360) /
-    // sep [360,369) / quit [369,391).
+    // config [250,272) / log [272,294) / ks [294,316) / key tool [316,338) / update [338,360) /
+    // about [360,382) / sep [382,391) / quit [391,413).
     try std.testing.expectEqual(Command.toggle_visibility, hit(v, 490, 40).?);
     try std.testing.expect(hit(v, 490, 60) == null); // first separator
     try std.testing.expectEqual(Command.new_tab, hit(v, 490, 70).?);
@@ -505,9 +509,10 @@ test "command menu order and hit rectangles include separator gap" {
     try std.testing.expectEqual(Command.open_log, hit(v, 490, 280).?);
     try std.testing.expectEqual(Command.keyboard_shortcuts, hit(v, 490, 300).?);
     try std.testing.expectEqual(Command.key_tool, hit(v, 490, 320).?);
-    try std.testing.expectEqual(Command.about, hit(v, 490, 345).?);
-    try std.testing.expect(hit(v, 490, 364) == null); // third separator
-    try std.testing.expectEqual(Command.quit, hit(v, 490, 380).?);
+    try std.testing.expectEqual(Command.update, hit(v, 490, 345).?);
+    try std.testing.expectEqual(Command.about, hit(v, 490, 370).?);
+    try std.testing.expect(hit(v, 490, 386) == null); // third separator
+    try std.testing.expectEqual(Command.quit, hit(v, 490, 400).?);
     try std.testing.expect(hit(v, 470, 40) == null); // 메뉴 왼쪽 밖
 }
 
@@ -617,7 +622,7 @@ test "#343 rects — 정본 순서와 지오메트리 (배경 → 강조 → 구
     const palette = chrome_palette.derive(.{ 0, 0, 0 }, true);
     var buf: [MAX_RECTS]ui_rect.Rect = undefined;
 
-    // 잘림 없는 뷰 (viewport 800x600, 탭바 28) — entry 18개 전부 보이고 구분선 3개.
+    // 잘림 없는 뷰 (viewport 800x600, 탭바 28) — entry 19개 전부 보이고 구분선 3개.
     const v = view(800, 600, 28, 0);
     const with_hover = rects(&buf, v, .{ .open = true, .hover = .new_tab }, 1.0, &palette);
     try std.testing.expectEqual(@as(usize, 5), with_hover.len); // bg + 강조 + 구분선 3
@@ -648,7 +653,7 @@ test "#343 rects — 정본 순서와 지오메트리 (배경 → 강조 → 구
     try std.testing.expectEqual(@as(f32, 61), with_hover[2].y);
     try std.testing.expectEqual(@as(f32, 246), with_hover[3].y);
     // #900 — Quit 앞의 세 번째 [360,369) 의 중앙 = 364.5 → 365.
-    try std.testing.expectEqual(@as(f32, 365), with_hover[4].y);
+    try std.testing.expectEqual(@as(f32, 387), with_hover[4].y);
 
     // hover 도 focus 도 없으면 강조 rect 를 만들지 않는다.
     const plain = rects(&buf, v, .{ .open = true }, 1.0, &palette);

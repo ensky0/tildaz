@@ -159,7 +159,8 @@ uninstall_macos() {
             removed=1
         fi
     done
-    for path in /Applications/TildaZ.app "$HOME/Applications/TildaZ.app" "$HOME/Library/Caches/tildaz"; do
+    for path in /Applications/TildaZ.app "$HOME/Applications/TildaZ.app" "$HOME/Library/Caches/tildaz" \
+        /Applications/.tildaz-replaced "$HOME/Applications/.tildaz-replaced"; do
         if [ -e "$path" ]; then
             rm -rf "$path"
             removed=1

@@ -62,6 +62,8 @@ const paths = @import("paths.zig");
 const perf = @import("perf.zig");
 const shell_validate = @import("shell_validate.zig");
 const key_tool = @import("key_tool.zig");
+const app_id = @import("app_id.zig");
+const self_update = @import("self_update.zig");
 const instance_context = @import("instance_context.zig");
 const Timer = @import("runtime.zig").Timer;
 const system_open = @import("system_open.zig");
@@ -157,6 +159,7 @@ pub fn runMenuCommand(host: anytype, command: command_menu.Command) void {
         .open_log => openLog(host),
         .keyboard_shortcuts => openShortcuts(host),
         .key_tool => keyTool(host),
+        .update => update(host),
         .about => host.showAbout(),
         // #900 — 단축키 `quit` 과 같은 길이다 (탭이 여럿이면 확인을 묻는다).
         .quit => host.quit(),
@@ -180,6 +183,8 @@ pub fn menuCommandShortcut(command: command_menu.Command) ?input_policy.Shortcut
         .open_log => .open_log,
         .keyboard_shortcuts => .open_shortcuts,
         .key_tool => .open_key_tool,
+        // 새 탭을 여는 항목이라 입력 정책도 새 탭과 같다.
+        .update => .new_tab,
         .about => .show_about,
         .quit => .quit,
     };
@@ -205,6 +210,26 @@ pub fn newTab(host: anytype) void {
     };
     host.syncAfterTabCountChange();
     // #117 — 새 탭이 활성이 됐으니 탭바가 다시 활성 탭을 따라간다 (화살표로 넘겨 둔 상태를 푼다).
+    host.tabs().override_ptr.* = false;
+    host.layoutChanged();
+}
+
+/// #926 — `⋯` 메뉴의 Update. 새 탭에서 설치 스크립트를 실행한다 (`self_update.tabCommand`).
+/// 떠 있는 앱은 그대로 돌고, 종료하고 다시 켜면 새 판이다. dev 빌드는 알리고 그만둔다 —
+/// 스크립트는 릴리즈 판만 깐다.
+pub fn update(host: anytype) void {
+    if (app_id.is_dev) {
+        dialog.showInfo(host.rt(), messages.update_dev_title, messages.update_dev_dialog_msg);
+        return;
+    }
+    host.leaveShell();
+    if (tab_actions.checkAtLimitAndDialog(host.rt(), host.tabs())) return;
+    const grid = pane_layout.leafRect(0, host.paneArea(), host.paneMetrics());
+    host.session().createTabRunning(grid.cols, grid.rows, self_update.tabCommand()) catch |err| {
+        log.logNewTabFailed(err);
+        return;
+    };
+    host.syncAfterTabCountChange();
     host.tabs().override_ptr.* = false;
     host.layoutChanged();
 }

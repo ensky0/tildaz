@@ -78,16 +78,16 @@
       </div>
       <ul>
         <li><strong>Already installed a Linux package, an AppImage, or the Homebrew cask?</strong> Keep updating it that way. The script stops instead of installing over it.</li>
-        <li><strong>Used the Windows zip before?</strong> Quit it first. The script tells you where the old folder is, and your config carries over.</li>
+        <li><strong>Used the Windows zip before?</strong> The script tells you where the old folder is, and your config carries over.</li>
       </ul>
     </section>
 
     <section class="section compact-section">
       <div class="section-heading">
         <p class="eyebrow">Update and Uninstall</p>
-        <h2>Run the same command to update.</h2>
+        <h2>Update from the ⋯ menu.</h2>
       </div>
-      <p>To update, quit TildaZ and run the install command again. Your config is kept. If TildaZ is still running, the script stops and asks you to quit it. It always installs, even the version you already have, so running it again also repairs an install. To uninstall, quit TildaZ and run the uninstaller. It keeps your config and logs, and prints where they are.</p>
+      <p>To update, choose <strong>Update TildaZ</strong> from the ⋯ menu. A new tab opens and runs the installer. <code>tildaz --update</code> and the install command do the same. Your config is kept. TildaZ keeps running the old version with your shells open, and uses the new version after you quit it and start it again. It always installs, even the version you already have, so it also repairs an install. To uninstall, quit TildaZ and run the uninstaller. It keeps your config and logs, and prints where they are.</p>
       <pre class="code-block"><code><span class="code-comment"># Linux and macOS</span>
 <span class="code-prompt">$ </span>curl -LsSf https://tildaz.dev/uninstall.sh | sh</code></pre>
       <pre class="code-block"><code><span class="code-comment"># Windows</span>

@@ -10,6 +10,7 @@ const autostart = @import("autostart.zig");
 const config = @import("config.zig");
 const console = @import("console.zig");
 const desktop_setup = @import("desktop_setup.zig");
+const exe_path = @import("exe_path.zig");
 const instance_context = @import("instance_context.zig");
 const instance_request = @import("instance_request.zig");
 const instances = @import("instances.zig");
@@ -89,6 +90,8 @@ fn initLogging(rt: Runtime, arena: std.mem.Allocator) void {
 /// `std.process.argsAlloc` 은 없어졌다.
 pub fn main(init: std.process.Init) void {
     const rt: Runtime = .fromInit(init);
+    // #926 — 설치 스크립트가 떠 있는 TildaZ 의 설치 폴더를 바꿔 끼울 수 있다. 그 전의 경로를 적어 둔다.
+    exe_path.rememberAtStart(rt);
 
     const arena = init.arena.allocator();
     // arena 는 process lifetime 이라 (`Init.arena` 주석) 예전 `argsFree` 가 하던 일이 없다.
@@ -98,6 +101,7 @@ pub fn main(init: std.process.Init) void {
     var toggle_index: ?u32 = null;
     var desktop_action: ?desktop_setup.Action = null;
     var key_tool_requested = false;
+    var update_requested = false;
     // #382 — 측정용 내부 옵션. 문서화하지 않는다 (`run_options.zig` 참고).
     var run_opts: run_options.RunOptions = .{};
 
@@ -160,6 +164,8 @@ pub fn main(init: std.process.Init) void {
             autostart_launch = true;
         } else if (std.mem.eql(u8, arg, "--key")) {
             key_tool_requested = true;
+        } else if (std.mem.eql(u8, arg, "--update")) {
+            update_requested = true;
         } else if (std.mem.eql(u8, arg, "--desktop")) {
             if (i + 1 >= args.len) exitOptionNeedsValue(rt.io, arg);
             i += 1;
@@ -201,6 +207,10 @@ pub fn main(init: std.process.Init) void {
         };
         std.process.exit(0);
     }
+
+    // #926 — 새 릴리즈를 깐다. 창 · worker lock · launcher 를 건드리지 않는다. 떠 있는 TildaZ 는
+    // 그대로 돈다.
+    if (update_requested) std.process.exit(@import("self_update.zig").run(rt));
 
     // #869 — `Key Identifier Tool` 을 혼자 띄운다. 창 · worker lock · launcher 를 건드리지
     // 않는다 — TildaZ 가 숨어 있거나 뜨지 못할 때 쓰는 진입점이라 떠 있는 TildaZ 에 기대지 않는다.

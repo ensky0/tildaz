@@ -25,6 +25,7 @@ const checkErr = unix_socket.checkErr;
 const Runtime = @import("../../runtime.zig").Runtime;
 const log = @import("../../log.zig");
 const config_mod = @import("../../config.zig");
+const exe_path_mod = @import("../../exe_path.zig");
 const hotkey_format = @import("hotkey_format.zig");
 const instance_context = @import("../../instance_context.zig");
 const instance_identity = @import("instance_identity.zig");
@@ -103,12 +104,11 @@ pub fn registerToggleIfSway(
     // 자기 실행 파일 절대 경로 — `exec` command 로 다시 `--toggle` 호출.
     var exe_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
     // #451 — `fs.selfExePath` ➡️ `std.process.executablePath` (길이를 돌려준다).
-    const exe_len = std.process.executablePath(rt.io, &exe_buf) catch |err| {
+    const exe_path = exe_path_mod.current(rt, &exe_buf) catch |err| {
         log.appendLine("sway", "executablePath failed: {s}", .{@errorName(err)});
         return std.mem.print(reason_buf, messages.hotkey_reason_backend_failed_format, .{@errorName(err)}) catch
             fitReason(reason_buf, messages.linux_hotkey_failed_fallback_msg);
     };
-    const exe_path = exe_buf[0..exe_len];
 
     // accel 문자열 (`Shift+Ctrl+Alt+Super+<key>`). 위치 등록이면 key 자리가 숫자다.
     var accel_buf: [96]u8 = undefined;
