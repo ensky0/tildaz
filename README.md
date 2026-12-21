@@ -84,14 +84,17 @@ and back in first so the Shell extension loads. You can read
 
 - **Already installed a Linux package, an AppImage, or the Homebrew cask?** Keep
   updating it that way. The script stops instead of installing over it.
-- **Used the Windows zip before?** Quit it first. The script tells you where
-  the old folder is, and your config carries over.
+- **Used the Windows zip before?** The script tells you where the old folder
+  is, and your config carries over.
 
 ### Update
 
-Quit TildaZ and run the same command again. Your config is kept. If TildaZ is
-still running, the script stops and asks you to quit it. It always installs,
-even the version you already have, so running it again also repairs an install.
+Choose **Update TildaZ** from the `⋯` menu. A new tab opens and runs the
+installer. `tildaz --update` and the install command do the same. Your config
+is kept. TildaZ keeps running the old version with your shells open, and uses
+the new version after you quit it and start it again.
+It always installs, even the version you already have, so it also repairs an
+install.
 
 ### Uninstall
 
@@ -187,6 +190,7 @@ tildaz --toggle         # show or hide the instance, starting it if needed (Linu
 tildaz --desktop add    # add (or remove, cleanup) TildaZ's desktop shortcut and startup entries (Linux only)
 tildaz --autostart      # start the way the desktop session starts TildaZ
 tildaz --key            # open the Key Identifier Tool: press a key to see its config name
+tildaz --update         # install the latest release; quit and start TildaZ again to use it
 tildaz --version        # print the version, then exit
 tildaz --help           # print the option list, then exit
 ```

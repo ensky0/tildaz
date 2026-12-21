@@ -16,6 +16,7 @@ const test_text = @import("test_text.zig");
 const Runtime = @import("runtime.zig").Runtime;
 const builtin = @import("builtin");
 const dialog = @import("dialog.zig");
+const exe_path_mod = @import("exe_path.zig");
 const log = @import("log.zig");
 const messages = @import("messages.zig");
 const command_menu = @import("command_menu.zig");
@@ -70,10 +71,8 @@ pub fn showAboutDialog(rt: Runtime, hints: *const command_menu.Hints) void {
     // 할당마다 OS 페이지를 받고, 개발 빌드의 누수 검사 밖이었다.
     const allocator = rt.gpa;
 
-    // #451 — `fs.selfExePathAlloc` ➡️ `std.process.executablePathAlloc` (릴리즈 노트).
-    const exe_path_owned = std.process.executablePathAlloc(rt.io, allocator) catch null;
-    defer if (exe_path_owned) |path| allocator.free(path);
-    const exe_path = exe_path_owned orelse messages.unknown_path_msg;
+    var exe_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const exe_path = exe_path_mod.current(rt, &exe_buf) catch messages.unknown_path_msg;
 
     const pid: u64 = @intCast(switch (builtin.target.os.tag) {
         .windows => getCurrentProcessIdWindows(),

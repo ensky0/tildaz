@@ -19,4 +19,8 @@ Internal changes belong in neither.
 
 ## Upgrade notes
 
+- Linux: updating from 0.11.2 or older still needs TildaZ to quit first. The installer says so and changes nothing. Later updates work while TildaZ runs. ([#926](https://github.com/ensky0/tildaz/issues/926))
+
 ## Body candidates
+
+- Update TildaZ in the `⋯` menu (or `tildaz --update`) installs the latest release while TildaZ is running. Quit and start TildaZ again to use the new version. ([#926](https://github.com/ensky0/tildaz/issues/926))

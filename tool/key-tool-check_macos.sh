@@ -195,11 +195,11 @@ start_worker() {   # KEEP_CFG=1 이면 있는 config 를 그대로 쓴다
     local i; for i in $(seq 24); do [ -f "$WORK/p" ] && break; sleep 0.25; done
     [ -f "$WORK/p" ] || die "합성 키가 셸에 닿지 않는다"
 }
-# 탭이 둘이어야 탭바 (`+ × ⋯`) 가 보인다.
+# 탭을 둘로 만들어 탭바가 있는 상태에서 잰다. `+ × ⋯` 는 탭이 하나여도 떠 있다 (#329).
 two_tabs() { snd cmd+t; sleep 1.5; }
 # 셸을 `cat` 으로 바꿔 둔다 — 그 뒤 터미널에 들어온 글자가 줄 단위로 파일에 쌓인다.
 start_cat() { rm -f "$1"; type_text "cat > $1"; snd return; sleep 0.8; }
-# `⋯` 를 눌러 메뉴를 열고 키보드로 `Key Identifier Tool` 을 고른다 (End = 맨 아래 Quit, 그 위 About, 그 위 — #900).
+# `⋯` 를 눌러 메뉴를 열고 키보드로 `Key Identifier Tool` 을 고른다 (End = 맨 아래 Quit, 그 위 About, Update, 그 위 — #900 · #926).
 open_tool_from_menu() {
     local r; r=$("$MI" window "$WPID") || return 1
     # shellcheck disable=SC2086
@@ -207,7 +207,7 @@ open_tool_from_menu() {
     "$MI" click $(($1 + $3 - 13)) $(($2 + 14)) --pid "$WPID" || return 1
     sleep 0.6
     mark
-    snd end up up return
+    snd end up up up return
     wait_log 'open prompt title=Key Identifier Tool' || return 1
     sleep 0.6
     wait_front "$WPID"
@@ -324,7 +324,7 @@ cmd_menu() {
     start_worker; two_tabs
     # 메뉴의 Return 과 도구의 키가 셸에 새는지 본다 (#871 은 Windows 결함이지만 같은 칸을 둔다).
     start_cat "$WORK/leak"
-    if open_tool_from_menu; then ok "A2 메뉴 → Return 으로 도구가 뜬다 (About 바로 위 항목)"; else no "A2 메뉴 → Return 으로 도구가 뜬다"; kill_tz; result menu; return 1; fi
+    if open_tool_from_menu; then ok "A2 메뉴 → Return 으로 도구가 뜬다 (Update 바로 위 항목)"; else no "A2 메뉴 → Return 으로 도구가 뜬다"; kill_tz; result menu; return 1; fi
 
     mark; mods ctrl; sleep 0.3
     want "A3 Ctrl 만 → 칸 ctrl · 안내" "ctrl" modifiers false notice "$MOD_HINT"

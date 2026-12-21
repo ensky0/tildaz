@@ -3,6 +3,7 @@ const toml = @import("toml");
 const app_id = @import("app_id.zig");
 const log = @import("log.zig");
 const config = @import("config.zig");
+const exe_path = @import("exe_path.zig");
 const paths = @import("paths.zig");
 const runtime = @import("runtime.zig");
 const Runtime = runtime.Runtime;
@@ -613,8 +614,7 @@ pub fn spawnWorker(rt: Runtime, allocator: std.mem.Allocator, index: u32, autost
     // `process.Child.init` + `spawn` ➡️ `std.process.spawn(io, options)` (릴리즈 노트
     // *Process* 절). 기본 stdio 는 예전 `Child.init` 과 같은 상속이라 따로 안 적는다.
     var exe_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
-    const exe_len = try std.process.executablePath(rt.io, &exe_buf);
-    const exe = exe_buf[0..exe_len];
+    const exe = try exe_path.current(rt, &exe_buf);
     const index_text = try allocator.print("{d}", .{index});
     defer allocator.free(index_text);
     // #577 · #760 — spawn **직전에** 이전 실행이 남긴 기동 표식을 지운다.

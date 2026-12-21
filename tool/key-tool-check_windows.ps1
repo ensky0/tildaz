@@ -474,8 +474,8 @@ function Run-Keys {
 function Open-ToolFromMenu {
     $m = MorePt; ClickMain $m[0] $m[1]
     $shot = Shot $script:h 'menu' $false
-    # 메뉴 차례의 끝이 Quit, 그 위가 About, 그 위가 Key Identifier Tool 이다 (`command_menu.entries` · #900).
-    foreach ($k in @($VK.End, $VK.Up, $VK.Up)) { Tap @($k) }
+    # 메뉴 차례의 끝이 Quit, 그 위가 About, Update, 그 위가 Key Identifier Tool 이다 (`command_menu.entries` · #900 · #926).
+    foreach ($k in @($VK.End, $VK.Up, $VK.Up, $VK.Up)) { Tap @($k) }
     Tap @($VK.Enter)
     $d = Wait-Prompt $script:wpid
     return @{ d = $d; shot = $shot }

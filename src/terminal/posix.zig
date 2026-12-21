@@ -30,6 +30,7 @@ pub const Backend = struct {
                 opts.shell,
                 pty_env,
                 opts.cwd,
+                opts.args,
             ),
         };
     }

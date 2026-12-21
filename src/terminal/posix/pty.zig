@@ -114,6 +114,8 @@ pub const Pty = struct {
         shell: []const u8,
         extra_env: ?[]const EnvVar,
         cwd: ?[]const u8,
+        /// `shell` 뒤에 붙일 인자 (#926). 비어 있으면 보통의 셸 탭이다 (`childExec`).
+        args: []const []const u8,
     ) !Pty {
         const pair = try openPtyPair(cols, rows);
         errdefer closeFd(pair.master);
@@ -129,6 +131,19 @@ pub const Pty = struct {
 
         const shell_z = try allocator.dupeSentinel(u8, shell, 0);
         defer allocator.free(shell_z);
+
+        // fork 뒤에는 allocator 를 못 쓰니 (#366) 인자가 있으면 argv 를 미리 만든다.
+        var argv_arena = std.heap.ArenaAllocator.init(allocator);
+        defer argv_arena.deinit();
+        const argv_z: ?[*:null]const ?[*:0]const u8 = if (args.len == 0) null else blk: {
+            const a = argv_arena.allocator();
+            const list = a.allocSentinel(?[*:0]const u8, args.len + 1, null) catch return error.EnvBuildFailed;
+            list[0] = shell_z.ptr;
+            for (args, 1..) |arg, i| {
+                list[i] = (a.dupeSentinel(u8, arg, 0) catch return error.EnvBuildFailed).ptr;
+            }
+            break :blk list.ptr;
+        };
 
         // 자식 환경 — 부모 environ 에 extra_env 를 *override* 로 머지 (map put).
         // POSIX getenv 가 first-match 라 부모의 같은 key (예: SHELL=/bin/bash)
@@ -172,6 +187,7 @@ pub const Pty = struct {
                 pair.master,
                 pair.slave,
                 shell_z.ptr,
+                argv_z,
                 envp,
                 if (cwd_z) |z| z.ptr else null,
                 home_z,
@@ -369,6 +385,8 @@ fn childExec(
     master_fd: posix.fd_t,
     slave_fd: posix.fd_t,
     shell: [*:0]const u8,
+    /// 인자를 준 탭의 argv (#926). `null` 이면 보통의 셸 탭이다.
+    custom_argv: ?[*:null]const ?[*:0]const u8,
     envp: [*:null]const ?[*:0]const u8,
     cwd: ?[*:0]const u8,
     /// 부모가 미리 집어 준 `$HOME`. fork 뒤에는 환경변수 조회도 못 한다.
@@ -403,6 +421,11 @@ fn childExec(
     } else false;
     if (!moved) {
         if (home) |h| _ = posix.system.chdir(h);
+    }
+
+    if (custom_argv) |argv| {
+        _ = posix.system.execve(shell, argv, envp);
+        posix.system._exit(127);
     }
 
     // macOS 만 login shell (`-l`) — "Last login" + ~/.zprofile 로드,
@@ -582,7 +605,7 @@ test "pty — /bin/sh spawn·echo 왕복·extra_env 우선·exit" {
 
     // extra_env 의 SHELL 이 부모값을 override 하는지 (#118 정책) 함께 검증.
     const extra = [_]Pty.EnvVar{.{ .name = "SHELL", .value = "/tmp/tz-pty-test-sentinel" }};
-    var pty = try Pty.init(testRuntime(), std.testing.allocator, 80, 24, "/bin/sh", &extra, null);
+    var pty = try Pty.init(testRuntime(), std.testing.allocator, 80, 24, "/bin/sh", &extra, null, &.{});
     try pty.startReadThread(TestCollector.onRead, TestCollector.onExit, null, null);
 
     _ = try pty.write("echo pty_roundtrip_$SHELL\n");
@@ -624,7 +647,7 @@ test "pty — cwd 지정 시 그 디렉토리에서 시작, 갈 수 없으면 �
 
     {
         TestCollector.reset();
-        var pty = try Pty.init(testRuntime(), std.testing.allocator, 80, 24, "/bin/sh", null, "/");
+        var pty = try Pty.init(testRuntime(), std.testing.allocator, 80, 24, "/bin/sh", null, "/", &.{});
         defer pty.deinit();
         try pty.startReadThread(TestCollector.onRead, TestCollector.onExit, null, null);
 
@@ -644,6 +667,7 @@ test "pty — cwd 지정 시 그 디렉토리에서 시작, 갈 수 없으면 �
             "/bin/sh",
             null,
             "/tz366-does-not-exist",
+            &.{},
         );
         defer pty.deinit();
         try pty.startReadThread(TestCollector.onRead, TestCollector.onExit, null, null);
@@ -714,10 +738,20 @@ const BulkCollector = struct {
 //
 // 표식은 명령 안에서 따옴표로 쪼갠다 (`tz839_out_''done`). tty 는 입력한 명령 줄을 그대로 되돌려
 // 보여서, 쪼개지 않으면 그 에코가 표식으로 잡혀 출력이 끝나기 전에 기다림이 끝난다.
+test "pty — 인자를 주면 셸 대신 그 명령을 실행한다 (#926)" {
+    TestCollector.reset();
+    var pty = try Pty.init(testRuntime(), std.testing.allocator, 80, 24, "/bin/sh", null, null, &.{ "-c", "echo tz926_$((40 + 2))_args" });
+    defer pty.deinit();
+    try pty.startReadThread(TestCollector.onRead, TestCollector.onExit, null, null);
+    var waited_ms: u64 = 0;
+    while (waited_ms < 5000 and !TestCollector.contains("tz926_42_args")) : (waited_ms += 20) sleepNs(20 * std.time.ns_per_ms);
+    try std.testing.expect(TestCollector.contains("tz926_42_args"));
+}
+
 test "pty — 큰 출력을 바로 다시 읽기로 하나도 잃지 않는다 (#839)" {
     const total: usize = 4 * 1024 * 1024;
     BulkCollector.reset('Z');
-    var pty = try Pty.init(testRuntime(), std.testing.allocator, 80, 24, "/bin/sh", null, null);
+    var pty = try Pty.init(testRuntime(), std.testing.allocator, 80, 24, "/bin/sh", null, null, &.{});
     defer pty.deinit();
     try pty.startReadThread(BulkCollector.onRead, BulkCollector.onExit, null, null);
 
@@ -733,7 +767,7 @@ test "pty — 큰 출력을 바로 다시 읽기로 하나도 잃지 않는다 (
 test "pty — 큰 입력을 다 쓴다 (#839)" {
     const total: usize = 1024 * 1024;
     BulkCollector.reset(0);
-    var pty = try Pty.init(testRuntime(), std.testing.allocator, 80, 24, "/bin/sh", null, null);
+    var pty = try Pty.init(testRuntime(), std.testing.allocator, 80, 24, "/bin/sh", null, null, &.{});
     defer pty.deinit();
     try pty.startReadThread(BulkCollector.onRead, BulkCollector.onExit, null, null);
 

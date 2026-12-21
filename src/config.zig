@@ -3683,6 +3683,8 @@ pub fn commandMenuHints(bindings: []const KeyBinding, toggle_hotkey: []const u8)
             .keyboard_shortcuts => firstBindingDisplay(&buf, bindings, .open_shortcuts),
             // #869 — 메뉴 전용 항목이다. `[keys]` 액션이 없어 안내할 단축키도 없다.
             .key_tool => "",
+            // #926 — 메뉴 전용 항목이다.
+            .update => "",
             .about => firstBindingDisplay(&buf, bindings, .show_about),
             .quit => firstBindingDisplay(&buf, bindings, .quit),
         };
@@ -3744,6 +3746,7 @@ test "#682 — 메뉴 글자는 실제 바인딩에서 나온다 · 기본값은
         .{ .command = .keyboard_shortcuts, .mac = "Shift+Cmd+/", .pc = "Ctrl+Shift+/" },
         // #869 — 메뉴 전용 항목이라 단축키 글자가 없다.
         .{ .command = .key_tool, .mac = "", .pc = "" },
+        .{ .command = .update, .mac = "", .pc = "" },
         .{ .command = .about, .mac = "Shift+Cmd+I", .pc = "Ctrl+Shift+I" },
         // #900 — 메뉴 끝의 Quit.
         .{ .command = .quit, .mac = "Cmd+Q", .pc = "Alt+F4" },

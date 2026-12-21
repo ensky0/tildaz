@@ -400,7 +400,7 @@ pub const Tab = struct {
         alloc: std.mem.Allocator,
         cols: u16,
         rows: u16,
-        shell: terminal.ShellCommand,
+        command: terminal.Command,
         max_scroll_lines: usize,
         theme: ?*const themes.Theme,
         extra_env: ?[]const terminal.ExtraEnv,
@@ -419,7 +419,8 @@ pub const Tab = struct {
             .allocator = alloc,
             .cols = cols,
             .rows = rows,
-            .shell = shell,
+            .shell = command.shell,
+            .args = command.args,
             .extra_env = extra_env,
             .cwd = cwd,
         });
@@ -1766,7 +1767,13 @@ pub const SessionCore = struct {
     }
 
     pub fn createTab(self: *SessionCore, cols: u16, rows: u16) !void {
-        const tab = try self.spawnTab(cols, rows, self.next_tab_id);
+        return self.createTabRunning(cols, rows, .{ .shell = self.shell_command });
+    }
+
+    /// 셸 대신 `command` 를 실행하는 새 탭 (#926 — `⋯` 메뉴의 Update). 명령이 끝나면 셸이 끝난
+    /// 탭처럼 닫힌다.
+    pub fn createTabRunning(self: *SessionCore, cols: u16, rows: u16, command: terminal.Command) !void {
+        const tab = try self.spawnTab(cols, rows, self.next_tab_id, command);
         errdefer tab.deinit(self.allocator);
         // #696 — 번호는 새 **탭**만 올린다. 분할은 갈라지는 pane 의 번호를 물려받는다.
         self.next_tab_id += 1;
@@ -1784,16 +1791,16 @@ pub const SessionCore = struct {
     /// `title_id` 는 기본 제목 `Tab N` 의 N 이다. 호출처가 정한다 — 탭은 새 번호, 분할한
     /// pane 은 자기 탭의 번호다 (#696). 예전에는 여기서 카운터를 올려 분할할 때마다 번호가
     /// 하나씩 소비됐고, 탭바가 활성 pane 의 제목을 보여서 `Tab 2` 가 `Tab 3` 으로 바뀌었다.
-    fn spawnTab(self: *SessionCore, cols: u16, rows: u16, title_id: usize) !*Tab {
+    fn spawnTab(self: *SessionCore, cols: u16, rows: u16, title_id: usize, command: terminal.Command) !*Tab {
         var cwd_buf: [pwd_uri.max_path_len]u8 = undefined;
-        const cwd = self.inheritedCwd(&cwd_buf);
+        const cwd = if (command.inherit_cwd) self.inheritedCwd(&cwd_buf) else null;
 
         const tab = try Tab.init(
             self.rt,
             self.allocator,
             cols,
             rows,
-            self.shell_command,
+            command,
             self.max_scroll_lines,
             self.theme,
             self.extra_env,
@@ -1887,7 +1894,7 @@ pub const SessionCore = struct {
         const lay = group.layout(rect, m, &buf);
         const pr = pane_layout.find(lay, new_id) orelse unreachable;
         // #696 — 새 pane 은 갈라지는 pane 의 번호를 물려받는다 (아직 `active_pane` 이 그 pane).
-        const tab = try self.spawnTab(pr.cols, pr.rows, group.activeTab().default_title_id);
+        const tab = try self.spawnTab(pr.cols, pr.rows, group.activeTab().default_title_id, .{ .shell = self.shell_command });
         group.panes[new_id] = tab;
         group.active_pane = new_id;
         group.resetVisibleDrainRound();

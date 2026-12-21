@@ -21,10 +21,33 @@
 const std = @import("std");
 const Runtime = @import("runtime.zig").Runtime;
 
+/// #926 — 시작할 때 읽어 둔 실행 파일 경로. 설치 스크립트는 TildaZ 가 떠 있는 채로 설치
+/// 폴더를 바꿔 끼운다. 그 뒤 Linux 의 `/proc/self/exe` 는 `<옛 폴더>/tildaz (deleted)` 를
+/// 돌려주고 (`std.process.executablePath` 는 그 링크를 그대로 읽는다), 그 경로로 worker 를
+/// 띄우거나 자동 시작 파일을 쓰면 깨진다. 시작할 때의 경로는 바뀐 뒤에도 새 파일을 가리킨다.
+var start_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+var start_len: usize = 0;
+
+/// `main` 이 맨 먼저 한 번 부른다. 실패하면 `current` 가 그때그때 다시 읽는다.
+pub fn rememberAtStart(rt: Runtime) void {
+    start_len = std.process.executablePath(rt.io, &start_buf) catch 0;
+}
+
+/// 이 프로세스의 실행 파일 절대 경로. 결과는 `buf` 안에 있다. 실행 중에 경로가 필요한
+/// 자리는 `std.process.executablePath` 대신 이것을 쓴다.
+pub fn current(rt: Runtime, buf: []u8) ![]const u8 {
+    if (start_len == 0) {
+        const n = try std.process.executablePath(rt.io, buf);
+        return buf[0..n];
+    }
+    if (start_len > buf.len) return error.NameTooLong;
+    @memcpy(buf[0..start_len], start_buf[0..start_len]);
+    return buf[0..start_len];
+}
+
 /// 바깥 파일에 적을 실행 파일의 절대 경로. 결과는 `buf` 안에 있다.
 pub fn persistent(rt: Runtime, buf: []u8) ![]const u8 {
-    const n = try std.process.executablePath(rt.io, buf);
-    const exe = buf[0..n];
+    const exe = try current(rt, buf);
     const image = appImagePath(exe, rt.environ.getPosix("APPIMAGE"), rt.environ.getPosix("APPDIR")) orelse return exe;
     if (image.len > buf.len) return error.NameTooLong;
     // `image` 는 환경 블록을 가리키므로 `buf` 와 겹치지 않는다.

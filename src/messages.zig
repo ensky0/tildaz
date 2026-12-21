@@ -104,6 +104,7 @@ pub const command_open_log = "Open Log";
 pub const command_keyboard_shortcuts = "Keyboard Shortcuts";
 /// #869 — 누른 키의 config 이름을 알려 주는 창을 연다. 다이얼로그 제목과 같은 글자다.
 pub const command_key_tool = "Key Identifier Tool";
+pub const command_update = "Update TildaZ";
 pub const command_about = "About TildaZ";
 /// #900 — 메뉴의 끝내기. 단축키와 같이 `host.quit` 이 탭 수와 상관없이 확인을 묻는다 (`quit_confirm_title`, #116).
 pub const command_quit = "Quit TildaZ";
@@ -270,6 +271,15 @@ pub const desktop_autostart_added_format =
 /// 여기는 사용자가 방금 친 명령어와 같은 토큰이어야 복붙이 성립한다.
 pub const version_line_format = "tildaz {s}";
 
+/// #926 — `tildaz --update`. 터미널에 찍힌다. Windows 콘솔 코드페이지 때문에 ASCII 만 쓴다.
+/// `⋯` 메뉴의 Update 가 연 탭의 마지막 줄. 작은따옴표를 넣지 않는다 — 셸 명령 안에 들어간다.
+pub const update_close_tab_msg = "Press Enter to close this tab.";
+pub const update_dev_title = command_update;
+pub const update_dev_dialog_msg = "This is a dev build.\nUpdate installs release builds only.";
+pub const update_start_msg = "Running the TildaZ installer...";
+pub const update_dev_unsupported_msg = "tildaz: --update installs release builds only. This is a dev build.";
+pub const update_start_failed_format = "tildaz: could not run the installer: {s}";
+
 pub const help_text =
     \\TildaZ — drop-down terminal for Linux, macOS, and Windows.
     \\
@@ -288,6 +298,9 @@ pub const help_text =
     \\  --autostart      Start the way the desktop session starts TildaZ.
     \\  --key            Open the Key Identifier Tool, then exit. It shows the config
     \\                   name of the key you press.
+    \\  --update         Install the latest release, then exit. A running TildaZ
+    \\                   keeps running; quit and start it again to use the new
+    \\                   version.
     \\  -v, --version    Print the version, then exit.
     \\  -h, --help       Print this help, then exit.
     \\
