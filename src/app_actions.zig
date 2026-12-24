@@ -46,6 +46,8 @@
 //!   - `yieldTopmost()` — 바깥 앱을 띄우기 전에 우리 창이 비켜 준다 (#655).
 //!   - `fullscreenKind() ?FullscreenKind` · `toggleFullscreen(kind)`
 //!   - `toggleVisibility()` · `showAbout()` · `paste()` · `quit()`
+//!   - `hideWindow()` — 보이면 숨긴다. `toggleVisibility` 는 다른 앱 뒤로 물러난 창을 앞으로
+//!     가져오므로 (#929) 숨기려는 자리에서는 이것을 쓴다.
 //!   - `windowVisible() bool` — 창이 지금 보이는가 (#877).
 //!   - `pasteSelection()` — 선택 영역 붙여넣기 (#831). Linux 는 PRIMARY, 선택 영역이 없는
 //!     Windows · macOS 는 `paste()` 와 같다.
@@ -270,7 +272,7 @@ pub fn keepAliveAfterLastTab(host: anytype, policy: config.OnLastTabClose) bool 
         return false;
     };
     last_keep_alive = .start(host.rt());
-    if (visible) host.toggleVisibility();
+    host.hideWindow();
     log.logLastTabKept(visible);
     return true;
 }

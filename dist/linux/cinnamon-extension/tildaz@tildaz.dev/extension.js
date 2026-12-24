@@ -68,6 +68,7 @@
 const GLib = imports.gi.GLib;
 const Gio = imports.gi.Gio;
 const Meta = imports.gi.Meta;
+const CDesktopEnums = imports.gi.CDesktopEnums;
 const Cinnamon = imports.gi.Cinnamon;
 const Main = imports.ui.main;
 
@@ -477,6 +478,8 @@ function enable() {
     watchDialogBeforeMap(win);
   });
   st.mapId = global.window_manager.connect("map", (_wm, actor) => onMap(actor));
+  // #929 — 다른 창이 포커스를 받으면 위 고정을 푼다 (`yieldToFocusWindow`).
+  st.focusWindowId = global.display.connect("notify::focus-window", () => yieldToFocusWindow());
 
   // #373 — 해상도 / 모니터 구성 변경 시 재배치. 이게 없으면 보이는 중에 해상도를
   // 바꿨을 때 옛 work-area 기준 크기로 남는다 (다음 F1 hide→show 의 place() 가
@@ -566,6 +569,10 @@ function disable() {
   st?.dialogClassWatchers.clear();
   st?.dialogIdleIds.clear();
   for (const win of [...(st?.dialogFollowers?.keys() || [])]) stopFollowingDialogParent(win);
+  if (st?.focusWindowId) {
+    global.display.disconnect(st.focusWindowId);
+    st.focusWindowId = 0;
+  }
   for (const win of st?.managed || []) {
     try {
       // #676 — 확장을 끌 때 숨겨 둔 터미널을 최소화 상태로 남기면 사용자가
@@ -1109,7 +1116,8 @@ function skipNextEffect(win) {
 }
 
 // hotkey toggle — extension 이 직접 minimize/unminimize. tildaz 의 --toggle(null
-// buffer)에 맡기지 않는다(위 헤더 주석). visible 이면 숨김, minimized 면 보임 + 위치 재확정.
+// buffer)에 맡기지 않는다(위 헤더 주석). 위에 있으면 숨김, 다른 창 뒤로
+// 물러났으면 앞으로 (#929), minimized 면 보임 + 위치 재확정.
 function toggle(index) {
   try {
     const win = find(index);
@@ -1123,6 +1131,13 @@ function toggle(index) {
       if (dialog) {
         global.log(`${LOG_TAG} hide skipped — a dialog is open; brought it to the front`);
         Main.activateWindow(dialog);
+        return;
+      }
+      // #929 — 물러난 창은 다른 창에 가려져 있을 수 있다. 숨기면 사용자가 부른 창이 안 보인다.
+      if (!win.is_above()) {
+        global.log(`${LOG_TAG} brought ${index} back to the front`);
+        win.make_above();
+        Main.activateWindow(win);
         return;
       }
       skipNextEffect(win);
@@ -1144,6 +1159,30 @@ function toggle(index) {
     if (dialog) Main.activateWindow(dialog);
   } catch (e) {
     global.logError(LOG_TAG + " toggle failed: " + e);
+  }
+}
+
+// #929 — z-order 양보 (SPEC §3). GNOME 확장의 `_yieldToFocusWindow` 와 같은 동작이고 근거도
+// 거기 있다. muffin 의 `meta_window_unmake_above` 도 고정을 풀면서 창을 맨 위로 올리므로 푼 뒤에
+// 포커스 창을 다시 올린다.
+function yieldToFocusWindow() {
+  try {
+    const focus = global.display.focus_window;
+    if (!st || !focus || isDialog(focus)) return;
+    const type = focus.get_window_type();
+    if (type === Meta.WindowType.DESKTOP || type === Meta.WindowType.DOCK) return;
+    if (st.managed.has(focus) && !focus.is_above()) focus.make_above();
+    if (Meta.prefs_get_focus_mode() !== CDesktopEnums.FocusMode.CLICK) return;
+    let yielded = false;
+    for (const win of st.managed) {
+      if (win === focus || win.minimized || !win.is_above()) continue;
+      if (openDialogOf(win)) continue; // 다이얼로그가 위에 있는 동안은 부모도 그 자리에 둔다
+      win.unmake_above();
+      yielded = true;
+    }
+    if (yielded) focus.raise();
+  } catch (e) {
+    global.logError(`${LOG_TAG} yield to the focused window failed: ${e}`);
   }
 }
 
@@ -1229,7 +1268,8 @@ function place(win, c, keep) {
     // 드문 일이라 남긴다 — 어느 모니터에 놓았는지가 진단 근거다 (#859 · tool/zero-monitor-check).
     global.log(`${LOG_TAG} placed ${workerIndex(win)} on monitor ${mi}: ${x},${y} ${w}x${h}`);
   }
-  win.make_above();
+  // #929 — 모니터 변경 (`keep`) 때는 물러나 있던 창을 위로 올리지 않는다.
+  if (!keep) win.make_above();
   win.stick();
 }
 

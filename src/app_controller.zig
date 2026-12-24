@@ -528,6 +528,9 @@ pub const App = struct {
         pub fn toggleVisibility(h: ActionHost) void {
             h.app.window.toggle();
         }
+        pub fn hideWindow(h: ActionHost) void {
+            if (h.app.window.visible) h.app.window.toggleVisible();
+        }
         pub fn windowVisible(h: ActionHost) bool {
             return h.app.window.visible;
         }

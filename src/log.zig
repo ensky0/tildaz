@@ -433,6 +433,11 @@ pub fn logToggle(show: bool) void {
     appendLineVerbose("toggle", "{s}", .{if (show) "show" else "hide"});
 }
 
+/// #929 — 다른 앱에 z-order 를 양보한 창을 hotkey 로 앞으로 가져왔다 (숨기지 않았다).
+pub fn logToggleRaise() void {
+    appendLineVerbose("toggle", "raise", .{});
+}
+
 /// #801 — 다이얼로그가 떠 있어 hotkey 로 숨기지 않았다. verbose 가 아니다 — "hotkey 가 안
 /// 먹는다" 는 신고에 이 줄이 답이라 늘 남긴다.
 pub fn logToggleKeptForDialog() void {

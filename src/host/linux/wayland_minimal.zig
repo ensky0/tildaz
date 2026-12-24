@@ -6563,6 +6563,10 @@ const Client = struct {
                 log.appendLine("command-menu", "toggle failed: {s}", .{@errorName(err)});
             };
         }
+        /// 앱의 토글에는 앞으로 가져오는 갈래가 없다 (#929 — GNOME · Cinnamon 은 확장이 한다).
+        pub fn hideWindow(h: *LinuxActionHost) void {
+            if (h.windowVisible()) h.toggleVisibility();
+        }
         pub fn windowVisible(h: *LinuxActionHost) bool {
             return !h.client.surface_hidden and !h.client.self_minimized;
         }

@@ -259,6 +259,7 @@ extern "user32" fn SetForegroundWindow(HWND) callconv(.c) BOOL;
 extern "user32" fn GetForegroundWindow() callconv(.c) HWND;
 extern "user32" fn GetWindowThreadProcessId(HWND, ?*DWORD) callconv(.c) DWORD;
 extern "kernel32" fn GetCurrentThreadId() callconv(.c) DWORD;
+extern "kernel32" fn GetCurrentProcessId() callconv(.c) DWORD;
 extern "user32" fn AttachThreadInput(DWORD, DWORD, BOOL) callconv(.c) BOOL;
 extern "user32" fn BringWindowToTop(HWND) callconv(.c) BOOL;
 extern "user32" fn SetFocus(HWND) callconv(.c) HWND;
@@ -1261,7 +1262,32 @@ pub const Window = struct {
         _ = SetWindowPos(self.requireHwnd(), HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
 
+    /// 지금 맨 앞 창이 우리 프로세스의 것인가. hotkey 는 맨 앞 창을 바꾸지 않으므로
+    /// `WM_HOTKEY` 안에서도 누르기 직전의 상태다.
+    fn ownsForeground() bool {
+        const fg_hwnd = GetForegroundWindow();
+        if (fg_hwnd == null) return false;
+        var process_id: DWORD = 0;
+        _ = GetWindowThreadProcessId(fg_hwnd, &process_id);
+        return process_id == GetCurrentProcessId();
+    }
+
+    /// 전역 hotkey 와 메뉴의 Show / Hide. 보이는 창은 숨기지만, 다른 앱에 z-order 를 양보한
+    /// 창 (#195) 은 앞으로 가져온다 (#929) — 가려진 창을 부르려고 두 번 누르지 않게 한다.
     pub fn toggle(self: *Window) void {
+        if (self.visible and !dialog.isOpen() and !ownsForeground()) {
+            log.logToggleRaise();
+            const hwnd = self.requireHwnd();
+            _ = SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            forceForegroundActivation(hwnd);
+            return;
+        }
+        self.toggleVisible();
+    }
+
+    /// 보이면 숨기고 숨었으면 띄운다. 앞으로 가져오는 갈래가 없다 — 마지막 탭이 닫혀 숨길 때
+    /// (#877) 도 쓴다.
+    pub fn toggleVisible(self: *Window) void {
         if (self.visible) {
             // #801 — 다이얼로그가 떠 있으면 숨기지 않고 다이얼로그를 앞으로. 다이얼로그는 모달
             // 루프 (`GetMessageW(null)`) 안에서도 `WM_HOTKEY` 를 그대로 받아 여기로 온다. 터미널만

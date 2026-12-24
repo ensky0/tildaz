@@ -4353,6 +4353,9 @@ const MacActionHost = struct {
     pub fn toggleVisibility(_: MacActionHost) void {
         toggleWindow();
     }
+    pub fn hideWindow(_: MacActionHost) void {
+        if (g_visible) toggleWindowVisible();
+    }
     pub fn windowVisible(_: MacActionHost) bool {
         return g_visible;
     }
@@ -6095,7 +6098,24 @@ fn hideWindow() void {
     g_visible = false;
 }
 
+/// 전역 hotkey 와 메뉴의 Show / Hide. 보이는 창은 숨기지만, 다른 앱에 z-order 를 양보한 창
+/// (#195) 은 앞으로 가져온다 (#929) — 가려진 창을 부르려고 두 번 누르지 않게 한다. event tap 은
+/// 앱을 활성화하지 않으므로 `isActive` 는 누르기 직전의 상태다.
 fn toggleWindow() void {
+    if (g_visible and !dialog.isOpen()) {
+        const isActive = objc.objcSend(fn (objc.id, objc.SEL) callconv(.c) bool);
+        if (!isActive(g_app, objc.sel("isActive"))) {
+            log.logToggleRaise();
+            showWindow();
+            return;
+        }
+    }
+    toggleWindowVisible();
+}
+
+/// 보이면 숨기고 숨었으면 띄운다. 앞으로 가져오는 갈래가 없다 — 마지막 탭이 닫혀 숨길 때
+/// (#877) 도 쓴다.
+fn toggleWindowVisible() void {
     if (g_visible) {
         // #801 — 다이얼로그가 떠 있으면 숨기지 않고 다이얼로그를 앞으로. event tap 은
         // `runModal` 안에서도 불리고 `hideWindow` 는 우리 창만 내려서, 예전에는 alert 만 남았다.
