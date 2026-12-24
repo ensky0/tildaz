@@ -24,5 +24,5 @@ Internal changes belong in neither.
 
 ## Body candidates
 
-- When TildaZ is behind another window, the hotkey now brings it to the front instead of hiding it. On GNOME and Cinnamon, TildaZ now goes behind a window you click, as on macOS and Windows. ([#929](https://github.com/ensky0/tildaz/issues/929))
+- When TildaZ is behind another window, the hotkey now brings it to the front instead of hiding it. On KDE Plasma, GNOME and Cinnamon, TildaZ now goes behind a window you click, as on macOS and Windows. ([#929](https://github.com/ensky0/tildaz/issues/929))
 - Update TildaZ in the `⋯` menu (or `tildaz --update`) installs the latest release while TildaZ is running. Quit and start TildaZ again to use the new version. ([#926](https://github.com/ensky0/tildaz/issues/926))

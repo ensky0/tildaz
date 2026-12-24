@@ -1,21 +1,92 @@
 #!/usr/bin/env bash
-# #929 — GNOME · Cinnamon 확장의 z-order 양보와 hotkey (물러난 창은 앞으로, 위에 있는 창은 숨김) 를 잰다.
+# #929 — KDE Plasma · GNOME · Cinnamon 의 z-order 양보와 hotkey (물러난 창은 앞으로, 위에 있는 창은 숨김) 를 잰다.
 #
+#   tool/raise-check_linux.sh kde                # `kwin_wayland --virtual` (KWIN_FSP=3 이면 포커스 뺏기 방지 3 단계)
 #   tool/raise-check_linux.sh gnome              # nested `gnome-shell --headless`
 #   tool/raise-check_linux.sh cinnamon           # headless sway 안의 `cinnamon --nested`
 #   … --bin /path/to/tildaz                      # 다른 판 (고치기 전 판 대조)
 #
 # 화면에 아무것도 안 뜨고 사용자 세션을 건드리지 않는다. config · dconf · 세션 버스 · runtime 폴더가
 # 모두 임시 폴더다. 다른 창은 foot 이다. 창 상태는 셸에 직접 묻는다 (GNOME 은 `--unsafe-mode` 의
-# `org.gnome.Shell.Eval`, Cinnamon 은 늘 열려 있는 `org.Cinnamon.Eval`).
+# `org.gnome.Shell.Eval`, Cinnamon 은 늘 열려 있는 `org.Cinnamon.Eval`,
+# KDE 는 KWin 스크립트). KDE 는 진짜 클릭 · 키를 넣는다 (`kwin-input_linux.py`).
 #
 # hotkey 는 GNOME 에서 가상 키보드로 누른다. nested muffin 에는 가상 키가 안 먹어서 (AGENTS.md 의 #859 절)
 # Cinnamon 은 등록된 바인딩의 콜백을 부른다 — 키가 잡히는지는 이 도구로 못 본다.
 #
-# 필요한 것: foot · gdbus · python3, GNOME 은 gnome-shell, Cinnamon 은 cinnamon + sway.
+# 필요한 것: foot · gdbus · python3, KDE 는 kwin_wayland · kscreen-doctor, GNOME 은 gnome-shell, Cinnamon 은 cinnamon + sway.
 set -u
 SELF=$(readlink -f "$0"); ROOT=$(cd "$(dirname "$SELF")/.." && pwd)
-DE=${1:-}; case "$DE" in gnome | cinnamon) shift ;; *) sed -n 2,7p "$0"; exit 2 ;; esac
+DE=${1:-}; case "$DE" in kde | gnome | cinnamon) shift ;; *) sed -n 2,8p "$0"; exit 2 ;; esac
+
+# ---- KDE Plasma: 가상 KWin. 확장이 없고 앱이 층을 바꾼다. 순서는 KWin 스크립트로 묻는다. ----
+if [ $DE = kde ] && [ "${1:-}" = --inner ]; then
+  W=$2 BIN=$3 RESULT=0
+  export WAYLAND_DISPLAY=wl-raise
+  KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 QT_FORCE_STDERR_LOGGING=1 QT_LOGGING_RULES='js.debug=true' \
+    kwin_wayland --virtual --width 1600 --height 900 --no-lockscreen --no-kactivities --socket $WAYLAND_DISPLAY > "$W/shell.log" 2>&1 & SHELL_PID=$!
+  kw() { gdbus call --session --dest org.kde.KWin --object-path "$1" --method "$2" "${@:3}" 2>&1; }
+  for _ in $(seq 60); do kw /Scripting org.kde.kwin.Scripting.isScriptLoaded x | grep -q false && break; sleep 0.2; done
+  js() { # js <코드> — 코드가 print 한 "R<번호> …" 를 돌려준다
+    N=$RANDOM$RANDOM; echo "$1" | sed "s/@@/R$N/" > "$W/s$N.js"; local id i
+    id=$(kw /Scripting org.kde.kwin.Scripting.loadScript "$W/s$N.js" "s$N" | grep -oE '[0-9]+' | head -1)
+    kw "/Scripting/Script$id" org.kde.kwin.Script.run > /dev/null
+    for i in $(seq 20); do grep -q "R$N " "$W/shell.log" && break; sleep 0.05; done
+    sed -n "s/.*R$N //p" "$W/shell.log" | tail -1
+  }
+  WINS="const all=workspace.stackingOrder.filter(w=>!w.deleted&&!w.hidden); const tzs=all.filter(w=>w.layer!=6&&w.resourceClass.startsWith('tildaz')); const f=all.find(w=>w.resourceClass=='foot');"
+  WINS="$WINS const t=tzs.reduce((a,w)=>!a||w.height>a.height?w:a,undefined); const d=tzs.find(w=>w!==t&&w.height<t.height);"
+  state() { # above|below|hidden + focus|- (다이얼로그가 있으면 +dialog)
+    js "$WINS const a=workspace.activeWindow; print('@@ '+(!t?'hidden':!f||all.indexOf(t)>all.indexOf(f)?'above':'below')+' '+(t&&a==t?'focus':'-')+(d?' +dialog':''))"
+  }
+  expect() {
+    local s i; for i in $(seq 8); do s=$(state); [ "$s" = "$2" ] && break; sleep 0.15; done
+    if [ "$s" = "$2" ]; then echo "PASS $1 — $s"; else echo "FAIL $1 — $s (기대 $2)"; RESULT=1; fi
+  }
+  send() { python3 "$ROOT/tool/kwin-input_linux.py" "$@" || { echo "FAIL 입력을 못 넣었다: $*"; RESULT=1; }; sleep 0.3; }
+  # 포커스 뺏기 방지가 2 단계 이상이면 KWin 이 새로 뜬 다이얼로그 · 편집기에 포커스를 안 준다 (#929 와 무관)
+  DLG="above - +dialog" EDIT="below -"
+  [ "$(kreadconfig6 --file kwinrc --group Windows --key FocusStealingPreventionLevel)" -ge 2 ] && DLG="above focus +dialog" EDIT="below focus"
+  foot_click() { send click 300 400 , type abc; }   # 글자까지 쳐야 포커스 뺏기 방지가 산다
+  hotkey() { send key f1; }
+
+  "$BIN" --instance 9 > "$W/app.out" 2>&1 & APP=$!
+  for _ in $(seq 40); do [ "$(state)" != 'hidden -' ] && break; sleep 0.2; done; sleep 0.5
+  foot cat > "$W/foot.out" 2>&1 & FOOT=$!; sleep 1
+  place_foot() { js "$WINS f.frameGeometry={x:100,y:100,width:1000,height:600}; print('@@ ok')" > /dev/null; }
+  place_foot
+
+  foot_click;  expect "K1 다른 창을 클릭하면 그 창이 위" "below -"
+  hotkey;      expect "K2 물러난 창에서 hotkey → 앞으로 + 포커스" "above focus"
+  hotkey;      expect "K3 위에 있는 창에서 hotkey → 숨김" "hidden -"
+  hotkey;      expect "K4 숨은 창에서 hotkey → 보임" "above focus"
+  foot_click;  send click 1400 800; expect "K5 물러난 창의 보이는 곳을 클릭 → 앞으로" "above focus"
+  send key ctrl+shift+i; sleep 0.5; expect "K6 다이얼로그가 떠도 물러나지 않는다" "$DLG"
+  send key esc;  expect "K7 다이얼로그를 닫으면 터미널이 포커스" "above focus"
+  foot_click;  kscreen-doctor output.1.scale.1.25 > "$W/scale.out" 2>&1; sleep 1
+  expect "K8 물러난 채 배율이 바뀌어도 물러나 있다" "below -"
+  grep -q 'scale=150/120' "$W"/state/tildaz-dev/tildaz_9.log && echo "PASS K9 앱이 새 배율로 다시 배치했다" || { echo "FAIL K9 배율이 안 바뀌었다"; RESULT=1; }
+  kscreen-doctor output.1.scale.1 > /dev/null 2>&1; sleep 1; place_foot
+  send click 1400 800; expect "K10 그 뒤에도 보이는 곳을 클릭하면 앞으로" "above focus"
+  send key ctrl+shift+p; sleep 0.7; expect "K11 설정 파일을 열면 편집기가 위 (#655)" "$EDIT"
+  hotkey;      expect "K12 그 뒤 hotkey → 앞으로" "above focus"
+  kill "$(cat "$W/editor.pid")"; sleep 0.3
+  send key alt+return; js "$WINS workspace.activeWindow=f; print('@@ ok')" > /dev/null
+  expect "K13 전체화면도 물러난다" "below -"
+  hotkey;      expect "K14 전체화면이 다시 앞으로" "above focus"
+  send key alt+return
+  kwriteconfig6 --file kwinrc --group Windows --key FocusPolicy FocusFollowsMouse; kw /KWin org.kde.KWin.reconfigure > /dev/null; sleep 0.3
+  js "$WINS workspace.activeWindow=f; print('@@ ok')" > /dev/null
+  expect "K15 마우스를 따라가는 포커스에서는 물러나지 않는다" "above -"
+  hotkey;      expect "K16 그때 hotkey 는 숨김" "hidden -"
+  kwriteconfig6 --file kwinrc --group Windows --key FocusPolicy ClickToFocus; kw /KWin org.kde.KWin.reconfigure > /dev/null; sleep 0.3
+  hotkey;      send click 1400 800; send type 'sleep 2; exit' , key return; foot_click
+  expect "K17 셸이 끝나기 전 — 물러나 있다" "below -"
+  sleep 2;     expect "K18 물러난 채 셸이 끝나면 튀어나오지 않고 숨는다" "hidden -"
+  kill -0 $APP 2>/dev/null && kill -0 $SHELL_PID 2>/dev/null && echo "PASS K19 앱과 KWin 이 살아 있다" || { echo "FAIL K19 앱이나 KWin 이 끝났다"; RESULT=1; }
+  kill -TERM $APP $FOOT 2>/dev/null; sleep 0.3; kill -TERM $SHELL_PID 2>/dev/null; sleep 0.5; kill -KILL $SHELL_PID $APP 2>/dev/null
+  echo "RESULT=$RESULT"; exit $RESULT
+fi
 
 if [ "${1:-}" = --inner ]; then
   W=$2 BIN=$3 RESULT=0
@@ -101,13 +172,25 @@ W=$(mktemp -d "${TMPDIR:-/tmp}/tz-raise.XXXXXX"); R=$(mktemp -d "/run/user/$(id 
 SWAY=
 cleanup() { [ -n "$SWAY" ] && kill -TERM "$SWAY" 2>/dev/null; sleep 0.3; rm -rf "$R"; [ "${KEEP:-0}" = 1 ] && echo "작업 폴더: $W" || rm -rf "$W"; }
 trap cleanup EXIT
-if [ $DE = gnome ]; then EXT=$W/data/gnome-shell/extensions CUR=GNOME; else EXT=$W/data/cinnamon/extensions CUR=X-Cinnamon; fi
+case $DE in
+  kde) EXT=$W/none CUR=KDE ;;
+  gnome) EXT=$W/data/gnome-shell/extensions CUR=GNOME ;;
+  cinnamon) EXT=$W/data/cinnamon/extensions CUR=X-Cinnamon ;;
+esac
 mkdir -p "$EXT/tildaz-dev@tildaz.dev" "$W/config" "$W/state" "$W/home" "$W/cache"
 E=(env -i PATH="$PATH" LANG=C.UTF-8 HOME="$W/home" XDG_CONFIG_HOME="$W/config" XDG_DATA_HOME="$W/data" XDG_STATE_HOME="$W/state"
    XDG_CACHE_HOME="$W/cache" XDG_RUNTIME_DIR="$R" XDG_CURRENT_DESKTOP=$CUR GSETTINGS_BACKEND=dconf TILDAZ_VERBOSE=1)
 # 그 판의 확장 파일과 config_9 를 만든다 — 셸은 시작할 때만 확장을 읽는다 (zero-monitor-check 와 같다)
 "${E[@]}" timeout 10 "$BIN" --instance 9 > /dev/null 2>&1
-[ -s "$EXT/tildaz-dev@tildaz.dev/extension.js" ] && [ -s "$W/config/tildaz-dev/config_9.toml" ] || { echo "확장 · config 를 못 만들었다" >&2; exit 1; }
+[ $DE = kde ] || [ -s "$EXT/tildaz-dev@tildaz.dev/extension.js" ] || { echo "확장을 못 만들었다" >&2; exit 1; }
+[ -s "$W/config/tildaz-dev/config_9.toml" ] || { echo "config 를 못 만들었다" >&2; exit 1; }
+if [ $DE = kde ]; then
+  sed -i -E 's/^dock_position *=.*/dock_position = "right"/; s/^width_percent *=.*/width_percent = 50/; s/^height_percent *=.*/height_percent = 100/; s/^hotkey *=.*/hotkey = "f1"/; s/^on_last_tab_close *=.*/on_last_tab_close = "hide"/' "$W/config/tildaz-dev/config_9.toml"
+  printf '[Windows]\nFocusStealingPreventionLevel=%s\n' "${KWIN_FSP:-1}" > "$W/config/kwinrc"
+  # 설정 파일을 여는 편집기 대신 foot 을 띄운다
+  mkdir "$W/bin"; printf '#!/bin/sh\necho $$ > %s/editor.pid\nexec foot sleep 60\n' "$W" > "$W/bin/xdg-open"; chmod +x "$W/bin/xdg-open"
+  E+=(PATH="$W/bin:$PATH")
+fi
 OUTER=
 if [ $DE = cinnamon ]; then
   # nested muffin 은 X11 창으로 뜬다 — sway 의 Xwayland 번호를 받아 넘긴다

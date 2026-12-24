@@ -91,6 +91,7 @@ test "aggregate root imports every common and native-host test module" {
             _ = @import("host/linux/hotkey_format.zig");
             _ = @import("host/linux/hyprland_ipc.zig");
             _ = @import("host/linux/kglobalaccel.zig");
+            _ = @import("host/linux/kwin_config.zig");
             _ = @import("host/linux/instance_identity.zig");
             _ = @import("host/linux/shell_extension.zig");
             _ = @import("host/linux/sway_ipc.zig");

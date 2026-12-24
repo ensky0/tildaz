@@ -50,6 +50,7 @@ const gl_atlas = @import("../../renderer/linux/gl_atlas.zig");
 const gl_text = @import("../../renderer/linux/gl_text.zig");
 const dbus = @import("dbus.zig");
 const kglobalaccel = @import("kglobalaccel.zig");
+const kwin_config = @import("kwin_config.zig");
 const single_instance = @import("single_instance.zig");
 const unix_socket = @import("unix_socket.zig");
 /// #451 — `posix.close` 가 없어졌다 (릴리즈 노트 *posix and os.windows removals*).
@@ -203,7 +204,9 @@ const zwlr_layer_surface_anchor_right: u32 = 8;
 // keyboard event 가 우리 surface 로). drop-down 본분 — yakuake / guake 등 모든
 // Linux drop-down terminal 의 표준. mac NSPopUpMenuWindowLevel / Win
 // WS_EX_TOPMOST 의 *level toggle* z-order 양보 (#195) 는 layer-shell categorical
-// (top / bottom / overlay / background) 이라 unavailable — Linux platform-limit.
+// (top / bottom / overlay / background) 이라 그대로는 없다. KWin 은 포커스에 따라 top ·
+// bottom 을 오가는 것으로 대신한다 (#929, `layerFollowsFocus`).
+const zwlr_layer_surface_keyboard_interactivity_none: u32 = 0;
 const zwlr_layer_surface_keyboard_interactivity_exclusive: u32 = 1;
 const zwlr_layer_surface_keyboard_interactivity_on_demand: u32 = 2;
 // 첫 set_size 의 fallback 높이. compositor 가 0 으로 답하면 (= "you decide")
@@ -1618,6 +1621,12 @@ const Client = struct {
     // = 평소 (layer-shell mapped), true = hidden (wl_surface.attach(NULL) +
     // commit 송신 끝난 상태). 다음 toggle → flip + re-attach.
     surface_hidden: bool = false,
+    /// #929 · #655 — layer-shell 창을 아래층 (bottom) 으로 내려 두었다. KWin 에서는 다시 앞으로
+    /// 가져올 때까지 (`raiseMainLayer`) 남고, 다른 compositor 에서는 다음 relayout 이 되돌린다.
+    layer_yielded: bool = false,
+    /// #929 — 물러난 채 표면을 새로 만드는 중 (`swapMainSurfaceSeamless`). `mapped` 로는 못 가른다 —
+    /// KWin 에서는 숨겼다 다시 띄운 뒤에도 false 로 남을 수 있다 (`showMainBeforeNewInstancePrompt`).
+    swapping_yielded: bool = false,
     /// #877 — 앱이 스스로 창을 최소화했다 (`minimizeForExtension`). GNOME · Cinnamon 에서는 확장이
     /// 창을 최소화 · 복원으로 토글하고, xdg-shell 에는 최소화를 푸는 요청이 없어서 앱은 창이 다시
     /// 보이는 순간을 직접 알 수 없다. 두 확장 모두 복원하며 창을 활성화하므로
@@ -2838,7 +2847,7 @@ const Client = struct {
         try msg.putU32(self.layer_surface_id);
         try msg.putU32(self.surface_id);
         try msg.putU32(0);
-        try msg.putU32(zwlr_layer_shell_layer_top);
+        try msg.putU32(if (self.layer_yielded and self.layerFollowsFocus()) zwlr_layer_shell_layer_bottom else zwlr_layer_shell_layer_top);
         // namespace 도 신원을 탄다 (#654) — 근거는 `instance_identity.layer_namespace`.
         try msg.putString(instance_identity.layer_namespace);
         try msg.send(self.wayland_fd);
@@ -2863,7 +2872,8 @@ const Client = struct {
     /// 새 scale 로 정확히 변환된 layout 송신 + 두 번째 configure event 가 정확.
     /// 새로 뜨는 앱 (config · log 를 여는 편집기, 브라우저) 이 **우리 위로 오게** 잠시
     /// 비켜 준다. 다음 relayout 이 `set_layer(top)` 을 다시 보내 되돌린다 —
-    /// `sendLayerSurfaceLayout` 에 그 줄이 이미 있다 (#205 의 재송신).
+    /// `sendLayerSurfaceLayout` 에 그 줄이 이미 있다 (#205 의 재송신). KWin 은 포커스 · hotkey 가
+    /// 되돌린다 (#929 — `layerFollowsFocus`).
     ///
     /// #655 — Windows 는 `Window.yieldTopmostUntilNextShow` 로 예전부터, macOS 는 이번에
     /// 넣었고 **Linux 만 없었다.** 실측 (2026-09-17 · #655 Linux 회차): 안내의 `Open Config`
@@ -2882,11 +2892,52 @@ const Client = struct {
         ) catch return;
         // wl_surface.commit (opcode 6) — layer 는 double-buffered 라 commit 해야 먹는다.
         self.sendNoArgs(self.surface_id, 6) catch return;
-        log.appendLineVerbose("wayland", "yielded topmost — layer set to bottom until the next relayout (#655)", .{});
+        self.layer_yielded = true;
+        log.appendLineVerbose("wayland", "yielded topmost — layer set to bottom (#655 #929)", .{});
+    }
+
+    /// #929 — 포커스를 따라 층을 오가는 창인가. KWin 의 layer-shell 창만 그렇다.
+    ///
+    /// layer-shell 의 층은 일반 창들과 섞이지 않아서, 아래층으로 내려가면 고른 창 하나가 아니라
+    /// **모든 일반 창의 뒤**로 간다. 측정 창 (`-e`) 은 뺀다 — 다른 창에 가려지면 KWin 이 프레임을
+    /// 안 줘서 값이 틀린다.
+    fn layerFollowsFocus(self: *const Client) bool {
+        return self.layer_surface_id != 0 and
+            self.caps.layer_shell.version >= 4 and // `on_demand` 가 v4 부터다
+            !self.run_opts.isStressRun() and
+            kwinCompositor(self.rt);
+    }
+
+    /// #929 — main 이 키보드 포커스를 잃었다. 다른 창이 앞에 오도록 물러난다. 우리 다이얼로그가
+    /// 가져간 것이거나 숨는 중이면 그대로 둔다.
+    fn yieldLayerOnFocusLoss(self: *Client) void {
+        if (self.layer_yielded or self.surface_hidden or self.dialog.active()) return;
+        if (!self.layerFollowsFocus()) return;
+        if (!kwin_config.isClickToFocus(self.rt, self.allocator)) return;
+        self.yieldTopmostUntilNextShow();
+    }
+
+    /// #929 — 물러난 창을 위층으로 되돌리고, `focus` 면 키보드 포커스도 받는다.
+    ///
+    /// KWin 은 top 층의 창이 "키보드를 받겠다" 고 **바꾸는 순간** 활성화한다
+    /// (`LayerShellV1Window::handleAcceptsFocusChanged`). 이 길은 포커스 뺏기 방지를 거치지 않는다.
+    /// 그래서 none 을 한 번 보냈다가 on_demand 로 되돌린다. 층만 올리면 위로 오기만 하고 포커스는
+    /// 안 온다 (KWin 6.8.4 실측).
+    fn raiseMainLayer(self: *Client, focus: bool) !void {
+        self.layer_yielded = false;
+        try self.sendArgs(self.layer_surface_id, zwlr_layer_surface_v1_request_set_layer, &.{zwlr_layer_shell_layer_top});
+        if (focus) {
+            try self.sendArgs(self.layer_surface_id, zwlr_layer_surface_v1_request_set_keyboard_interactivity, &.{zwlr_layer_surface_keyboard_interactivity_none});
+            try self.sendNoArgs(self.surface_id, 6);
+            try self.sendArgs(self.layer_surface_id, zwlr_layer_surface_v1_request_set_keyboard_interactivity, &.{zwlr_layer_surface_keyboard_interactivity_on_demand});
+        }
+        try self.sendNoArgs(self.surface_id, 6);
     }
 
     fn sendLayerSurfaceLayout(self: *Client, initial_safe: bool) !void {
         if (self.layer_surface_id == 0) return;
+        // #929 — KWin 에서는 물러난 동안의 relayout (배율 · 탭바 · 모니터) 이 창을 도로 올리지 않는다.
+        if (self.layer_yielded and !self.layerFollowsFocus()) self.layer_yielded = false;
         // #351 — 초기 안전 commit 의 configure 를 기다리는 중이면 실제 layout 송신을
         // 보류한다. outstanding state 를 항상 하나로 유지해 도착한 configure 가 어느
         // state 의 것인지 모호해지지 않게 하는 것 (필드 주석 참고). 보류한 송신은
@@ -2925,7 +2976,7 @@ const Client = struct {
             try self.sendArgs(
                 self.layer_surface_id,
                 zwlr_layer_surface_v1_request_set_layer,
-                &.{zwlr_layer_shell_layer_top},
+                &.{if (self.layer_yielded) zwlr_layer_shell_layer_bottom else zwlr_layer_shell_layer_top},
             );
         }
         try self.sendArgs(
@@ -3028,7 +3079,13 @@ const Client = struct {
         // 버전 가드를 둔다: v4+ 면 on_demand, 미만이면 exclusive(전 버전 유효, 무회귀).
         // 현행 compositor 는 모두 v4+ advertise (KWin v5 / Hyprland·sway v4) 라 실제론
         // 항상 on_demand — 가드는 오래된 wlroots(<0.15, v3) 등 tail case 안전망.
-        const ki: u32 = if (self.caps.layer_shell.version >= 4)
+        //
+        // #929 — 물러난 채 표면을 새로 만들 때 (배율 · 모니터 변경) 는 뜰 때까지 받지 않는다. 받겠다고
+        // 하면 KWin 이 뜨는 순간 활성화해서 앞으로 튀어나온다. 뜬 뒤 `swapMainSurfaceSeamless` 가 다시
+        // 보내 되돌린다 — 아래층의 창은 그 변경으로 활성화되지 않는다.
+        const ki: u32 = if (self.swapping_yielded)
+            zwlr_layer_surface_keyboard_interactivity_none
+        else if (self.caps.layer_shell.version >= 4)
             zwlr_layer_surface_keyboard_interactivity_on_demand
         else
             zwlr_layer_surface_keyboard_interactivity_exclusive;
@@ -3062,7 +3119,11 @@ const Client = struct {
             layout.margin_right,
             layout.margin_bottom,
             layout.margin_left,
-            if (ki == zwlr_layer_surface_keyboard_interactivity_on_demand) "on_demand" else "exclusive",
+            switch (ki) {
+                zwlr_layer_surface_keyboard_interactivity_none => "none",
+                zwlr_layer_surface_keyboard_interactivity_on_demand => "on_demand",
+                else => "exclusive",
+            },
             self.caps.layer_shell.version,
         });
     }
@@ -6208,6 +6269,9 @@ const Client = struct {
                     log.appendLineVerbose("wayland", "wl_keyboard enter surface={d} main={}", .{ self.last_keyboard_focus_surface_id, self.last_keyboard_focus_surface_id == self.surface_id });
                     // #877 — 확장이 최소화한 창을 복원하며 포커스를 줬다 (`self_minimized` 주석).
                     if (self.last_keyboard_focus_surface_id == self.surface_id) self.self_minimized = false;
+                    // #929 — 물러난 창을 클릭했다 (포커스는 이미 왔다).
+                    if (self.last_keyboard_focus_surface_id == self.surface_id and self.layer_yielded and self.layerFollowsFocus())
+                        try self.raiseMainLayer(false);
                 }
             },
             wl_keyboard_event_leave => {
@@ -6232,6 +6296,7 @@ const Client = struct {
                     if (left_surface == self.surface_id and self.command_menu_open) {
                         self.closeCommandMenu();
                     }
+                    if (left_surface == self.surface_id and left_surface != 0) self.yieldLayerOnFocusLoss();
                 }
                 // L12-γ-5 — focus 떠나면 key repeat timer disarm (release event
                 // 못 받는 stuck 방지).
@@ -6563,9 +6628,12 @@ const Client = struct {
                 log.appendLine("command-menu", "toggle failed: {s}", .{@errorName(err)});
             };
         }
-        /// 앱의 토글에는 앞으로 가져오는 갈래가 없다 (#929 — GNOME · Cinnamon 은 확장이 한다).
+        /// #929 — 물러나 있어도 앞으로 가져오지 않고 늘 숨긴다.
         pub fn hideWindow(h: *LinuxActionHost) void {
-            if (h.windowVisible()) h.toggleVisibility();
+            if (!h.windowVisible()) return;
+            h.client.toggleVisible() catch |err| {
+                log.appendLine("command-menu", "hide failed: {s}", .{@errorName(err)});
+            };
         }
         pub fn windowVisible(h: *LinuxActionHost) bool {
             return !h.client.surface_hidden and !h.client.self_minimized;
@@ -9456,7 +9524,29 @@ const Client = struct {
     ///   부여는 protocol error 가능 — wl_surface 도 destroy + recreate 필수.
     ///
     /// → 모든 compositor 일관 동작 위해 destroy + recreate 정공 채택.
+    ///
+    /// #929 — hotkey 의 진입점. 보이는데 포커스가 없는 창은 숨기지 않고 앞으로 가져온다 (KWin). GNOME ·
+    /// Cinnamon 은 확장이 같은 일을 하고, 나머지는 창이 늘 위에 있어 숨긴다.
     fn handleActivatedToggle(self: *Client) !void {
+        if (self.hotkeyRaises()) {
+            log.logToggleRaise();
+            // 이미 포커스가 있으면 (바깥 앱을 띄우며 비켜 준 직후, #655) 층만 올린다.
+            return self.raiseMainLayer(self.last_keyboard_focus_surface_id != self.surface_id);
+        }
+        return self.toggleVisible();
+    }
+
+    fn hotkeyRaises(self: *Client) bool {
+        if (self.surface_hidden or self.dialog.active()) return false;
+        // 첫 창이 뜨는 중이면 `toggleVisible` 이 무시한다 (#760 · #790).
+        if (self.pending_initial_show or self.initial_show_running or self.sessionAwaitsGrid()) return false;
+        // 키보드가 없으면 포커스를 알 수 없다 — 예전처럼 숨긴다.
+        if (self.keyboard_id == 0) return false;
+        if (!self.layer_yielded and self.last_keyboard_focus_surface_id == self.surface_id) return false;
+        return self.layerFollowsFocus() and kwin_config.isClickToFocus(self.rt, self.allocator);
+    }
+
+    fn toggleVisible(self: *Client) !void {
         // #790 — `-size` 격자를 기다리는 중 (`sessionAwaitsGrid`) 도 첫 창이 뜨는 중이다. 아래
         // `session == null` 갈래가 그 상태를 숨김 시작의 첫 show 로 읽어 `showInitialWindow` 를 한 번
         // 더 타지 않게 막는다.
@@ -9601,6 +9691,7 @@ const Client = struct {
     /// kitty 의 `swaps_disallowed=true` 와 동등 효과는 `surface_hidden=true` +
     /// `redraw()` 의 가드.
     fn unmapShellObjects(self: *Client) !void {
+        self.layer_yielded = false; // 다시 보일 때는 앞에 뜬다 (#929)
         if (self.surface_id != 0) {
             // wl_surface.attach (opcode 1) — buffer=null (id 0) + x=0 + y=0.
             try self.sendArgs(self.surface_id, 1, &.{ 0, 0, 0 });
@@ -10012,6 +10103,7 @@ const Client = struct {
         // enter 가 current 를 그대로 확인, 다른 데 놓이면 그 enter 가 전환).
         for (&self.outputs) |*s| s.entered = false;
 
+        self.swapping_yielded = self.layer_yielded;
         // 새 surface 생성 + 첫 frame 동기 paint (옛 frame 위에 동일 내용 올림).
         self.createShellObjects() catch |err| {
             log.appendLine("dialog", "swapMainSurface: createShellObjects failed: {s} — fatal", .{@errorName(err)});
@@ -10046,6 +10138,13 @@ const Client = struct {
         if (old_viewport_id != 0) self.sendNoArgs(old_viewport_id, wp_viewport_request_destroy) catch {};
         if (old_fractional_scale_id != 0) self.sendNoArgs(old_fractional_scale_id, wp_fractional_scale_v1_request_destroy) catch {};
         if (old_surface_id != 0) self.sendNoArgs(old_surface_id, 0) catch {};
+        // #929 — 물러난 채 만든 표면은 키보드를 안 받는 상태로 떴다. 이제 클릭으로 포커스를 받게 한다.
+        if (self.swapping_yielded) {
+            self.swapping_yielded = false;
+            self.sendLayerSurfaceLayout(false) catch |err| {
+                log.appendLine("dialog", "swapMainSurface: relayout failed: {s}", .{@errorName(err)});
+            };
+        }
 
         log.appendLineVerbose("dialog", "swapMainSurface — create-before-destroy (new surface_id={} configured={})", .{ self.surface_id, self.configured });
     }
@@ -10175,6 +10274,8 @@ const Client = struct {
         if (self.xdg_activation_id == 0) return; // compositor 미지원
         if (self.surface_id == 0) return; // main 미존재 (hidden 등)
         if (self.dialog.surface_id == 0) return; // dialog 이미 사라짐
+        // #929 — 안내에서 편집기를 열며 물러난 뒤다. 포커스를 가져오면 편집기를 도로 덮는다.
+        if (self.layer_yielded and self.layerFollowsFocus()) return;
         if (self.last_keyboard_focus_surface_id != self.dialog.surface_id) {
             // dialog 가 keyboard focus 가 아님 — 사용자가 이미 다른 곳에 focus
             // 양도. token 발급 자체가 spec 위반 + KWin 의 protocol error 유발
