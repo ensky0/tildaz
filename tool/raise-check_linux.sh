@@ -2,7 +2,8 @@
 # #929 — KDE Plasma · GNOME · Cinnamon · COSMIC 의 z-order 양보와 hotkey (물러난 창은 앞으로, 위에 있는 창은 숨김) 를 잰다.
 # 타일링 (Hyprland · sway · 타일링을 켠 COSMIC) 과 `always_on_top = true` 는 늘 위에 남는지를 잰다.
 #
-#   tool/raise-check_linux.sh kde                # `kwin_wayland --virtual` (KWIN_FSP=3 이면 포커스 뺏기 방지 3 단계)
+#   tool/raise-check_linux.sh kde                # `kwin_wayland --virtual` — 일반 창 경로 (#932). KWIN_FSP=3 이면 포커스 뺏기 방지 3 단계
+#   KDE_LAYER=1 tool/raise-check_linux.sh kde    # plasmashell 이 답하지 않을 때의 layer-shell 경로 (#929)
 #   tool/raise-check_linux.sh gnome              # nested `gnome-shell --headless`
 #   tool/raise-check_linux.sh cinnamon           # headless sway 안의 `cinnamon --nested`
 #   tool/raise-check_linux.sh cosmic             # headless sway 안의 `cosmic-comp`
@@ -17,6 +18,10 @@
 # `org.gnome.Shell.Eval`, Cinnamon 은 늘 열려 있는 `org.Cinnamon.Eval`,
 # KDE 는 KWin 스크립트). KDE 는 진짜 클릭 · 키를 넣는다 (`kwin-input_linux.py`).
 #
+# KDE 의 본 창은 일반 창이다 (#932). 앱은 놓을 자리를 plasmashell 에 묻는데 가상 KWin 에는 plasmashell 이
+# 없어서, 같은 이름으로 답하는 가짜를 띄운다 (`fake-plasmashell_linux.py` — 아래 44 px 가 패널인 척).
+# `KDE_LAYER=1` 이면 띄우지 않는다. 그러면 앱이 layer-shell 로 물러서고, 창이 층을 오간다 (#929).
+#
 # COSMIC 은 창 상태를 물을 길이 없다. 앞뒤는 캡처의 픽셀로 (다른 창은 흰색, 터미널은 빨강), 포커스는 앱
 # 로그의 `wl_keyboard enter` · `leave` 로 본다. 진짜 클릭 · 키를 바깥 sway 에 넣는다. hotkey 는 COSMIC 의
 # 단축키가 실행하는 명령 (`tildaz --toggle 9`) 을 직접 부른다 — nested 에서는 단축키가 발화하지 않는다.
@@ -28,9 +33,10 @@
 # COSMIC 은 cosmic-comp + sway · grim · magick.
 set -u
 SELF=$(readlink -f "$0"); ROOT=$(cd "$(dirname "$SELF")/.." && pwd)
-DE=${1:-}; case "$DE" in kde | gnome | cinnamon | cosmic | hyprland | sway) shift ;; *) sed -n 2,14p "$0"; exit 2 ;; esac
+DE=${1:-}; case "$DE" in kde | gnome | cinnamon | cosmic | hyprland | sway) shift ;; *) sed -n 2,15p "$0"; exit 2 ;; esac
 
-# ---- KDE Plasma: 가상 KWin. 확장이 없고 앱이 층을 바꾼다. 순서는 KWin 스크립트로 묻는다. ----
+# ---- KDE Plasma: 가상 KWin. 확장이 없다. 본 창은 일반 창이고 (#932), layer-shell 로 물러서면 앱이 층을 바꾼다 (#929).
+# 순서는 KWin 스크립트로 묻는다. ----
 if [ $DE = kde ] && [ "${1:-}" = --inner ]; then
   W=$2 BIN=$3 RESULT=0
   export WAYLAND_DISPLAY=wl-raise
@@ -60,12 +66,25 @@ if [ $DE = kde ] && [ "${1:-}" = --inner ]; then
   [ "$(kreadconfig6 --file kwinrc --group Windows --key FocusStealingPreventionLevel)" -ge 2 ] && DLG="above focus +dialog" EDIT="below focus"
   foot_click() { send click 300 400 , type abc; }   # 글자까지 쳐야 포커스 뺏기 방지가 산다
   hotkey() { send key f1; }
+  LOG=$W/state/tildaz-dev/tildaz_9.log
+
+  # #932 — 가짜 plasmashell 이 "패널을 뺀 화면" 을 답하면 앱이 일반 창으로 뜬다. `always_on_top` 은 그래도 layer-shell 이다.
+  PLACED='' STRUT=''
+  if [ -z "${KDE_LAYER:-}" ]; then
+    python3 "$ROOT/tool/fake-plasmashell_linux.py" "$W/strut.log" 0,0,1600,856 > "$W/strut.out" 2>&1 & STRUT=$!
+    for _ in $(seq 40); do grep -q ready "$W/strut.log" 2>/dev/null && break; sleep 0.1; done
+    [ -n "$ONTOP" ] || PLACED=1
+  fi
 
   "$BIN" --instance 9 > "$W/app.out" 2>&1 & APP=$!
   for _ in $(seq 40); do [ "$(state)" != 'hidden -' ] && break; sleep 0.2; done; sleep 0.5
   foot cat > "$W/foot.out" 2>&1 & FOOT=$!; sleep 1
   place_foot() { js "$WINS f.frameGeometry={x:100,y:100,width:1000,height:600}; print('@@ ok')" > /dev/null; }
   place_foot
+  # 어느 경로로 떴는지 — layer-shell 창은 모든 가상 데스크톱에 있고 일반 창은 한 곳에만 있다
+  kind() { js "$WINS print('@@ '+(!t?'없음':t.onAllDesktops?'layer-shell':'일반 창'))"; }
+  WANT='layer-shell'; [ -z "$PLACED" ] || WANT='일반 창'
+  [ "$(kind)" = "$WANT" ] && echo "PASS K0 본 창의 종류 — $WANT" || { echo "FAIL K0 본 창의 종류 — $(kind) (기대 $WANT)"; RESULT=1; }
 
   if [ -n "$ONTOP" ]; then # 늘 위 — `always_on_top = true` 나 타일링을 켠 COSMIC
   foot_click;  expect "T1 다른 창을 클릭해도 터미널이 위" "above -"
@@ -81,10 +100,20 @@ if [ $DE = kde ] && [ "${1:-}" = --inner ]; then
   send key esc;  expect "K7 다이얼로그를 닫으면 터미널이 포커스" "above focus"
   foot_click;  kscreen-doctor output.1.scale.1.25 > "$W/scale.out" 2>&1; sleep 1
   expect "K8 물러난 채 배율이 바뀌어도 물러나 있다" "below -"
-  grep -q 'scale=150/120' "$W"/state/tildaz-dev/tildaz_9.log && echo "PASS K9 앱이 새 배율로 다시 배치했다" || { echo "FAIL K9 배율이 안 바뀌었다"; RESULT=1; }
+  if [ -n "$PLACED" ]; then # 일반 창은 떠 있는 동안 자리를 다시 잡지 않는다 — 다음에 보일 때 새 화면을 따른다 (#932)
+  grep -q 'scale preferred=150/120' "$LOG" && echo "PASS K9 앱이 새 배율을 받았다" || { echo "FAIL K9 배율이 안 바뀌었다"; RESULT=1; }
+  else
+  grep -q 'scale=150/120' "$LOG" && echo "PASS K9 앱이 새 배율로 다시 배치했다" || { echo "FAIL K9 배율이 안 바뀌었다"; RESULT=1; }
+  fi
   kscreen-doctor output.1.scale.1 > /dev/null 2>&1; sleep 1; place_foot
   send click 1400 800; expect "K10 그 뒤에도 보이는 곳을 클릭하면 앞으로" "above focus"
+  if [ -n "$PLACED" ]; then # 편집기 (둘째 foot) 가 터미널 위에 오고 포커스를 받는다 — 터미널은 제자리에 남는다 (#932)
+  send key ctrl+shift+p; sleep 0.9
+  ED=$(js "$WINS const feet=all.filter(w=>w.resourceClass=='foot'); const e=feet[feet.length-1]; print('@@ 창 '+feet.length+' · 편집기가 터미널 '+(all.indexOf(t)<all.indexOf(e)?'위':'아래')+' · 포커스 '+(workspace.activeWindow===e?'편집기':workspace.activeWindow===t?'터미널':'다른 창'))")
+  [ "$ED" = "창 2 · 편집기가 터미널 위 · 포커스 편집기" ] && echo "PASS K11 설정 파일을 열면 편집기가 터미널 위 + 포커스 (#655) — $ED" || { echo "FAIL K11 설정 파일을 열면 편집기가 터미널 위 + 포커스 (#655) — $ED"; RESULT=1; }
+  else
   send key ctrl+shift+p; sleep 0.7; expect "K11 설정 파일을 열면 편집기가 위 (#655)" "$EDIT"
+  fi
   hotkey;      expect "K12 그 뒤 hotkey → 앞으로" "above focus"
   kill "$(cat "$W/editor.pid")"; sleep 0.3
   send key alt+return; js "$WINS workspace.activeWindow=f; print('@@ ok')" > /dev/null
@@ -93,15 +122,24 @@ if [ $DE = kde ] && [ "${1:-}" = --inner ]; then
   send key alt+return
   kwriteconfig6 --file kwinrc --group Windows --key FocusPolicy FocusFollowsMouse; kw /KWin org.kde.KWin.reconfigure > /dev/null; sleep 0.3
   js "$WINS workspace.activeWindow=f; print('@@ ok')" > /dev/null
+  if [ -n "$PLACED" ]; then # 떠 있던 일반 창은 그대로 두고, 다음에 보일 때 layer-shell 로 뜬다 (#932)
+  expect "K15 마우스를 따라가는 포커스로 바꿔도 떠 있던 창은 그대로 뒤에 있다" "below -"
+  hotkey;      expect "K16 그때 hotkey → 앞으로" "above focus"
+  [ "$(kind)" = 'layer-shell' ] && echo "PASS K16a 다시 뜬 창의 종류 — layer-shell" || { echo "FAIL K16a 다시 뜬 창의 종류 — $(kind)"; RESULT=1; }
+  js "$WINS workspace.activeWindow=f; print('@@ ok')" > /dev/null
+  expect "K16b 이제는 물러나지 않는다" "above -"
+  hotkey;      expect "K16c 그때 hotkey 는 숨김" "hidden -"
+  else
   expect "K15 마우스를 따라가는 포커스에서는 물러나지 않는다" "above -"
   hotkey;      expect "K16 그때 hotkey 는 숨김" "hidden -"
+  fi
   kwriteconfig6 --file kwinrc --group Windows --key FocusPolicy ClickToFocus; kw /KWin org.kde.KWin.reconfigure > /dev/null; sleep 0.3
   hotkey;      send click 1400 800; send type 'sleep 2; exit' , key return; foot_click
   expect "K17 셸이 끝나기 전 — 물러나 있다" "below -"
   sleep 2;     expect "K18 물러난 채 셸이 끝나면 튀어나오지 않고 숨는다" "hidden -"
   fi
   kill -0 $APP 2>/dev/null && kill -0 $SHELL_PID 2>/dev/null && echo "PASS K19 앱과 KWin 이 살아 있다" || { echo "FAIL K19 앱이나 KWin 이 끝났다"; RESULT=1; }
-  kill -TERM $APP $FOOT 2>/dev/null; sleep 0.3; kill -TERM $SHELL_PID 2>/dev/null; sleep 0.5; kill -KILL $SHELL_PID $APP 2>/dev/null
+  kill -TERM $APP $FOOT $STRUT 2>/dev/null; sleep 0.3; kill -TERM $SHELL_PID 2>/dev/null; sleep 0.5; kill -KILL $SHELL_PID $APP 2>/dev/null
   echo "RESULT=$RESULT"; exit $RESULT
 fi
 
@@ -384,7 +422,7 @@ case $DE in
 esac
 mkdir -p "$EXT/tildaz-dev@tildaz.dev" "$W/config" "$W/state" "$W/home" "$W/cache"
 E=(env -i PATH="$PATH" LANG=C.UTF-8 HOME="$W/home" XDG_CONFIG_HOME="$W/config" XDG_DATA_HOME="$W/data" XDG_STATE_HOME="$W/state"
-   XDG_CACHE_HOME="$W/cache" XDG_RUNTIME_DIR="$R" XDG_CURRENT_DESKTOP=$CUR GSETTINGS_BACKEND=dconf TILDAZ_VERBOSE=1 COSMIC_AUTOTILE="${COSMIC_AUTOTILE:-}" ONTOP="${ALWAYS_ON_TOP:-}${COSMIC_AUTOTILE:-}")
+   XDG_CACHE_HOME="$W/cache" XDG_RUNTIME_DIR="$R" XDG_CURRENT_DESKTOP=$CUR GSETTINGS_BACKEND=dconf TILDAZ_VERBOSE=1 COSMIC_AUTOTILE="${COSMIC_AUTOTILE:-}" KDE_LAYER="${KDE_LAYER:-}" ONTOP="${ALWAYS_ON_TOP:-}${COSMIC_AUTOTILE:-}")
 # 그 판의 확장 파일과 config_9 를 만든다 — 셸은 시작할 때만 확장을 읽는다 (zero-monitor-check 와 같다)
 "${E[@]}" timeout 10 "$BIN" --instance 9 > /dev/null 2>&1
 [ "$EXT" = "$W/none" ] || [ -s "$EXT/tildaz-dev@tildaz.dev/extension.js" ] || { echo "확장을 못 만들었다" >&2; exit 1; }
