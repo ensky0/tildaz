@@ -669,6 +669,8 @@ export default class TildazExtension extends Extension {
       autoStart: !IS_DEV,
       // #900 — 앱의 `Defaults.auto_start_hidden` 과 같다.
       autoStartHidden: true,
+      // #929 — 앱의 `Defaults.always_on_top` 과 같다.
+      alwaysOnTop: false,
     };
     try {
       const path = GLib.build_filenamev([
@@ -701,6 +703,7 @@ export default class TildazExtension extends Extension {
         if (typeof w.offset_percent === "number") out.op = w.offset_percent;
         if (typeof j.auto_start === "boolean") out.autoStart = j.auto_start;
         if (typeof j.auto_start_hidden === "boolean") out.autoStartHidden = j.auto_start_hidden;
+        if (typeof j.always_on_top === "boolean") out.alwaysOnTop = j.always_on_top;
       }
     } catch (e) {
       console.log(`${LOG_TAG} config read failed: ${e}`);
@@ -859,6 +862,7 @@ export default class TildazExtension extends Extension {
     for (const win of this._managed) {
       if (win === focus || win.minimized || !win.is_above()) continue;
       if (this._openDialogOf(win)) continue; // 다이얼로그가 위에 있는 동안은 부모도 그 자리에 둔다
+      if (this._configs?.get(workerIndex(win))?.alwaysOnTop) continue; // config 가 늘 위를 골랐다
       win.unmake_above();
       yielded = true;
     }

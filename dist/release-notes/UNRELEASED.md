@@ -20,9 +20,10 @@ Internal changes belong in neither.
 ## Upgrade notes
 
 - Linux: updating from 0.11.2 or older still needs TildaZ to quit first. The installer says so and changes nothing. Later updates work while TildaZ runs. ([#926](https://github.com/ensky0/tildaz/issues/926))
+- Linux: TildaZ now goes behind a window you click (KDE Plasma, GNOME, Cinnamon, COSMIC). To keep it on top as before, set `always_on_top = true`. ([#929](https://github.com/ensky0/tildaz/issues/929))
 - GNOME: log out and back in once after updating. Until then the old extension keeps TildaZ on top. ([#929](https://github.com/ensky0/tildaz/issues/929))
 
 ## Body candidates
 
-- When TildaZ is behind another window, the hotkey now brings it to the front instead of hiding it. On KDE Plasma, GNOME, Cinnamon and COSMIC, TildaZ now goes behind a window you click, as on macOS and Windows. ([#929](https://github.com/ensky0/tildaz/issues/929))
+- When TildaZ is behind another window, the hotkey now brings it to the front instead of hiding it. On KDE Plasma, GNOME, Cinnamon and COSMIC, TildaZ now goes behind a window you click, as on macOS and Windows. `always_on_top = true` keeps it on top. ([#929](https://github.com/ensky0/tildaz/issues/929))
 - Update TildaZ in the `⋯` menu (or `tildaz --update`) installs the latest release while TildaZ is running. Quit and start TildaZ again to use the new version. ([#926](https://github.com/ensky0/tildaz/issues/926))

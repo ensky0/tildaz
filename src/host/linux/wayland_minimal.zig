@@ -2902,13 +2902,14 @@ const Client = struct {
     /// **모든 일반 창의 뒤**로 간다. 측정 창 (`-e`) 은 뺀다 — 다른 창에 가려지면 KWin 이 프레임을
     /// 안 줘서 값이 틀린다.
     ///
-    /// Hyprland 는 뺀다. 기본값 (`input:follow_mouse = 1`) 은 마우스만 옮겨도 포커스가 옮겨 가서,
-    /// 마우스가 스칠 때마다 창이 앞뒤로 오가게 된다. 다른 값 (0 · 2) 에서는 거꾸로 다른 창을 클릭해도
-    /// 이 창이 포커스를 놓지 않는 경우가 있어 물러날 때를 알 수 없다 (Hyprland 0.57.2 실측).
+    /// `always_on_top` 이면 뺀다. 타일링도 뺀다 — Hyprland 는 여기서, 타일링을 켠 COSMIC 은
+    /// `focus_policy.yieldsOnFocusLoss` 에서 (sway 는 layer-shell 을 안 쓴다). 타일 창은 화면을 다 채워서
+    /// 아래층으로 내려간 터미널이 통째로 가려진다 (SPEC §3 의 z-order 노트).
     fn layerFollowsFocus(self: *const Client) bool {
         return self.layer_surface_id != 0 and
             self.caps.layer_shell.version >= 4 and // `on_demand` 가 v4 부터다
             !self.run_opts.isStressRun() and
+            !self.config.always_on_top and
             self.focusDesktop() != null;
     }
 
@@ -2918,8 +2919,8 @@ const Client = struct {
         return null;
     }
 
-    fn clickToFocus(self: *const Client) bool {
-        return focus_policy.isClickToFocus(self.rt, self.allocator, self.focusDesktop() orelse return false);
+    fn yieldsOnFocusLoss(self: *const Client) bool {
+        return focus_policy.yieldsOnFocusLoss(self.rt, self.allocator, self.focusDesktop() orelse return false);
     }
 
     /// #929 — main 이 키보드 포커스를 잃었다. 다른 창이 앞에 오도록 물러난다. 우리 다이얼로그가
@@ -2927,7 +2928,7 @@ const Client = struct {
     fn yieldLayerOnFocusLoss(self: *Client) void {
         if (self.layer_yielded or self.surface_hidden or self.dialog.active()) return;
         if (!self.layerFollowsFocus()) return;
-        if (!self.clickToFocus()) return;
+        if (!self.yieldsOnFocusLoss()) return;
         self.yieldTopmostUntilNextShow();
     }
 
@@ -9565,8 +9566,11 @@ const Client = struct {
         if (self.pending_initial_show or self.initial_show_running or self.sessionAwaitsGrid()) return false;
         // 키보드가 없으면 포커스를 알 수 없다 — 예전처럼 숨긴다.
         if (self.keyboard_id == 0) return false;
-        if (!self.layer_yielded and self.last_keyboard_focus_surface_id == self.surface_id) return false;
-        return self.layerFollowsFocus() and self.clickToFocus();
+        if (!self.layerFollowsFocus()) return false;
+        // 물러나 있으면 지금의 데스크톱 설정과 상관없이 앞으로 가져온다 (물러난 뒤에 설정을 바꿨을 수 있다).
+        if (self.layer_yielded) return true;
+        if (self.last_keyboard_focus_surface_id == self.surface_id) return false;
+        return self.yieldsOnFocusLoss();
     }
 
     fn toggleVisible(self: *Client) !void {

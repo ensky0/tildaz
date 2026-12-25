@@ -399,6 +399,7 @@ fn applicationDidResignActive(_: objc.id, _: objc.SEL, _: objc.id) callconv(.c) 
     // 우리 overlay 에는 없다) focus 상실이 유일한 훅이다. 이 delegate 는 다른
     // *앱* 활성화에만 오므로 (같은 앱의 NSAlert 는 안 옴) 오탐이 없다.
     if (g_command_menu_open) closeCommandMenu();
+    if (g_config.always_on_top) return; // #929 — 양보하지 않는다
     const NSNormalWindowLevel: c_int = 0;
     setMainWindowLevel(NSNormalWindowLevel);
 }
@@ -6100,9 +6101,10 @@ fn hideWindow() void {
 
 /// 전역 hotkey 와 메뉴의 Show / Hide. 보이는 창은 숨기지만, 다른 앱에 z-order 를 양보한 창
 /// (#195) 은 앞으로 가져온다 (#929) — 가려진 창을 부르려고 두 번 누르지 않게 한다. event tap 은
-/// 앱을 활성화하지 않으므로 `isActive` 는 누르기 직전의 상태다.
+/// 앱을 활성화하지 않으므로 `isActive` 는 누르기 직전의 상태다. `always_on_top` 이면 양보한 적이
+/// 없으니 늘 숨긴다.
 fn toggleWindow() void {
-    if (g_visible and !dialog.isOpen()) {
+    if (g_visible and !g_config.always_on_top and !dialog.isOpen()) {
         const isActive = objc.objcSend(fn (objc.id, objc.SEL) callconv(.c) bool);
         if (!isActive(g_app, objc.sel("isActive"))) {
             log.logToggleRaise();

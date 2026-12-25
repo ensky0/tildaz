@@ -240,13 +240,14 @@ pub fn logStop(version: []const u8) void {
 ///
 /// `cfg` 는 `config.Config` (anytype 으로 받아 import 순환 회피).
 pub fn logConfigLoaded(cfg: anytype) void {
-    appendLine("startup", "config loaded: theme={s} shell={s} font_size={d} max_scroll={d} auto_start={} auto_start_hidden={}", .{
+    appendLine("startup", "config loaded: theme={s} shell={s} font_size={d} max_scroll={d} auto_start={} auto_start_hidden={} always_on_top={}", .{
         if (cfg.theme) |t| t.name else "default",
         cfg.shell,
         cfg.font_size_point,
         cfg.max_scroll_lines,
         cfg.auto_start,
         cfg.auto_start_hidden,
+        cfg.always_on_top,
     });
 }
 

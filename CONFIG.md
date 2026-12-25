@@ -96,6 +96,8 @@ auto_start_hidden = true
 
 on_last_tab_close = "quit"   # quit | hide
 
+always_on_top     = false
+
 theme             = "Tilda"
 max_scroll_lines  = 10000
 
@@ -131,6 +133,8 @@ auto_start_hidden = true
 
 on_last_tab_close = "quit"   # quit | hide
 
+always_on_top     = false
+
 theme             = "Tilda"
 max_scroll_lines  = 10000
 
@@ -165,6 +169,8 @@ auto_start        = true
 auto_start_hidden = true
 
 on_last_tab_close = "quit"   # quit | hide
+
+always_on_top     = false
 
 theme             = "Tilda"
 max_scroll_lines  = 10000
@@ -215,10 +221,11 @@ dialog names the field.
 | `input.copy_on_select` | bool | true / false | false | false | false | Copy to the clipboard as soon as you finish a mouse selection. `false` keeps what you copied with `Ctrl+Shift+C` (`Cmd+C` on macOS): copy a selection with that key or a **right-click** — right-click with nothing selected pastes, as in Windows Terminal. `true` makes every selection replace the clipboard, and right-click always pastes. **On Linux the selection also goes to the primary selection either way** — middle-click pastes it (when the app has turned on mouse reporting, middle-click goes to the app; `Shift`+middle-click still pastes) |
 | `theme` | string | see Built-in themes below | "Tilda" | "Tilda" | "Tilda" | Color theme |
 | `shell` | string | — | `$SHELL` env (or `/bin/bash`) | `$SHELL` env (or `/bin/bash`) | "cmd.exe" | Shell to spawn. A new tab starts in the **active tab's current directory**, falling back to your home directory when that location can't be determined or entered (see "New tab working directory" below). WSL tabs use *Linux* paths — TildaZ passes `--cd` to `wsl.exe` automatically, skipped if your command already has `--cd`. Windows accepts arguments — e.g. `"wsl.exe -d Debian"` — so the first space ends the executable path; a path that itself contains spaces has to be quoted inside the value, as in `shell = "\"C:\\Program Files\\Git\\bin\\bash.exe\""`. macOS / Linux expect an absolute binary path; for argv beyond the binary, configure your shell via `~/.zshrc`, `~/.bashrc`, etc. |
-| `hotkey` | string | "f1", "ctrl+space", "shift+cmd+t", … | `F(N+1)` | `F(N+1)` | `F(N+1)` | Global toggle hotkey. If TildaZ is behind another window, it comes to the front instead of hiding (on Hyprland and sway it always hides). Generated configs derive the default from the instance number — `F1` for instance 0, `F2` for 1, up to `F10` for 9. Development builds read the table in reverse (`F10` for instance 0). `cmd` token = Win key on Windows / Cmd on macOS / Super on Linux |
+| `hotkey` | string | "f1", "ctrl+space", "shift+cmd+t", … | `F(N+1)` | `F(N+1)` | `F(N+1)` | Global toggle hotkey. If TildaZ is behind another window, it comes to the front instead of hiding. Generated configs derive the default from the instance number — `F1` for instance 0, `F2` for 1, up to `F10` for 9. Development builds read the table in reverse (`F10` for instance 0). `cmd` token = Win key on Windows / Cmd on macOS / Super on Linux |
 | `auto_start` | bool | — | true | true | true | Start on login (a logon task in Task Scheduler on Windows, or the Run registry value if that is refused; LaunchAgent on macOS, XDG autostart `.desktop` on Linux). Development builds default to `false` |
 | `auto_start_hidden` | bool | — | true | true | true | When TildaZ starts at login, keep the window hidden until the first hotkey press. Starting TildaZ yourself always shows the window. Renamed from `hidden_start` in v0.11.0 |
 | `on_last_tab_close` | string | quit / hide | "quit" | "quit" | "quit" | What happens when the last tab closes — its shell exits, or you close it with a shortcut or `×`. `quit` quits TildaZ. `hide` opens a new shell and hides the window, so the hotkey keeps working. The Quit action and **Quit TildaZ** in the `⋯` menu always quit |
+| `always_on_top` | bool | true / false | false | false | false | `false`: a window you click comes in front of TildaZ, and TildaZ stays visible behind it. The hotkey brings it back to the front. `true`: TildaZ stays on top of other windows, and the hotkey hides it. On tiling desktops (Hyprland, sway, COSMIC with tiling on) TildaZ always stays on top. On KDE Plasma and COSMIC, `false` puts TildaZ behind all windows, not just the one you clicked |
 | `max_scroll_lines` | int | 100–10,000,000 | 10,000 | 10,000 | 10,000 | Scrollback buffer (lines) |
 | `keys.<action>` | string[] | see [Keyboard shortcuts](#keyboard-shortcuts) | per OS | per OS | per OS | One table entry per action — 43 of them. An action you leave out runs on its default binding; an empty list `[]` unbinds it, and the two are different |
 

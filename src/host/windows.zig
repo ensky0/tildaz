@@ -249,6 +249,7 @@ pub fn run(rt: Runtime, opts: run_options.RunOptions) !void {
     // 창 타이틀은 `instance_context.Role` 에서 나온다 (#382) — 측정 인스턴스는 worker 가
     // 아니고, Windows 는 worker 창을 타이틀로 찾는다 (`instance_request` ·
     // `hotkey_capture`). 역할은 `main.zig` 이 한 번 정하므로 여기서 넘기지 않는다.
+    app.window.always_on_top = config.always_on_top;
     try app.window.init(font_chain, terminal_font, config.opacity_alpha);
     // 측정 모드는 전역 핫키를 등록하지 않는다 (#382) — 평소 쓰는 TildaZ 와 같은 키에
     // 두 프로세스가 반응한다. **등록 여부는 host 의 정책이라 여기서 드러낸다** — 이전에는

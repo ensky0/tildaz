@@ -488,6 +488,8 @@ pub const Window = struct {
     owner_hwnd: HWND = null,
     hwnd: HWND = null,
     visible: bool = false,
+    /// #929 — `always_on_top` config. 다른 앱에 z-order 를 양보하지 않는다. `init` 전에 host 가 넣는다.
+    always_on_top: bool = false,
     font: HFONT = null,
     cell_width_px: c_int = 8,
     cell_height_px: c_int = 16,
@@ -1274,8 +1276,9 @@ pub const Window = struct {
 
     /// 전역 hotkey 와 메뉴의 Show / Hide. 보이는 창은 숨기지만, 다른 앱에 z-order 를 양보한
     /// 창 (#195) 은 앞으로 가져온다 (#929) — 가려진 창을 부르려고 두 번 누르지 않게 한다.
+    /// `always_on_top` 이면 양보한 적이 없으니 늘 숨긴다.
     pub fn toggle(self: *Window) void {
-        if (self.visible and !dialog.isOpen() and !ownsForeground()) {
+        if (self.visible and !self.always_on_top and !dialog.isOpen() and !ownsForeground()) {
             log.logToggleRaise();
             const hwnd = self.requireHwnd();
             _ = SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -3027,8 +3030,10 @@ pub const Window = struct {
             // 동등 패턴. wParam=FALSE (0) = becoming inactive, TRUE (1) = becoming active.
             WM_ACTIVATEAPP => {
                 if (self.visible) {
-                    const top = if (wParam == 0) HWND_NOTOPMOST else HWND_TOPMOST;
-                    _ = SetWindowPos(hwnd, top, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                    if (!self.always_on_top) {
+                        const top = if (wParam == 0) HWND_NOTOPMOST else HWND_TOPMOST;
+                        _ = SetWindowPos(hwnd, top, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                    }
                     // #390 — z-order 양보와 같은 지점에서 열린 command menu 도
                     // 닫는다. `WM_ACTIVATEAPP` 은 *다른 프로세스* 창 활성화에만
                     // 오므로 (같은 스레드의 `MessageBoxW` 는 안 옴) 오탐이 없다.

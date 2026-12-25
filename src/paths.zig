@@ -698,6 +698,12 @@ test "#758 the Shell extensions read the ignored-config marker where the worker 
     }
 }
 
+test "#929 the Shell extensions read always_on_top under the app's key" {
+    for ([_][]const u8{ @embedFile("gnome_extension_js"), @embedFile("cinnamon_extension_js") }) |js| {
+        try std.testing.expect(std.mem.find(u8, js, "j.always_on_top") != null);
+    }
+}
+
 test "#900 the Shell extensions read the autostart marker where the worker writes it" {
     // `gsettings_hotkey.recordAutostartLaunch` 가 쓰고 확장이 map 때 읽어 지운다. 자리가 어긋나면
     // 확장이 표시를 못 봐서 GNOME · Cinnamon 에서 자동 실행 창이 숨지 않는다 (보이는 쪽으로

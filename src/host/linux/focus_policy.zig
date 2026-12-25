@@ -1,8 +1,11 @@
-//! #929 — 데스크톱의 포커스 정책 (클릭인가, 마우스를 따라가는가). KDE Plasma · COSMIC 의 설정 파일을 읽는다.
+//! #929 — 포커스를 잃을 때 다른 창 뒤로 물러나도 되는 데스크톱 설정인가. KDE Plasma · COSMIC 의
+//! 설정 파일을 읽는다.
 //!
-//! 창이 포커스를 잃을 때 다른 창 뒤로 물러나는 것은 **클릭으로 포커스를 옮기는 설정** 에서만
-//! 한다. 마우스를 따라 포커스가 옮겨 가는 설정에서는 마우스만 벗어나도 물러나게 되기 때문이다.
-//! GNOME · Cinnamon 확장도 같은 조건을 둔다.
+//! 물러나는 것은 **클릭으로 포커스를 옮기는 설정** 에서만 한다. 마우스를 따라 포커스가 옮겨 가는
+//! 설정에서는 마우스만 벗어나도 물러나게 되기 때문이다. GNOME · Cinnamon 확장도 같은 조건을 둔다.
+//!
+//! **타일링을 켠 COSMIC 에서도 물러나지 않는다.** 타일 창은 화면을 다 채워서, 아래층으로 내려간
+//! 터미널이 통째로 가려진다. 타일링에서 떠 있는 창은 타일 창 위에 남는 것이 그 데스크톱의 순서다.
 
 const std = @import("std");
 const Runtime = @import("../../runtime.zig").Runtime;
@@ -10,19 +13,22 @@ const paths_mod = @import("../../paths.zig");
 
 pub const Desktop = enum { kde, cosmic };
 
-/// 클릭 포커스인가. 사용자가 실행 중에 바꿀 수 있어 부를 때마다 읽는다 — 포커스를 잃는 순간과
+/// 물러나도 되는가. 사용자가 실행 중에 바꿀 수 있어 부를 때마다 읽는다 — 포커스를 잃는 순간과
 /// hotkey 를 누른 순간에만 부른다.
-pub fn isClickToFocus(rt: Runtime, allocator: std.mem.Allocator, desktop: Desktop) bool {
+pub fn yieldsOnFocusLoss(rt: Runtime, allocator: std.mem.Allocator, desktop: Desktop) bool {
     return switch (desktop) {
         .kde => kwinClickToFocus(rt, allocator),
-        .cosmic => !cosmicFollowsCursor(rt, allocator),
+        // `autotile` 은 단축키로 타일링을 켜고 꺼도 cosmic-comp 이 쓴다 (`Action::ToggleTiling`).
+        // "워크스페이스마다 따로" (`autotile_behavior = PerWorkspace`) 로 둔 사용자가 한 워크스페이스만
+        // 바꾼 것은 이 파일에 없다 — 그때는 새 워크스페이스의 기본값을 따르게 된다.
+        .cosmic => !cosmicFlag(rt, allocator, "focus_follows_cursor") and !cosmicFlag(rt, allocator, "autotile"),
     };
 }
 
-/// cosmic-comp 의 `focus_follows_cursor`. 값마다 파일 하나이고 내용은 RON 의 `true` / `false` 다.
+/// cosmic-comp 의 bool 설정. 값마다 파일 하나이고 내용은 RON 의 `true` / `false` 다.
 /// 사용자 폴더 → 시스템 기본값 폴더 순서이고, 둘 다 없으면 cosmic-comp 의 기본값 (`false`) 이다.
-fn cosmicFollowsCursor(rt: Runtime, allocator: std.mem.Allocator) bool {
-    const name = "cosmic/com.system76.CosmicComp/v1/focus_follows_cursor";
+fn cosmicFlag(rt: Runtime, allocator: std.mem.Allocator, comptime key: []const u8) bool {
+    const name = "cosmic/com.system76.CosmicComp/v1/" ++ key;
     const user_path: ?[]u8 = blk: {
         const home = paths_mod.configHome(rt, allocator) catch break :blk null;
         defer allocator.free(home);

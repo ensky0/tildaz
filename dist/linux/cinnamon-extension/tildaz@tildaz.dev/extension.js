@@ -608,7 +608,7 @@ function readConfig(index) {
   // 판정하므로 `accel` 로 변환하기 전 문자열이 그대로 필요하다.
   // #719 — 빠진 줄 · 읽을 수 없는 값은 앱이 그 config 로 쓰는 키다 (`defaultHotkeyFor`).
   const fallback = defaultHotkeyFor(index);
-  const out = { accel: (fallback && toAccel(fallback)) || "", hotkey: fallback, dock: "top", wp: 50, hp: 100, op: 100, hidden: true };
+  const out = { accel: (fallback && toAccel(fallback)) || "", hotkey: fallback, dock: "top", wp: 50, hp: 100, op: 100, hidden: true, alwaysOnTop: false };
   try {
     const path = GLib.build_filenamev([
       configDirPath(),
@@ -631,6 +631,7 @@ function readConfig(index) {
         }
       }
       if (typeof j.auto_start_hidden === "boolean") out.hidden = j.auto_start_hidden;
+      if (typeof j.always_on_top === "boolean") out.alwaysOnTop = j.always_on_top;
       const w = j.window || {};
       if (typeof w.dock_position === "string") out.dock = w.dock_position;
       if (typeof w.width_percent === "number") out.wp = w.width_percent;
@@ -1177,6 +1178,8 @@ function yieldToFocusWindow() {
     for (const win of st.managed) {
       if (win === focus || win.minimized || !win.is_above()) continue;
       if (openDialogOf(win)) continue; // 다이얼로그가 위에 있는 동안은 부모도 그 자리에 둔다
+      const cfg = st.configs.get(workerIndex(win));
+      if (cfg && cfg.alwaysOnTop) continue; // config 가 늘 위를 골랐다
       win.unmake_above();
       yielded = true;
     }
