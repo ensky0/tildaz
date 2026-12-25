@@ -2771,6 +2771,17 @@ Linux · macOS · Windows 모두 현재 창의 화면 timing을 공통 로그
   에서도 TildaZ 와 판이 그대로인 Alacritty 가 함께 +15~20 MiB 크게 나온 날이 있어요 (11-01 · 11-04). 12-08 (큰 상태) 에는
   둘 다 작은 쪽이었어요. 원인은 [#857](https://github.com/ensky0/tildaz/issues/857) 에서 봐요.
 
+**노트북 (Ryzen AI 7 350) 의 Linux 는 커널 7.4 에서 PSR 을 꺼 둬요.**
+PSR 은 화면이 안 바뀌는 동안 패널이 마지막 그림을 붙잡고 있는 절전 기능이에요. 커널 7.4.0 에서 COSMIC 에 로그인하면 패널이
+PSR 에서 못 나와 화면이 멈춰요. compositor 와 입력은 살아 있어서 앱 결함처럼 보여요. 2026-12-25
+[#929](https://github.com/ensky0/tildaz/issues/929) COSMIC 실기 전에 겪었어요.
+
+- 확인: `journalctl -k -b | grep power_psr` 에 `WARNING … power_psr.c` 가 있으면 이 경우예요. `Ctrl+Alt+F1` · `Ctrl+Alt+F2` 로
+  tty 에 나갔다 오면 풀려요.
+- 지금은 커널 옵션 `amdgpu.dcdebugmask=0x10` 으로 꺼 뒀어요 (`cat /proc/cmdline`). KDE Plasma · GNOME · Cinnamon 에서는 옵션
+  없이도 안 났어요. 왜 COSMIC 만인지는 몰라요.
+- COSMIC 의 가변 주사율을 꺼도 그대로였어요. 원인이 아니에요.
+
 **테스트가 끝나면 측정을 시킨 창 (보통 VS Code) 을 다시 앞으로 올려요** (2026-10-14 사용자 지시:
 *"모든 테스트에는 끝나고 vscode 다시 띄우는 코드 넣으라고"*). 측정 위생이 배경 창을 전부 내리고, 측정
 창이 포커스를 가져가요. 그대로 끝나면 화면이 비어서 측정이 끝났는지 알 수 없어요. 같은 날
