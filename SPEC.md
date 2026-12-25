@@ -1429,6 +1429,10 @@ macOS 의 조합 (과 조합 중 표시) 은 2026-08-27 실기로 확인했다 (
   직후 owner PID보다 먼저 `starting`을 원자적으로 기록한다. launcher는 endpoint PID와
   lock owner PID가 같고 advisory lock도 실제로 살아 있을 때만 `ready`를 인정하므로,
   이전 process의 stale 파일과 PID 재사용은 성공 판정이 될 수 없다.
+  GNOME · Cinnamon 확장도 이 파일을 본다 — config 를 모르는 번호의 worker 가 뜨면 config 를
+  다시 읽어 hotkey 를 잡는다. 확장이 켜질 때 config 폴더가 없으면 폴더 감시가 4 초 늦어서,
+  앱이 hotkey 기록을 기다리는 1 초 안에 등록이 끝나지 않기 때문이다
+  ([#933](https://github.com/ensky0/tildaz/issues/933)).
 - 실제 worker 0 새-instance 요청은 endpoint가 `ready`가 될 때까지 유한 시간 기다린 뒤
   한 번만 전송한다. `unavailable` 또는 ready 전 worker 종료는 즉시 구분된 오류로 끝난다.
   ready 지점은 Linux의 socket·Wayland 초기화·첫 tab 또는 hidden-start 준비 완료,
