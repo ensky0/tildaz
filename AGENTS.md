@@ -1786,6 +1786,17 @@ xkbcli dump-keymap --raw | wc -c           # 연결 시점 keymap 의 크기 (wl
     사용자 선택을 바꾸지 않고 안내 후 시작을 멈춰요. Cinnamon은 차단 목록이 없어서
     확장 디렉터리가 처음 생긴 경우만 활성 목록에 넣고, 이미 있는 확장이 목록에서 빠졌으면
     사용자가 끈 것으로 봐요.
+- **COSMIC 에 로그인한 뒤 재부팅 없이 GNOME 에 들어가면 dconf 가 다른 DB 를 먼저 읽어요** ([#929](https://github.com/ensky0/tildaz/issues/929)).
+  COSMIC 시작 스크립트 (`/usr/bin/start-cosmic`) 가 `DCONF_PROFILE=/usr/share/dconf/profile/cosmic` 을 사용자 systemd 환경에
+  넣고 로그아웃 때 빼지 않아요. 그 프로필은 `~/.config/dconf/cosmic` 을 먼저 읽고 `user` 를 그다음에 읽어요. 쓰기는 `cosmic`
+  으로만 가요. 2026-12-25 노트북 Ryzen AI 7 350 (cosmic-session 1.12.0) 에서 `cosmic` 쪽의 `disable-user-extensions = true` 때문에
+  확장 둘이 `INITIALIZED` 에 멈추고 릴리즈 TildaZ 가 안 떴어요. 누가 그 값을 넣었는지는 몰라요.
+  - 확인: `systemctl --user show-environment | grep DCONF_PROFILE`. 줄이 나오면 `gsettings` · `dconf` 가 보여 주는 값은 두 DB 를
+    합친 것이에요. 평소 DB 만 보려면 `env -u DCONF_PROFILE dconf dump /org/gnome/shell/` 을 써요.
+  - 재부팅하고 바로 GNOME 에 들어가면 `user` 만 읽어요.
+  - GNOME 의 안전장치 (셸이 실패하면 확장을 끄는 `org.gnome.Shell-disable-extensions.service`) 와 헷갈리지 않아요. 그 서비스가
+    돌았으면 저널에 남아요. 화면 없는 nested 셸도 실제 `$XDG_RUNTIME_DIR/gnome-shell-disable-extensions` 를 만들어요 — TERM 으로
+    끝나면 스스로 지우고 KILL 로 끝나면 남아요 (같은 날 실측).
 - **실제 GNOME 세션의 전역 hotkey 는 [`tool/ukbd_linux.py`](tool/ukbd_linux.py) 로 눌러요.** `zwp_virtual_keyboard_v1` 은 GNOME 이
   안 내주고 `ydotool` 은 이 기기에 없어서 `/dev/uinput` 으로 직접 꽂아요 (`vkbd_linux.py` 의 짝). 한 번 꽂고 FIFO 로
   `key F10` 을 보내요 — 판정은 `TILDAZ_VERBOSE=1` 의 `drainSurfaceOutputs entered=[]` (숨김) → `entered=[11 ]` (복귀) 예요.
