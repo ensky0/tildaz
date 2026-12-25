@@ -646,6 +646,31 @@ test "#616 the Cinnamon extension checks for a conflicting accelerator before re
     }
 }
 
+test "#933 the Shell extensions reload the config when an unknown worker starts" {
+    // 확장이 켜질 때 config 폴더가 없으면 폴더 감시는 4 초 뒤에야 알아챈다 (GLib 의 없는 폴더
+    // 재확인 주기). 앱은 hotkey 기록을 1 초만 기다리므로, 설치 뒤 첫 실행이 "확장이 필요하다" 로
+    // 멈췄다. 그래서 확장은 worker 가 뜰 때 쓰는 파일도 본다 — 이름이 `instanceEndpointStatePath`
+    // 와 어긋나면 그 신호가 조용히 사라진다.
+    const sources = [_]struct { label: []const u8, js: []const u8 }{
+        .{ .label = "gnome", .js = @embedFile("gnome_extension_js") },
+        .{ .label = "cinnamon", .js = @embedFile("cinnamon_extension_js") },
+    };
+    for (sources) |source| {
+        for ([_][]const u8{
+            // 감시가 반응하는 이름 — worker 가 쓰는 파일과 같다.
+            "/^instance(0|[1-9][0-9]*)\\.endpoint$/",
+            // 모르는 번호일 때만 다시 읽는다. 아는 번호까지 반응하면 worker 가 뜨고 내릴 때마다 다시 잡는다.
+            "return match !== null && !configs.has(Number(match[1]));",
+            "IGNORED_CONFIG_NAME.test(name) || isUnknownWorkerEndpoint(name, ",
+        }) |needle| {
+            if (std.mem.find(u8, source.js, needle) == null) {
+                std.debug.print("{s} extension 이 새 worker 신호를 보지 않는다: {s}\n", .{ source.label, needle });
+                return error.ExtensionWorkerSignalMissing;
+            }
+        }
+    }
+}
+
 test "#758 the Shell extensions read the ignored-config marker where the worker writes it" {
     // 방향이 #510 과 반대다 — worker 가 쓰고 (`gsettings_hotkey.recordIgnoredConfig`) 확장이 읽는다.
     // 규칙이 두 언어에 복제돼 있어 한쪽만 바뀌면 확장이 표시를 못 보고, 그러면 문법이 깨진 config 로

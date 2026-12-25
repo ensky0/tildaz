@@ -159,6 +159,25 @@ function ignoredConfigPath(index) {
 }
 
 /**
+ * #933 — worker 가 뜰 때 쓰는 파일 (`paths.instanceEndpointStatePath`). **모르는 번호** 의 worker 가
+ * 뜨면 config 를 다시 읽는다.
+ *
+ * config 폴더 감시만으로는 늦을 수 있다. 감시를 걸 때 폴더가 없으면 GLib 은 4 초마다 다시 볼
+ * 뿐이라 (`gio/inotify/inotify-missing.c` 의 `SCAN_MISSING_TIME`), 설치 뒤 첫 실행에서 앱이
+ * hotkey 기록을 기다리는 1 초 (`waitForShellExtensionHotkeyState`) 안에 등록이 끝나지 않는다.
+ * 이 폴더는 이 확장이 만들어서 감시가 바로 동작한다. launcher 가 config 를 만든 뒤에 worker 를
+ * 띄우므로, 이 파일이 보일 때는 config 가 이미 있다.
+ *
+ * 아는 번호면 아무것도 하지 않는다 — worker 가 뜨고 내릴 때마다 hotkey 를 다시 잡지 않는다.
+ */
+const ENDPOINT_NAME = /^instance(0|[1-9][0-9]*)\.endpoint$/;
+
+function isUnknownWorkerEndpoint(name, configs) {
+  const match = ENDPOINT_NAME.exec(name);
+  return match !== null && !configs.has(Number(match[1]));
+}
+
+/**
  * #900 — 앱이 **로그인 자동 실행으로 떴다** 는 표시 (`gsettings_hotkey.recordAutostartLaunch`).
  * `auto_start_hidden` 은 자동 실행에만 걸린다 — 사람이 띄운 창은 늘 보인다. 앱은 창을 map 하기
  * 전에 자동 실행이면 이 파일을 쓰고, 아니면 지운다. 여기서는 map 때 읽고 지운다 — 같은 worker 가
@@ -411,13 +430,15 @@ function enable() {
     global.logError(LOG_TAG + " config monitor failed: " + e);
   }
   // #758 — 앱이 남기는 "이 config 는 기본값으로 읽었다" 표시도 감시한다 (`ignoredConfigPath`).
-  // **이 이름에만 반응한다** — 같은 디렉터리의 `instanceN.hotkey` 는 이 확장이 쓰므로, 거기
+  // 모르는 번호의 worker 가 뜬 것 (`ENDPOINT_NAME`, #933) 도 여기서 본다.
+  // **이 두 이름에만 반응한다** — 같은 디렉터리의 `instanceN.hotkey` 는 이 확장이 쓰므로, 거기
   // 반응하면 재등록 → 재기록의 자가 루프가 된다.
   try {
     GLib.mkdir_with_parents(hotkeyStateDirPath(), 0o700);
     st.runMonitor = Gio.File.new_for_path(hotkeyStateDirPath()).monitor_directory(Gio.FileMonitorFlags.NONE, null);
     st.runMonitorId = st.runMonitor.connect("changed", (_monitor, file) => {
-      if (IGNORED_CONFIG_NAME.test(file?.get_basename() || "")) scheduleConfigReload();
+      const name = file?.get_basename() || "";
+      if (IGNORED_CONFIG_NAME.test(name) || isUnknownWorkerEndpoint(name, st.configs)) scheduleConfigReload();
     });
   } catch (e) {
     global.logError(LOG_TAG + " run directory monitor failed: " + e);
