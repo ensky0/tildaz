@@ -77,7 +77,7 @@ test "aggregate root imports every common and native-host test module" {
 
     switch (builtin.target.os.tag) {
         .linux => {
-            // Linux native modules (23 files).
+            // Linux native modules (24 files).
             _ = @import("autostart/linux.zig");
             _ = @import("dialog/linux.zig");
             _ = @import("font/linux/font.zig");
@@ -92,6 +92,7 @@ test "aggregate root imports every common and native-host test module" {
             _ = @import("host/linux/hyprland_ipc.zig");
             _ = @import("host/linux/kglobalaccel.zig");
             _ = @import("host/linux/focus_policy.zig");
+            _ = @import("host/linux/plasma_placement.zig");
             _ = @import("host/linux/instance_identity.zig");
             _ = @import("host/linux/shell_extension.zig");
             _ = @import("host/linux/sway_ipc.zig");
