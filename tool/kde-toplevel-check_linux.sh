@@ -29,7 +29,17 @@
 # (`fake-plasmashell_linux.py` — 위 40 px 가 패널인 척).
 #
 # z-order 양보와 hotkey 는 `raise-check_linux.sh kde` 가 본다. 이 도구는 일반 창에만 있는 것을 본다.
-# 실제 세션에서만 보이는 것은 못 본다 — 창 효과 · 실제 패널 · Overview.
+# 실제 세션에서만 보이는 것은 못 본다 — 창 효과 · 실제 패널 · Overview. 그것은 아래 실기로 본다.
+#
+# 실기 — **지금의 KDE 세션**에 dev instance 9 창을 띄운다. 시작 전에 사용자에게 알린다.
+#
+#   tool/kde-toplevel-check_linux.sh real-up              # 띄운다 (hotkey Shift+F11 · 평소 쓰는 릴리즈 설정의 배치를 따른다)
+#   tool/kde-toplevel-check_linux.sh real-measure [N]     # 숨김 · 보임을 N 번 (기본 10) 하고 보이는 데 걸린 시간을 낸다
+#   tool/kde-toplevel-check_linux.sh real-down            # 내리고 KDE 에 등록한 단축키를 지운다
+#
+# config · state · lock 은 임시 폴더다. 세션에 남는 것은 KDE 단축키 항목 하나뿐이고 `real-down` 이 지운다.
+# 키를 보내지 않는다 — hotkey 는 KDE 단축키 서비스에 D-Bus (`invokeShortcut`) 로 누른다. `real-measure` 동안
+# 창이 떴다 사라지며 포커스를 가져가니 그동안 타이핑하지 않는다. 띄워 둔 동안 손으로 Shift+F11 을 눌러 봐도 된다.
 #
 # 필요한 것: kwin_wayland · kscreen-doctor · kreadconfig6 · foot · gdbus · dbus-run-session · python3 (PyGObject).
 set -u
@@ -311,11 +321,89 @@ if [ "${1:-}" = --inner ]; then
 fi
 
 # ---- 바깥 ----
+# ---- 실제 KDE 세션 (실기) ----
+case "${1:-}" in real-up | real-measure | real-down)
+  RS=/run/user/$(id -u)/tzkreal; RW=${TMPDIR:-/tmp}/tz-kdetop-real; RLOG=$RW/state/tildaz-dev/tildaz_9.log
+  rdie() { echo "$*" >&2; exit 1; }
+  ralive() { [ -s "$RS/pid" ] && kill -0 "$(cat "$RS/pid")" 2>/dev/null; }
+  kga() { gdbus call --session --dest org.kde.kglobalaccel "$@" 2>/dev/null; }
+  rhotkey() { kga --object-path /component/tildaz_dev_instance9 --method org.kde.kglobalaccel.Component.invokeShortcut toggle-9 > /dev/null; }
+  rsince() { tail -n +$(($1 + 1)) "$RLOG" 2>/dev/null; }
+  rwait() { local i; for i in $(seq 30); do rsince "$1" | grep -aq "$2" && return 0; sleep 0.1; done; return 1; }
+  strut() { gdbus call --session --dest org.kde.plasmashell --object-path /StrutManager --method org.kde.PlasmaShell.StrutManager.availableScreenRect "" 2>/dev/null; }
+  case $1 in
+  real-up)
+    BIN=$ROOT/zig-out/bin/tildaz; [ "${2:-}" = --bin ] && BIN=$(readlink -f "$3")
+    [ -x "$BIN" ] || rdie "빌드가 없다: $BIN"
+    case "${XDG_CURRENT_DESKTOP:-}" in *KDE*) ;; *) rdie "KDE 세션이 아니다 (XDG_CURRENT_DESKTOP=${XDG_CURRENT_DESKTOP:-})" ;; esac
+    WL=${WAYLAND_DISPLAY:?}; case "$WL" in /*) ;; *) WL=$XDG_RUNTIME_DIR/$WL ;; esac
+    ralive && rdie "이미 떠 있다 (pid $(cat "$RS/pid")) — real-down 을 먼저"
+    strut > /dev/null || echo "주의: plasmashell 이 답하지 않는다 — layer-shell 로 뜬다"
+    rm -rf "$RS" "$RW"; mkdir -m 700 -p "$RS/run"; mkdir -p "$RW/config" "$RW/state" "$RW/home" "$RW/data" "$RW/cache"
+    cp "$BIN" "$RW/tildaz"
+    RE=(HOME="$RW/home" XDG_CONFIG_HOME="$RW/config" XDG_STATE_HOME="$RW/state" XDG_DATA_HOME="$RW/data" XDG_CACHE_HOME="$RW/cache" XDG_RUNTIME_DIR="$RS/run")
+    env -i PATH="$PATH" "${RE[@]}" timeout 10 "$RW/tildaz" --instance 9 > /dev/null 2>&1   # Wayland 없이 한 번 — config 만 만든다
+    C=$RW/config/tildaz-dev/config_9.toml; [ -s "$C" ] || rdie "config 를 못 만들었다"
+    # 평소 쓰는 릴리즈 설정의 배치 · 글꼴 · 테마를 따른다 — 같은 자리 · 같은 모양이어야 견줄 수 있다.
+    U=${XDG_CONFIG_HOME:-$HOME/.config}/tildaz/config_0.toml
+    if [ -s "$U" ]; then
+      for k in dock_position width_percent height_percent offset_percent opacity_percent theme family size_point cell_width_ratio line_height_ratio; do
+        v=$(grep -m1 -E "^$k *=" "$U") && sed -i -E "s|^$k *=.*|$(printf '%s' "$v" | sed 's/[\\&|]/\\&/g')|" "$C"
+      done
+    fi
+    sed -i -E 's/^hotkey *=.*/hotkey = "shift+f11"/; s/^auto_start *=.*/auto_start = false/; s/^always_on_top *=.*/always_on_top = false/' "$C"
+    mkdir -p "$(dirname "$RLOG")"; : > "$RLOG"
+    # `setsid` — 도구가 끝나도 창이 남는다. PID 는 실행 파일 경로로 찾는다 (이 폴더의 것은 이 도구가 띄운 것뿐이다).
+    setsid env "${RE[@]}" WAYLAND_DISPLAY="$WL" TILDAZ_VERBOSE=1 "$RW/tildaz" --instance 9 > "$RW/app.out" 2>&1 < /dev/null &
+    for _ in $(seq 60); do grep -aq 'Wayland terminal window mapped' "$RLOG" && break; sleep 0.1; done
+    pgrep -f "^$RW/tildaz --instance 9" | head -1 > "$RS/pid"
+    ralive || rdie "창이 뜨지 않았다 — $RLOG · $RW/app.out"
+    echo "판: $BIN ($(md5sum < "$BIN" | cut -c1-8)) · pid $(cat "$RS/pid")"
+    echo "plasmashell 의 영역: $(strut)"
+    grep -a 'placed toplevel geometry\|layer-surface configure .*logical_w\|falling back to layer-shell' "$RLOG" | tail -1 | cut -c27-
+    grep -a 'boot phase=first frame' "$RLOG" | tail -1 | cut -c27-
+    echo "KDE 단축키 항목: $(kga --object-path /kglobalaccel --method org.kde.KGlobalAccel.allComponents | grep -c tildaz_dev_instance9) 개"
+    echo "떠 있다 — hotkey 는 Shift+F11. 끝나면 real-down."
+    ;;
+  real-measure)
+    ralive || rdie "떠 있지 않다 — real-up 을 먼저"
+    N=${2:-10}; VALS=''
+    hide() { # 포커스가 없으면 첫 hotkey 는 앞으로 가져오기라서 한 번 더 누른다
+      local m i; for i in 1 2 3; do m=$(wc -l < "$RLOG"); rhotkey; rwait "$m" '\[toggle\] hide$' && return 0; done; return 1; }
+    for i in $(seq "$N"); do
+      hide || { echo "  $i: 숨기지 못했다"; continue; }
+      sleep 0.7
+      m=$(wc -l < "$RLOG"); rhotkey
+      if rwait "$m" 'show phase=first frame done'; then
+        VALS="$VALS $(rsince "$m" | sed -n 's/.*show phase=first frame done elapsed=\([0-9]*\)ms.*/\1/p' | head -1)"
+      else echo "  $i: 보임 로그가 없다"; fi
+      sleep 0.7
+    done
+    echo "보임 (hotkey → 첫 프레임) ms:$VALS"
+    echo "$VALS" | tr ' ' '\n' | grep . | sort -n | awk '{a[NR]=$1} END{if(NR) printf "  최소 %d · 중앙 %d · 최대 %d (%d 번)\n", a[1], a[int((NR+1)/2)], a[NR], NR}'
+    echo "창을 새로 만든 횟수 $(grep -ac 'show — recreated shell objects' "$RLOG") · remap 횟수 $(grep -ac 'show — remapped shell objects' "$RLOG") · 키보드 포커스를 받은 횟수 $(grep -ac 'wl_keyboard enter' "$RLOG")"
+    grep -aiE 'protocol error|wl_display.error|BrokenPipe' "$RLOG" "$RW/app.out" | head -3
+    ralive && echo "앱이 살아 있다" || echo "앱이 끝났다 — $RW/app.out"
+    ;;
+  real-down)
+    P=$(cat "$RS/pid" 2>/dev/null)
+    if [ -n "$P" ]; then kill -TERM "$P" 2>/dev/null; for _ in $(seq 40); do kill -0 "$P" 2>/dev/null || break; sleep 0.1; done; fi
+    kga --object-path /kglobalaccel --method org.kde.KGlobalAccel.unregister tildaz-dev.instance9 toggle-9 > /dev/null
+    # 단축키 서비스는 빈 항목을 설정을 쓸 때 지운다 — 잠깐 기다려 사라졌는지 본다.
+    left() { kga --object-path /kglobalaccel --method org.kde.KGlobalAccel.allComponents | grep -c tildaz_dev_instance9; }
+    for _ in $(seq 30); do [ "$(left)" = 0 ] && break; sleep 0.1; done
+    echo "앱: $([ -n "$P" ] && kill -0 "$P" 2>/dev/null && echo "남아 있다 (pid $P)" || echo 내려갔다) · KDE 단축키 항목: $(left) 개"
+    rm -rf "$RS"; [ "${KEEP:-0}" = 1 ] && echo "작업 폴더: $RW" || rm -rf "$RW"
+    ;;
+  esac
+  exit 0 ;;
+esac
+
 MODE=all
 case " $MODES " in *" ${1:-} "*) MODE=$1; shift ;; esac
 BIN=$ROOT/zig-out/bin/tildaz
 [ "${1:-}" = --bin ] && { BIN=$(readlink -f "$2"); shift 2; }
-[ $# = 0 ] || { sed -n 2,24p "$0"; exit 2; }
+[ $# = 0 ] || { sed -n 2,42p "$0"; exit 2; }
 [ -x "$BIN" ] || { echo "빌드가 없다: $BIN" >&2; exit 1; }
 for t in kwin_wayland kscreen-doctor kreadconfig6 foot gdbus dbus-run-session python3; do command -v $t > /dev/null || { echo "없다: $t" >&2; exit 1; }; done
 
