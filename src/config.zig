@@ -2613,8 +2613,8 @@ pub fn defaultConfigToml(
         \\# "quit": quit TildaZ.
         \\on_last_tab_close = "{s}"
         \\
-        \\# false: a window you click comes in front of TildaZ, and the hotkey
-        \\# brings TildaZ back. true: TildaZ stays on top of other windows.
+        \\# true: stay on top. false: a window you click comes in front; the hotkey
+        \\# brings TildaZ back. Ignored (always on top) on Hyprland, sway, COSMIC tiling.
         \\always_on_top     = {}
         \\
         \\theme             = "{s}"
