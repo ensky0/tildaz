@@ -50,7 +50,7 @@ const gl_atlas = @import("../../renderer/linux/gl_atlas.zig");
 const gl_text = @import("../../renderer/linux/gl_text.zig");
 const dbus = @import("dbus.zig");
 const kglobalaccel = @import("kglobalaccel.zig");
-const kwin_config = @import("kwin_config.zig");
+const focus_policy = @import("focus_policy.zig");
 const single_instance = @import("single_instance.zig");
 const unix_socket = @import("unix_socket.zig");
 /// #451 — `posix.close` 가 없어졌다 (릴리즈 노트 *posix and os.windows removals*).
@@ -204,8 +204,8 @@ const zwlr_layer_surface_anchor_right: u32 = 8;
 // keyboard event 가 우리 surface 로). drop-down 본분 — yakuake / guake 등 모든
 // Linux drop-down terminal 의 표준. mac NSPopUpMenuWindowLevel / Win
 // WS_EX_TOPMOST 의 *level toggle* z-order 양보 (#195) 는 layer-shell categorical
-// (top / bottom / overlay / background) 이라 그대로는 없다. KWin 은 포커스에 따라 top ·
-// bottom 을 오가는 것으로 대신한다 (#929, `layerFollowsFocus`).
+// (top / bottom / overlay / background) 이라 그대로는 없다. KWin · cosmic-comp 은 포커스에 따라
+// top · bottom 을 오가는 것으로 대신한다 (#929, `layerFollowsFocus`).
 const zwlr_layer_surface_keyboard_interactivity_none: u32 = 0;
 const zwlr_layer_surface_keyboard_interactivity_exclusive: u32 = 1;
 const zwlr_layer_surface_keyboard_interactivity_on_demand: u32 = 2;
@@ -1490,7 +1490,7 @@ const Client = struct {
     //    + 이 flag" 면 사용자 Alt+F4 가 아니라 output re-home 으로 보고 recreate.
     //    batch-local — drain 끝에서 clear 해 다음의 *진짜* Alt+F4 가 오인되지 않게.
     //    (batch 내 이벤트 순서 무관 — closed 가 topology 이벤트보다 먼저 와도 OK.)
-    //  - pending_output_recreate: visible 상태 output topology 변화로 closed 된
+    //  - pending_output_recreate: (#929 — COSMIC 에서 hotkey 로 앞으로 올 때도 쓴다) visible 상태 output topology 변화로 closed 된
     //    경우의 deferred 재생성 요청. closed/drain 은 swapMainSurfaceSeamless(내부
     //    configure pump=reentrant) 를 직접 못 부르므로 main loop 에서 처리.
     //  (#295 note: 이전의 output_rebind_pending 은 "첫 output 재bind 전용" 이라
@@ -1621,7 +1621,7 @@ const Client = struct {
     // = 평소 (layer-shell mapped), true = hidden (wl_surface.attach(NULL) +
     // commit 송신 끝난 상태). 다음 toggle → flip + re-attach.
     surface_hidden: bool = false,
-    /// #929 · #655 — layer-shell 창을 아래층 (bottom) 으로 내려 두었다. KWin 에서는 다시 앞으로
+    /// #929 · #655 — layer-shell 창을 아래층 (bottom) 으로 내려 두었다. KWin · cosmic-comp 에서는 다시 앞으로
     /// 가져올 때까지 (`raiseMainLayer`) 남고, 다른 compositor 에서는 다음 relayout 이 되돌린다.
     layer_yielded: bool = false,
     /// #929 — 물러난 채 표면을 새로 만드는 중 (`swapMainSurfaceSeamless`). `mapped` 로는 못 가른다 —
@@ -2872,8 +2872,8 @@ const Client = struct {
     /// 새 scale 로 정확히 변환된 layout 송신 + 두 번째 configure event 가 정확.
     /// 새로 뜨는 앱 (config · log 를 여는 편집기, 브라우저) 이 **우리 위로 오게** 잠시
     /// 비켜 준다. 다음 relayout 이 `set_layer(top)` 을 다시 보내 되돌린다 —
-    /// `sendLayerSurfaceLayout` 에 그 줄이 이미 있다 (#205 의 재송신). KWin 은 포커스 · hotkey 가
-    /// 되돌린다 (#929 — `layerFollowsFocus`).
+    /// `sendLayerSurfaceLayout` 에 그 줄이 이미 있다 (#205 의 재송신). KWin · cosmic-comp 은 포커스 ·
+    /// hotkey 가 되돌린다 (#929 — `layerFollowsFocus`).
     ///
     /// #655 — Windows 는 `Window.yieldTopmostUntilNextShow` 로 예전부터, macOS 는 이번에
     /// 넣었고 **Linux 만 없었다.** 실측 (2026-09-17 · #655 Linux 회차): 안내의 `Open Config`
@@ -2896,16 +2896,30 @@ const Client = struct {
         log.appendLineVerbose("wayland", "yielded topmost — layer set to bottom (#655 #929)", .{});
     }
 
-    /// #929 — 포커스를 따라 층을 오가는 창인가. KWin 의 layer-shell 창만 그렇다.
+    /// #929 — 포커스를 따라 층을 오가는 창인가. KWin · cosmic-comp 의 layer-shell 창만 그렇다.
     ///
     /// layer-shell 의 층은 일반 창들과 섞이지 않아서, 아래층으로 내려가면 고른 창 하나가 아니라
     /// **모든 일반 창의 뒤**로 간다. 측정 창 (`-e`) 은 뺀다 — 다른 창에 가려지면 KWin 이 프레임을
     /// 안 줘서 값이 틀린다.
+    ///
+    /// Hyprland 는 뺀다. 기본값 (`input:follow_mouse = 1`) 은 마우스만 옮겨도 포커스가 옮겨 가서,
+    /// 마우스가 스칠 때마다 창이 앞뒤로 오가게 된다. 다른 값 (0 · 2) 에서는 거꾸로 다른 창을 클릭해도
+    /// 이 창이 포커스를 놓지 않는 경우가 있어 물러날 때를 알 수 없다 (Hyprland 0.57.2 실측).
     fn layerFollowsFocus(self: *const Client) bool {
         return self.layer_surface_id != 0 and
             self.caps.layer_shell.version >= 4 and // `on_demand` 가 v4 부터다
             !self.run_opts.isStressRun() and
-            kwinCompositor(self.rt);
+            self.focusDesktop() != null;
+    }
+
+    fn focusDesktop(self: *const Client) ?focus_policy.Desktop {
+        if (kwinCompositor(self.rt)) return .kde;
+        if (cosmicCompositor(self.rt)) return .cosmic;
+        return null;
+    }
+
+    fn clickToFocus(self: *const Client) bool {
+        return focus_policy.isClickToFocus(self.rt, self.allocator, self.focusDesktop() orelse return false);
     }
 
     /// #929 — main 이 키보드 포커스를 잃었다. 다른 창이 앞에 오도록 물러난다. 우리 다이얼로그가
@@ -2913,7 +2927,7 @@ const Client = struct {
     fn yieldLayerOnFocusLoss(self: *Client) void {
         if (self.layer_yielded or self.surface_hidden or self.dialog.active()) return;
         if (!self.layerFollowsFocus()) return;
-        if (!kwin_config.isClickToFocus(self.rt, self.allocator)) return;
+        if (!self.clickToFocus()) return;
         self.yieldTopmostUntilNextShow();
     }
 
@@ -2923,8 +2937,17 @@ const Client = struct {
     /// (`LayerShellV1Window::handleAcceptsFocusChanged`). 이 길은 포커스 뺏기 방지를 거치지 않는다.
     /// 그래서 none 을 한 번 보냈다가 on_demand 로 되돌린다. 층만 올리면 위로 오기만 하고 포커스는
     /// 안 온다 (KWin 6.8.4 실측).
+    ///
+    /// cosmic-comp 은 이미 떠 있는 표면에 포커스를 주는 길이 없다 — 클릭하거나, 표면이 위층에 새로
+    /// 뜰 때 (`Shell::map_layer`) 뿐이다. 그래서 숨겼다 보일 때처럼 표면을 새로 만든다. `exclusive` 를
+    /// 잠깐 거는 방법은 쓰지 않는다 — 다른 모니터에 포커스가 있으면 어느 창도 키보드를 못 받는다
+    /// (`update_focus_target` 이 포커스가 있는 모니터에서만 그 표면을 찾는다).
     fn raiseMainLayer(self: *Client, focus: bool) !void {
         self.layer_yielded = false;
+        if (focus and cosmicCompositor(self.rt)) {
+            self.pending_output_recreate = true; // `drainOutputRecreate` 가 같은 바퀴에 바꾼다
+            return;
+        }
         try self.sendArgs(self.layer_surface_id, zwlr_layer_surface_v1_request_set_layer, &.{zwlr_layer_shell_layer_top});
         if (focus) {
             try self.sendArgs(self.layer_surface_id, zwlr_layer_surface_v1_request_set_keyboard_interactivity, &.{zwlr_layer_surface_keyboard_interactivity_none});
@@ -2936,7 +2959,7 @@ const Client = struct {
 
     fn sendLayerSurfaceLayout(self: *Client, initial_safe: bool) !void {
         if (self.layer_surface_id == 0) return;
-        // #929 — KWin 에서는 물러난 동안의 relayout (배율 · 탭바 · 모니터) 이 창을 도로 올리지 않는다.
+        // #929 — KWin · cosmic-comp 에서는 물러난 동안의 relayout (배율 · 탭바 · 모니터) 이 창을 도로 올리지 않는다.
         if (self.layer_yielded and !self.layerFollowsFocus()) self.layer_yielded = false;
         // #351 — 초기 안전 commit 의 configure 를 기다리는 중이면 실제 layout 송신을
         // 보류한다. outstanding state 를 항상 하나로 유지해 도착한 configure 가 어느
@@ -9525,7 +9548,7 @@ const Client = struct {
     ///
     /// → 모든 compositor 일관 동작 위해 destroy + recreate 정공 채택.
     ///
-    /// #929 — hotkey 의 진입점. 보이는데 포커스가 없는 창은 숨기지 않고 앞으로 가져온다 (KWin). GNOME ·
+    /// #929 — hotkey 의 진입점. 보이는데 포커스가 없는 창은 숨기지 않고 앞으로 가져온다 (KWin · cosmic-comp). GNOME ·
     /// Cinnamon 은 확장이 같은 일을 하고, 나머지는 창이 늘 위에 있어 숨긴다.
     fn handleActivatedToggle(self: *Client) !void {
         if (self.hotkeyRaises()) {
@@ -9543,7 +9566,7 @@ const Client = struct {
         // 키보드가 없으면 포커스를 알 수 없다 — 예전처럼 숨긴다.
         if (self.keyboard_id == 0) return false;
         if (!self.layer_yielded and self.last_keyboard_focus_surface_id == self.surface_id) return false;
-        return self.layerFollowsFocus() and kwin_config.isClickToFocus(self.rt, self.allocator);
+        return self.layerFollowsFocus() and self.clickToFocus();
     }
 
     fn toggleVisible(self: *Client) !void {
@@ -9737,6 +9760,7 @@ const Client = struct {
     /// wl_surface + role object (layer_surface 또는 xdg_toplevel+xdg_surface) +
     /// 모든 wl_buffer destroy. pending/active flag reset. hide path 의 핵심.
     fn destroyShellObjects(self: *Client) !void {
+        self.layer_yielded = false; // 다시 보일 때는 앞에 뜬다 (#929)
         // 모든 buffer destroy + release. compositor 가 surface destroy 시 자체
         // 적으로 attach 해제하지만, 우리 wl_buffer object 는 직접 destroy.
         if (self.active_buffer) |*buffer| {
@@ -10180,7 +10204,7 @@ const Client = struct {
             self.output_recreate_deferred = false;
             log.appendLine("wayland", "output returned — recreating the deferred surface (#859)", .{});
         }
-        log.appendLineVerbose("input", "drainOutputRecreate — swapMainSurfaceSeamless after output loss (visible) (#241)", .{});
+        log.appendLineVerbose("input", "drainOutputRecreate — swapMainSurfaceSeamless (output loss #241, or hotkey raise on COSMIC #929)", .{});
         self.swapMainSurfaceSeamless();
     }
 

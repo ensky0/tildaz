@@ -1,4 +1,4 @@
-//! #929 — KWin 설정 (`kwinrc`) 에서 읽는 값. 지금은 포커스 정책 하나다.
+//! #929 — 데스크톱의 포커스 정책 (클릭인가, 마우스를 따라가는가). KDE Plasma · COSMIC 의 설정 파일을 읽는다.
 //!
 //! 창이 포커스를 잃을 때 다른 창 뒤로 물러나는 것은 **클릭으로 포커스를 옮기는 설정** 에서만
 //! 한다. 마우스를 따라 포커스가 옮겨 가는 설정에서는 마우스만 벗어나도 물러나게 되기 때문이다.
@@ -8,10 +8,39 @@ const std = @import("std");
 const Runtime = @import("../../runtime.zig").Runtime;
 const paths_mod = @import("../../paths.zig");
 
-/// 클릭 포커스인가. 사용자 `kwinrc` → `/etc/xdg/kwinrc` 순서로 보고, 둘 다 값이 없으면 KWin 의
-/// 기본값 (`ClickToFocus`) 이다. 사용자가 실행 중에 바꿀 수 있어 부를 때마다 읽는다 — 포커스를
-/// 잃는 순간에만 부른다.
-pub fn isClickToFocus(rt: Runtime, allocator: std.mem.Allocator) bool {
+pub const Desktop = enum { kde, cosmic };
+
+/// 클릭 포커스인가. 사용자가 실행 중에 바꿀 수 있어 부를 때마다 읽는다 — 포커스를 잃는 순간과
+/// hotkey 를 누른 순간에만 부른다.
+pub fn isClickToFocus(rt: Runtime, allocator: std.mem.Allocator, desktop: Desktop) bool {
+    return switch (desktop) {
+        .kde => kwinClickToFocus(rt, allocator),
+        .cosmic => !cosmicFollowsCursor(rt, allocator),
+    };
+}
+
+/// cosmic-comp 의 `focus_follows_cursor`. 값마다 파일 하나이고 내용은 RON 의 `true` / `false` 다.
+/// 사용자 폴더 → 시스템 기본값 폴더 순서이고, 둘 다 없으면 cosmic-comp 의 기본값 (`false`) 이다.
+fn cosmicFollowsCursor(rt: Runtime, allocator: std.mem.Allocator) bool {
+    const name = "cosmic/com.system76.CosmicComp/v1/focus_follows_cursor";
+    const user_path: ?[]u8 = blk: {
+        const home = paths_mod.configHome(rt, allocator) catch break :blk null;
+        defer allocator.free(home);
+        break :blk std.Io.Dir.path.join(allocator, &.{ home, name }) catch null;
+    };
+    defer if (user_path) |p| allocator.free(p);
+    for ([_]?[]const u8{ user_path, "/usr/share/" ++ name }) |maybe| {
+        const path = maybe orelse continue;
+        const text = readFile(rt, allocator, path) catch continue;
+        defer allocator.free(text);
+        return std.mem.eql(u8, std.mem.trim(u8, text, " \t\r\n"), "true");
+    }
+    return false;
+}
+
+/// 사용자 `kwinrc` → `/etc/xdg/kwinrc` 순서로 보고, 둘 다 값이 없으면 KWin 의
+/// 기본값 (`ClickToFocus`) 이다.
+fn kwinClickToFocus(rt: Runtime, allocator: std.mem.Allocator) bool {
     const user_path: ?[]u8 = blk: {
         const home = paths_mod.configHome(rt, allocator) catch break :blk null;
         defer allocator.free(home);
