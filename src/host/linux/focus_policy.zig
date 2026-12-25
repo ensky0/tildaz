@@ -4,8 +4,8 @@
 //! 물러나는 것은 **클릭으로 포커스를 옮기는 설정** 에서만 한다. 마우스를 따라 포커스가 옮겨 가는
 //! 설정에서는 마우스만 벗어나도 물러나게 되기 때문이다. GNOME · Cinnamon 확장도 같은 조건을 둔다.
 //!
-//! **타일링을 켠 COSMIC 에서도 물러나지 않는다.** 타일 창은 화면을 다 채워서, 아래층으로 내려간
-//! 터미널이 통째로 가려진다. 타일링에서 떠 있는 창은 타일 창 위에 남는 것이 그 데스크톱의 순서다.
+//! **타일링을 켠 COSMIC 워크스페이스에서도 물러나지 않는다.** 그 판정은 여기가 아니라
+//! `cosmic_workspace.zig` 가 한다 — 워크스페이스마다 다르고 설정 파일에 남지 않아서다.
 
 const std = @import("std");
 const Runtime = @import("../../runtime.zig").Runtime;
@@ -18,10 +18,7 @@ pub const Desktop = enum { kde, cosmic };
 pub fn yieldsOnFocusLoss(rt: Runtime, allocator: std.mem.Allocator, desktop: Desktop) bool {
     return switch (desktop) {
         .kde => kwinClickToFocus(rt, allocator),
-        // `autotile` 은 단축키로 타일링을 켜고 꺼도 cosmic-comp 이 쓴다 (`Action::ToggleTiling`).
-        // "워크스페이스마다 따로" (`autotile_behavior = PerWorkspace`) 로 둔 사용자가 한 워크스페이스만
-        // 바꾼 것은 이 파일에 없다 — 그때는 새 워크스페이스의 기본값을 따르게 된다.
-        .cosmic => !cosmicFlag(rt, allocator, "focus_follows_cursor") and !cosmicFlag(rt, allocator, "autotile"),
+        .cosmic => !cosmicFlag(rt, allocator, "focus_follows_cursor"),
     };
 }
 

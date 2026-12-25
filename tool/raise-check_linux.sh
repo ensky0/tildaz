@@ -108,7 +108,7 @@ fi
 # ---- COSMIC: 바깥 sway (wayland-1) 안의 cosmic-comp (wayland-2). 확장이 없고 앱이 층을 바꾼다. ----
 if [ $DE = cosmic ] && [ "${1:-}" = --inner ]; then
   W=$2 BIN=$3 RESULT=0; LOG=$W/state/tildaz-dev/tildaz_9.log
-  if [ -n "${COSMIC_AUTOTILE:-}" ]; then # 타일링을 켠 COSMIC — 물러나지 않는다
+  if [ -n "${COSMIC_AUTOTILE:-}" ]; then # 타일링을 켠 COSMIC — 물러나지 않는다. 새 워크스페이스의 기본값을 켜 두면 앱은 그것을 워크스페이스 프로토콜로 안다
     mkdir -p "$XDG_CONFIG_HOME/cosmic/com.system76.CosmicComp/v1"; echo true > "$XDG_CONFIG_HOME/cosmic/com.system76.CosmicComp/v1/autotile"
   fi
   WAYLAND_DISPLAY=wayland-1 cosmic-comp > "$W/shell.log" 2>&1 & SHELL_PID=$!

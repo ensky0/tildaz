@@ -51,6 +51,7 @@ const gl_text = @import("../../renderer/linux/gl_text.zig");
 const dbus = @import("dbus.zig");
 const kglobalaccel = @import("kglobalaccel.zig");
 const focus_policy = @import("focus_policy.zig");
+const cosmic_workspace = @import("cosmic_workspace.zig");
 const single_instance = @import("single_instance.zig");
 const unix_socket = @import("unix_socket.zig");
 /// #451 — `posix.close` 가 없어졌다 (릴리즈 노트 *posix and os.windows removals*).
@@ -524,6 +525,9 @@ const Capabilities = struct {
     keyboard_shortcuts_inhibit: Global = .{},
     // #277 — GPU (dma-buf) 렌더 경로. 미advertise 면 software `wl_shm` 으로 돈다.
     linux_dmabuf: Global = .{},
+    /// #929 — 워크스페이스의 타일링 상태 (`cosmic_workspace.zig`). 둘 다 있어야 쓴다 — cosmic-comp 뿐이다.
+    ext_workspace_manager: Global = .{},
+    cosmic_workspace_manager: Global = .{},
 
     /// `skip_layer_shell` 은 sway 와, 셸 확장이 창을 맡는 데스크톱 (GNOME · Cinnamon) 에서 참이다
     /// (`Client.skipsLayerShell`). 먼저 sway ([#454](https://github.com/ensky0/tildaz/issues/454)) 다.
@@ -567,6 +571,10 @@ const Capabilities = struct {
             self.keyboard_shortcuts_inhibit = .{ .name = name, .version = advertised_version };
         } else if (std.mem.eql(u8, interface, "zwp_linux_dmabuf_v1")) {
             self.linux_dmabuf = .{ .name = name, .version = advertised_version };
+        } else if (std.mem.eql(u8, interface, "ext_workspace_manager_v1")) {
+            self.ext_workspace_manager = .{ .name = name, .version = advertised_version };
+        } else if (std.mem.eql(u8, interface, "zcosmic_workspace_manager_v2")) {
+            self.cosmic_workspace_manager = .{ .name = name, .version = advertised_version };
         }
     }
 };
@@ -1624,6 +1632,10 @@ const Client = struct {
     /// #929 · #655 — layer-shell 창을 아래층 (bottom) 으로 내려 두었다. KWin · cosmic-comp 에서는 다시 앞으로
     /// 가져올 때까지 (`raiseMainLayer`) 남고, 다른 compositor 에서는 다음 relayout 이 되돌린다.
     layer_yielded: bool = false,
+    /// #929 — COSMIC 워크스페이스의 타일링 상태표. cosmic-comp 에서만 채워진다.
+    workspaces: cosmic_workspace.Tracker = .{},
+    /// 지난번에 본 우리 화면의 타일링 상태 (`null` = 모름). 물러나 있는 동안 타일링이 켜지는 순간을 잡는다.
+    cosmic_tiling_seen: ?bool = null,
     /// #929 — 물러난 채 표면을 새로 만드는 중 (`swapMainSurfaceSeamless`). `mapped` 로는 못 가른다 —
     /// KWin 에서는 숨겼다 다시 띄운 뒤에도 false 로 남을 수 있다 (`showMainBeforeNewInstancePrompt`).
     swapping_yielded: bool = false,
@@ -2470,6 +2482,22 @@ const Client = struct {
             if (self.output_id == 0) self.output_id = slot.object_id;
         }
         self.globals_bound = true;
+        // #929 — COSMIC 워크스페이스의 타일링 상태. `wl_output` 을 bind 한 뒤에 둔다 — 그룹의
+        // `output_enter` 가 우리 output 객체 id 로 온다. 측정 창 (`-e`) 은 물러나지 않으니 받지 않는다.
+        if (self.caps.ext_workspace_manager.name != 0 and
+            self.caps.cosmic_workspace_manager.version >= cosmic_workspace.cosmic_manager_min_version and
+            !self.run_opts.isStressRun())
+        {
+            self.workspaces.manager_id = self.allocId();
+            try self.bind(self.caps.ext_workspace_manager.name, "ext_workspace_manager_v1", 1, self.workspaces.manager_id);
+            self.workspaces.cosmic_manager_id = self.allocId();
+            try self.bind(
+                self.caps.cosmic_workspace_manager.name,
+                "zcosmic_workspace_manager_v2",
+                cosmic_workspace.cosmic_manager_min_version,
+                self.workspaces.cosmic_manager_id,
+            );
+        }
         // fractional scaling — wp_viewporter + wp_fractional_scale_manager_v1.
         // 둘 다 advertise 된 환경 (KDE Plasma 6) 에서만 fractional scale 정확.
         // 한 쪽만 있어도 effective 0 (둘 다 묶여야 의미) — 그래도 bind 시도.
@@ -2902,8 +2930,8 @@ const Client = struct {
     /// **모든 일반 창의 뒤**로 간다. 측정 창 (`-e`) 은 뺀다 — 다른 창에 가려지면 KWin 이 프레임을
     /// 안 줘서 값이 틀린다.
     ///
-    /// `always_on_top` 이면 뺀다. 타일링도 뺀다 — Hyprland 는 여기서, 타일링을 켠 COSMIC 은
-    /// `focus_policy.yieldsOnFocusLoss` 에서 (sway 는 layer-shell 을 안 쓴다). 타일 창은 화면을 다 채워서
+    /// `always_on_top` 이면 뺀다. 타일링도 뺀다 — Hyprland 는 여기서, 타일링을 켠 COSMIC 워크스페이스는
+    /// `cosmicTilingBlocks` 에서 (sway 는 layer-shell 을 안 쓴다). 타일 창은 화면을 다 채워서
     /// 아래층으로 내려간 터미널이 통째로 가려진다 (SPEC §3 의 z-order 노트).
     fn layerFollowsFocus(self: *const Client) bool {
         return self.layer_surface_id != 0 and
@@ -2920,7 +2948,47 @@ const Client = struct {
     }
 
     fn yieldsOnFocusLoss(self: *const Client) bool {
-        return focus_policy.yieldsOnFocusLoss(self.rt, self.allocator, self.focusDesktop() orelse return false);
+        const desktop = self.focusDesktop() orelse return false;
+        if (desktop == .cosmic and self.cosmicTilingBlocks()) return false;
+        return focus_policy.yieldsOnFocusLoss(self.rt, self.allocator, desktop);
+    }
+
+    /// #929 — 우리 화면의 활성 워크스페이스가 타일링이라 물러나면 안 되는가. **모르면 물러나지 않는다**
+    /// (프로토콜이 없는 cosmic-comp · 화면을 못 맞춘 순간). 타일 창 뒤에 통째로 가려지는 것보다
+    /// 늘 위에 있는 #929 이전 동작이 안전하다.
+    fn cosmicTilingBlocks(self: *const Client) bool {
+        return self.workspaces.tiling(self.basisOutputObjectId()) orelse true;
+    }
+
+    /// #929 — 워크스페이스 프로토콜의 이벤트 (`cosmic_workspace.zig`). 표가 요청한 것을 보내고,
+    /// 물러나 있는 동안 타일링이 켜졌으면 위층으로 되돌린다 — 안 그러면 타일 창 뒤에 갇힌다.
+    /// 타일링이 꺼진 것은 그대로 둔다. 다음에 포커스를 잃을 때 물러난다.
+    fn handleWorkspaceEvent(self: *Client, id: u32, opcode: u16, payload: []const u8) !void {
+        const effect = self.workspaces.handleEvent(id, opcode, payload);
+        if (effect.new_workspace != 0) {
+            const cosmic_id = self.allocId();
+            try self.sendArgs(
+                self.workspaces.cosmic_manager_id,
+                cosmic_workspace.cosmic_manager_request_get_cosmic_workspace,
+                &.{ cosmic_id, effect.new_workspace },
+            );
+            self.workspaces.attachCosmic(effect.new_workspace, cosmic_id);
+        }
+        for (effect.destroy) |d| {
+            if (d.id != 0) try self.sendNoArgs(d.id, d.opcode);
+        }
+        if (!effect.changed) return;
+        const tiling = self.workspaces.tiling(self.basisOutputObjectId());
+        if (tiling == self.cosmic_tiling_seen) return;
+        // 꺼짐 → 켜짐 · 꺼짐 → 모름 만 "물러나면 안 되게 됐다" 이다 (`cosmicTilingBlocks`).
+        const began = self.cosmic_tiling_seen == false;
+        self.cosmic_tiling_seen = tiling;
+        // 어느 쪽으로 판정했는지는 이 줄로만 보인다 — 켜짐과 모름은 둘 다 물러나지 않아 겉으로 같다.
+        log.appendLineVerbose("wayland", "cosmic workspace tiling on our output: {s} (#929)", .{
+            if (tiling) |on| (if (on) "on" else "off") else "unknown",
+        });
+        if (began and self.layer_yielded and !self.surface_hidden and self.layer_surface_id != 0 and self.layerFollowsFocus())
+            try self.raiseMainLayer(false);
     }
 
     /// #929 — main 이 키보드 포커스를 잃었다. 다른 창이 앞에 오도록 물러난다. 우리 다이얼로그가
@@ -5901,6 +5969,7 @@ const Client = struct {
             }
         }
         if (self.handleBufferEvent(id, opcode)) return;
+        if (self.workspaces.owns(id)) return self.handleWorkspaceEvent(id, opcode, payload);
         if (self.findOutputSlot(.{ .object_id = id })) |slot| {
             try self.handleOutputEvent(slot, opcode, payload);
             return;
