@@ -3,7 +3,7 @@
 # 가상 데스크톱 · 포커스 뺏기 방지 단계별 hotkey · 다이얼로그 · KWin 의 창 조작 · 숨은 채 뜨는 안내 · 모니터 둘 ·
 # plasmashell 이 답하지 않을 때의 layer-shell.
 #
-#   tool/kde-toplevel-check_linux.sh                      # 전부 (21 회차 · 3 분쯤)
+#   tool/kde-toplevel-check_linux.sh                      # 전부 (22 회차 · 3 분쯤)
 #   tool/kde-toplevel-check_linux.sh basic                # 한 모드만 — 아래 목록
 #   KWIN_FSP=3 tool/kde-toplevel-check_linux.sh fsp       # 포커스 뺏기 방지 단계 (0~4 · 기본 1)
 #   SCALE=1.5 tool/kde-toplevel-check_linux.sh basic      # 배율 (물리 2400x1350 → 논리 1600x900)
@@ -17,6 +17,7 @@
 #   fsprep    위 장면의 경쟁 조건 — 포커스 없이 떠 있을 때 · 숨었을 때 각각 REP 번
 #   dialog    다이얼로그 (About · 종료 확인) 가 뜨고 닫힐 때
 #   ops       KWin 이 창을 옮기고 · 최소화하고 · 닫을 때
+#   lasttab   마지막 탭이 닫히면 숨기는 설정 (`on_last_tab_close = "hide"` · #877) — 숨김 · 다시 보임 · 포커스 없이 숨김
 #   prompt    숨은 채 새 인스턴스 안내가 뜰 때
 #   notice    다른 창이 포커스를 가진 채 시작 안내가 뜰 때
 #   multi     모니터 둘 — 부른 모니터에 뜬다 · 떠 있던 모니터가 꺼질 때
@@ -33,7 +34,7 @@
 # 필요한 것: kwin_wayland · kscreen-doctor · kreadconfig6 · foot · gdbus · dbus-run-session · python3 (PyGObject).
 set -u
 SELF=$(readlink -f "$0"); ROOT=$(cd "$(dirname "$SELF")/.." && pwd)
-MODES='basic order desk fsp fsprep dialog ops prompt notice multi fallback'
+MODES='basic order desk fsp fsprep dialog ops lasttab prompt notice multi fallback'
 
 # ---- 가상 KWin 안 ----
 if [ "${1:-}" = --inner ]; then
@@ -207,6 +208,30 @@ if [ "${1:-}" = --inner ]; then
     expect "M5 KWin 으로 창을 닫으면 종료 확인이 뜬다" "$PLACED .* dlg=1"
     send key esc;           expect "M6 취소 → 그대로 + 포커스" "$PLACED active=true .* dlg=0"
     ;;
+  lasttab)
+    # 숨김은 hotkey 의 숨김과 같은 길이다 (창을 없앤다). 셸은 격리 환경의 기본 셸이고 `exit` 로 끝낸다.
+    kept() { grep -ac 'last tab closed — opened a new shell' "$LOG"; }
+    strut_start; start_app
+    send click 800 200
+    send type exit , key return; sleep 0.8
+    expect "T1 마지막 셸이 끝나면 새 셸을 띄우고 숨긴다 (창이 없어진다)" '^없음'
+    [ "$(kept)" = 1 ] && echo "PASS T2 로그 — 새 셸을 띄우고 숨겼다" || { echo "FAIL T2 로그 $(kept) 줄"; RESULT=1; }
+    hotkey;  expect "T3 hotkey → 제자리에 다시 뜨고 포커스" "$PLACED active=true"
+    send type exit , key return; sleep 0.8
+    expect "T4 한 번 더 — 다시 숨긴다" '^없음'
+    hotkey;  expect "T5 hotkey → 다시 뜬다" "$PLACED active=true"
+    foot_at A 100 520 600 300
+    send click 800 200
+    send type "sleep 2;exit" , key return
+    send click 300 650 , type abc
+    expect "T6 다른 창을 클릭 — 포커스 없이 떠 있다" "$PLACED active=false"
+    sleep 2.2
+    expect "T7 포커스 없이 떠 있다가 셸이 끝나도 숨긴다" '^없음'
+    expect_order "T8 다른 창이 포커스를 그대로 가진다" "A*"
+    hotkey;  expect "T9 hotkey → 다른 창 앞에 뜨고 포커스" "$PLACED active=true"
+    expect_order "T10 순서" "A < T*"
+    [ "$(kept)" = 3 ] && echo "PASS T11 로그 — 세 번 이어 갔다" || { echo "FAIL T11 로그 $(kept) 줄"; RESULT=1; }
+    ;;
   prompt)
     # 새 인스턴스 안내는 worker 0 만 처리한다 — 이 모드만 instance 0 으로 돈다 (격리 폴더라 사용자 것과 무관하다)
     strut_start; start_app
@@ -290,7 +315,7 @@ MODE=all
 case " $MODES " in *" ${1:-} "*) MODE=$1; shift ;; esac
 BIN=$ROOT/zig-out/bin/tildaz
 [ "${1:-}" = --bin ] && { BIN=$(readlink -f "$2"); shift 2; }
-[ $# = 0 ] || { sed -n 2,23p "$0"; exit 2; }
+[ $# = 0 ] || { sed -n 2,24p "$0"; exit 2; }
 [ -x "$BIN" ] || { echo "빌드가 없다: $BIN" >&2; exit 1; }
 for t in kwin_wayland kscreen-doctor kreadconfig6 foot gdbus dbus-run-session python3; do command -v $t > /dev/null || { echo "없다: $t" >&2; exit 1; }; done
 
@@ -311,6 +336,7 @@ if [ $MODE = all ]; then # 전부 — 회차마다 한 줄로 요약한다
   run 'fsprep · 2 단계' fsprep KWIN_FSP=2;  run 'fsprep · 4 단계' fsprep KWIN_FSP=4
   run 'dialog' dialog;             run 'dialog · 2 단계' dialog KWIN_FSP=2
   run 'ops' ops
+  run 'lasttab' lasttab
   run 'prompt' prompt;             run 'prompt · 2 단계' prompt KWIN_FSP=2
   run 'notice' notice;             run 'notice · 2 단계' notice KWIN_FSP=2
   run 'multi' multi
@@ -333,6 +359,7 @@ E=(env -i PATH="$PATH" LANG=C.UTF-8 HOME="$W/home" XDG_CONFIG_HOME="$W/config" X
 C=$W/config/tildaz-dev/config_$INST.toml
 [ -s "$C" ] || { echo "config 를 못 만들었다" >&2; exit 1; }
 sed -i -E 's/^dock_position *=.*/dock_position = "top"/; s/^width_percent *=.*/width_percent = 60/; s/^height_percent *=.*/height_percent = 50/; s/^offset_percent *=.*/offset_percent = 50/; s/^hotkey *=.*/hotkey = "f1"/; s/^auto_start *=.*/auto_start = false/' "$C"
+[ $MODE = lasttab ] && sed -i -E 's/^on_last_tab_close *=.*/on_last_tab_close = "hide"/' "$C"
 printf '[Windows]\nFocusStealingPreventionLevel=%s\n' "${KWIN_FSP:-1}" > "$W/config/kwinrc"
 echo "판: $BIN · $MODE"
 "${E[@]}" timeout 100 dbus-run-session -- bash "$SELF" --inner "$MODE" "$W" 2> "$W/session.err"

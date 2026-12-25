@@ -7,7 +7,7 @@
 #   tool/last-tab-check_linux.sh sway            # sway 경로 — 창을 scratchpad 로 숨긴다 (#454)
 #   tool/last-tab-check_linux.sh layer           # layer-shell 경로 — 창 표면을 없앴다 다시 만든다
 #   tool/key-tool-check_linux.sh down
-#   tool/last-tab-check_linux.sh kde             # 실제 KDE 세션 — KWin 은 창을 unmap 으로 숨긴다 (아래)
+#   tool/last-tab-check_linux.sh kde             # 실제 KDE 세션 — 일반 창 (#932) 은 창을 없앴다 다시 만든다 (아래)
 #   tool/last-tab-check_linux.sh gnome           # nested GNOME — 확장이 창을 맡아서 최소화로 숨긴다 (아래)
 #   tool/last-tab-check_linux.sh gnome-real      # 실제 GNOME 세션 — 같은 길을 다른 창이 있는 채로 (아래)
 #   tool/last-tab-check_linux.sh cinnamon-real   # 실제 Cinnamon 세션 — 위와 같고 창 자리도 본다 (아래)
@@ -23,7 +23,9 @@
 # 동작이 아니라 wlroots 의 layer-shell 경로 (Hyprland 와 같은 길) 를 보는 회차다.
 #
 # `kde` 는 headless 가 아니라 **지금의 KDE 세션**에 dev instance 9 창을 띄운다 (실기 — 시작 전에 알린다).
-# KWin 만 창을 unmap 으로 숨겨서 (#205) headless sway 로는 그 길을 못 본다. 합성 키는 보내지 않는다 —
+# KDE 의 본 창은 일반 창이라 (#932) 숨길 때 창을 없애고 보일 때 새로 만든다. `always_on_top = true` 면
+# layer-shell 에 남고 KWin 에서는 unmap 으로 숨긴다 (#205) — 맨 끝의 K7 이 그 길을 본다.
+# 같은 칸을 화면에 띄우지 않고 보려면 `tool/kde-toplevel-check_linux.sh lasttab` 을 쓴다. 합성 키는 보내지 않는다 —
 # 셸은 파일 신호로 끝나는 스크립트이고, hotkey 는 KDE 단축키 서비스에 D-Bus (`invokeShortcut`) 로 누른다.
 # 그래서 단축키로 닫는 칸은 없다 (그 칸은 `sway` · `layer` 가 본다). config · state · lock 은 격리 경로이고,
 # KDE 에 등록한 단축키 (`shift+f11`) 는 끝날 때 지운다.
@@ -366,7 +368,15 @@ if [ $KIND = kde ]; then
     kstart
     kwait 'Wayland terminal window mapped' || die "창이 뜨지 않았다 — $KLOG · $K/worker.err"
     sleep 1.5
-    check "K0 layer-shell 로 떴다" "$(grep -c 'layer-surface configure' $KLOG | sed 's/^[1-9].*/yes/')" yes
+    # 본 창의 종류 — plasmashell 이 "패널을 뺀 화면" 을 답하면 일반 창 (#932), 아니면 그 한 번만 layer-shell 이다.
+    # 숨김은 어느 쪽이든 창을 없앤다 (다음에 보일 때 일반 창으로 뜰 기회를 준다).
+    if gdbus call --session --dest org.kde.plasmashell --object-path /StrutManager \
+        --method org.kde.PlasmaShell.StrutManager.availableScreenRect "" >/dev/null 2>&1; then
+        check "K0 일반 창으로 떴다 (#932)" "$(grep -c 'placed toplevel geometry' $KLOG | sed 's/^[1-9].*/yes/')" yes
+    else
+        check "K0 layer-shell 로 떴다 (plasmashell 이 답하지 않는다)" "$(grep -c 'layer-surface configure' $KLOG | sed 's/^[1-9].*/yes/')" yes
+    fi
+    HIDE_LINE='hide — destroyed shell objects'; SHOW_LINE='show — recreated shell objects'
     check "K0 전역 hotkey 를 KDE 에 등록했다" "$(gdbus call --session --dest org.kde.kglobalaccel --object-path /kglobalaccel \
         --method org.kde.KGlobalAccel.allComponents | grep -c "/component/$(echo $COMP | tr '.-' '__')'")" 1
     check "Q1 사람이 띄운 실행은 숨기지 않는다" "$(ksince | grep -c 'auto_start_hidden — started at login')" 0
@@ -383,12 +393,12 @@ if [ $KIND = kde ]; then
     kmark; touch $K/exit.req
     if kwait 'last tab closed — opened a new shell, window hidden'; then ok "K1 셸이 끝나면 새 셸을 띄우고 창을 숨긴다"; else no "K1 숨김 로그가 없다"; fi
     sleep 0.5
-    check "K1 KWin 의 숨김 길 (unmap)" "$(ksince | grep -c 'hide — unmapped shell objects')" 1
+    check "K1 숨김 길 (창을 없앤다)" "$(ksince | grep -c "$HIDE_LINE")" 1
     sleep 2.5
     if alive; then ok "K1 3 초 뒤에도 앱이 살아 있다"; else no "K1 앱이 끝났다"; fi
     check "K1 새 셸이 떴다" "$(shells)" 2
     kmark; hotkey
-    if kwait 'show — remapped shell objects'; then ok "K2 hotkey 로 다시 뜬다"; else no "K2 hotkey 로 다시 뜨지 않는다"; fi
+    if kwait "$SHOW_LINE"; then ok "K2 hotkey 로 다시 뜬다"; else no "K2 hotkey 로 다시 뜨지 않는다"; fi
     sleep 1
     check "K2 다시 뜬 뒤 그대로 같은 셸" "$(shells)" 2
     # 보이는 채로 한 번 더 — 5 초 안이어도 창이 보이는 동안 닫은 것은 세지 않는다.
@@ -397,14 +407,14 @@ if [ $KIND = kde ]; then
     sleep 3
     if alive; then ok "K3 3 초 뒤에도 앱이 살아 있다"; else no "K3 앱이 끝났다"; fi
     kmark; hotkey
-    if kwait 'show — remapped shell objects'; then ok "K3 hotkey 로 다시 뜬다"; else no "K3 hotkey 로 다시 뜨지 않는다"; fi
+    if kwait "$SHOW_LINE"; then ok "K3 hotkey 로 다시 뜬다"; else no "K3 hotkey 로 다시 뜨지 않는다"; fi
     sleep 1; kmark; hotkey; sleep 1
     check "K4 hotkey 로 숨긴다 (평소 토글)" "$(ksince | grep -c '\[toggle\] hide$')" 1
     # 숨은 채 (5 초가 지난 뒤) 끝나면 숨긴 채로 이어 간다.
     sleep 5; kmark; touch $K/exit.req
     if kwait 'opened a new shell, window was already hidden'; then ok "K4 숨은 채 끝나면 숨긴 채로 이어 간다"; else no "K4 숨은 채 이어 가지 않았다"; fi
     kmark; hotkey
-    if kwait 'show — remapped shell objects'; then ok "K4 hotkey 로 다시 뜬다"; else no "K4 hotkey 로 다시 뜨지 않는다"; fi
+    if kwait "$SHOW_LINE"; then ok "K4 hotkey 로 다시 뜬다"; else no "K4 hotkey 로 다시 뜨지 않는다"; fi
     sleep 1; kstop
 
     sed -i 's|^on_last_tab_close .*|on_last_tab_close = "quit"|' $KCFG
@@ -433,6 +443,20 @@ if [ $KIND = kde ]; then
     sleep 1; touch $K/exit.req
     if wait_gone $WPID; then ok "Q4 처음 뜬 창의 셸이 끝나면 앱이 끝난다 (quit)"; else no "Q4 앱이 남아 있다"; fi
     kstop
+
+    # 늘 위 설정 — layer-shell 에 남는다. KWin 은 그 창을 unmap 으로 숨긴다 (#205 — 창을 다시 만들면 느리다).
+    sed -i 's|^always_on_top .*|always_on_top    = true|' $KCFG
+    rm -f $K/exit.req
+    kstart
+    kwait 'Wayland terminal window mapped' || die "창이 뜨지 않았다 (always_on_top) — $KLOG · $K/worker.err"
+    sleep 1.5
+    check "K7 늘 위 설정 — layer-shell 로 뜬다" "$(ksince | grep -c 'layer-surface configure' | sed 's/^[1-9].*/yes/')" yes
+    check "K7 늘 위 설정 — 일반 창이 아니다" "$(ksince | grep -c 'placed toplevel geometry')" 0
+    kmark; hotkey; sleep 1
+    check "K7 숨김 길 (unmap)" "$(ksince | grep -c 'hide — unmapped shell objects')" 1
+    kmark; hotkey
+    if kwait 'show — remapped shell objects'; then ok "K7 hotkey 로 다시 뜬다 (remap)"; else no "K7 hotkey 로 다시 뜨지 않는다"; fi
+    sleep 1; kstop
     result lasttab-kde; exit $?
 fi
 
