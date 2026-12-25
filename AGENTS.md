@@ -1077,6 +1077,7 @@ perf 덤프에 한 줄이 붙어요.
 | [`tool/key-bytes-check_macos.sh`](tool/key-bytes-check_macos.sh) | `Ctrl` + 기호 · 숫자 · Space 의 PTY 바이트를 세 OS 공용 표 [`tool/key-bytes-cases.tsv`](tool/key-bytes-cases.tsv) 와 견줌 (legacy · mok2). 키는 `tool/input_macos.m` 로 keyCode + flags 를 보낸다 |
 | [`tool/key-tool-check_macos.sh`](tool/key-tool-check_macos.sh) | Key Identifier Tool ([#869](https://github.com/ensky0/tildaz/issues/869)) 과 다이얼로그의 입력기 ([#870](https://github.com/ensky0/tildaz/issues/870)) 를 모드별로 판정 — `key` (`tildaz --key` · stdout · 클립보드) · `menu` (`⋯` 메뉴 → 도구 · 도구가 뜬 동안 전역 hotkey) · `newinst` (새 인스턴스 창) · `ime` (2벌식) · `keys` (`[keys]` 에 새 이름 `cmd+;` · `cmd+home` · `ctrl+menu` 를 적고 실제로 탭이 생기고 닫히는지, macOS 에 없는 `printscreen` · `scrolllock` · `pause` 는 시작 안내가 거부하는지 — [#873](https://github.com/ensky0/tildaz/issues/873)). Linux · Windows 판의 짝이에요. 판정은 앱의 자세한 로그 한 줄이에요 (`[dialog] prompt state …` — `log.logPromptState`). 격리 config 폴더에서 돌고 dev TildaZ 가 떠 있으면 시작하지 않아요 |
 | [`tool/last-tab-check_macos.sh`](tool/last-tab-check_macos.sh) | 마지막 탭이 닫힐 때의 동작 (`on_last_tab_close` · [#877](https://github.com/ensky0/tildaz/issues/877)) — `exit` · 탭 닫기 · pane 닫기 뒤에 새 셸을 띄우고 숨기는지, hotkey 로 다시 뜨는지, `quit` 설정 · 곧바로 끝나는 셸 · `-e` 실행은 끝나는지. 준비와 키 함수는 `key-tool-check_macos.sh` 것을 빌려 써요 (`TZKT_LIB=1`). 새 셸인지는 현재 폴더로 봐요 — 닫기 전에 `/tmp` 로 옮겨 둬요. `tty` 는 닫힌 셸의 이름을 새 셸이 물려받아서 못 써요. 숨긴 뒤에는 앱이 맨 앞 앱으로 남아 있어서 숨김은 로그 (`[toggle] hide`) 로 봐요 |
+| [`tool/raise-check_macos.sh`](tool/raise-check_macos.sh) | z-order 양보와 hotkey ([#929](https://github.com/ensky0/tildaz/issues/929)) — 다른 앱을 클릭하면 뒤로 물러나는지, 가려진 채 hotkey 를 누르면 숨지 않고 앞으로 오는지 (`[toggle] raise`), 포커스가 있을 때는 숨는지, About 을 연 채 · 마지막 탭 숨김은 그대로인지, `always_on_top = true` 면 늘 위에 남고 hotkey 가 숨기는지. Linux 판의 짝이에요. 다른 앱은 도구가 빌드하는 작은 Cocoa 창이고, 맨 위 창과 층은 `CGWindowList` 로 읽어요. 준비와 키 함수는 `key-tool-check_macos.sh` 것을 빌려 써요 (`TZKT_LIB=1`). `--app <판>/zig-out/TildaZ-dev.app` 으로 다른 판을 재요. 고치기 전 판은 R2 에서 숨어서 그 뒤 칸이 어긋나니, 대조군은 `RAISE_ONLY_DIALOG=1` 로 다이얼로그 칸부터 재요. 평소 쓰는 릴리즈 창이 보이면 시작하지 않아요 — 먼저 숨겨요 |
 
 - **`key-bytes-check_macos.sh` 는 켜진 시스템 단축키를 보내지 않고 SKIP 해요.** `⌃Space` 를 보내면 사용자의 입력 소스가
   바뀌어요. `com.apple.symbolichotkeys` 를 읽는데, **항목이 없으면 macOS 기본값이 적용돼요** — 60 번 (`⌃Space`) 은
@@ -1119,6 +1120,11 @@ perf 덤프에 한 줄이 붙어요.
 - **VS Code 같은 창이 화면을 다 덮고 있으면 새 tildaz 창이 그 뒤에 떠요.** 그러면 `mac-input focus` 의 가운데 클릭이 그 창으로
   가요. 덮는 창을 줄이고 재요. 키가 닿았는지는 창 순서가 아니라 **앱 로그**로 확인해요 — ScreenCaptureKit 창 목록의 순서는 키가
   닿은 회차에도 tildaz 를 뒤로 냈어요 (같은 회차).
+- **`raise-check_macos.sh` 를 만들며 알게 된 것** (2026-12-25 · MacBook Pro M5 Pro · macOS 27.3.1 · [#929](https://github.com/ensky0/tildaz/issues/929)).
+  - **About 다이얼로그는 층 8 로 넓게 떠서 옆의 다른 창을 통째로 덮어요.** 그 창을 클릭하려면 About 창 아래쪽에 다시 띄워요.
+  - **새로 띄운 다른 앱 창이 포커스를 가져갈 수 있어요.** 띄운 뒤 TildaZ 가 맨 앞 앱이 되기를 기다려요.
+  - **TildaZ 창 층은 앞일 때 101, 물러나면 0 이에요.** `always_on_top = true` 면 다른 앱이 앞이어도 101 이에요.
+  - **숨김 로그는 `[toggle] hide$` 로 세요.** `[toggle] hide skipped — a dialog is open …` 줄이 같은 머리말로 시작해요.
 - **`key-tool-check_macos.sh` 를 만들며 알게 된 것** (2026-12-06 · MacBook Pro M5 Pro · macOS 27.2 · [#869](https://github.com/ensky0/tildaz/issues/869)).
   - **합성 키는 그때 맨 앞에 있는 앱으로 가요.** `mac-input send … --pid <pid>` 는 키마다 맨 앞 앱이 그 pid 인지 보고, 아니면
     보내지 않고 끝나요 (종료 코드 6). `click … --pid` · `button` 은 그 자리의 맨 위 창이 그 pid 것인지 봐요.
@@ -1301,6 +1307,7 @@ macOS 의 `deadkey-check_macos.sh` 에 대응하는 도구 둘이에요 ([#583](
 | [`tool/key-redraw-check_windows.ps1`](tool/key-redraw-check_windows.ps1) | 키가 화면을 바꾸는 장면이 **키 뒤 150 ms 에 이미 그려졌는지** 판정 ([#763](https://github.com/ensky0/tildaz/issues/763)) — 스크롤백을 올린 채 글자 · 에코 없는 글자 · `Ctrl+C` · 붙여넣기, MS-IME 조합 → 방향키 · Enter, 탭 전환, 메뉴 `↓` · `Esc`. 키 메시지는 그리기 게이트를 열지 않아서, 그리기 요청이 빠진 자리는 화면이 아예 안 바뀌어요. 150 ms 와 800 ms 사진을 견줘요. `-STA` 로 불러요 (클립보드) |
 | [`tool/key-tool-check_windows.ps1`](tool/key-tool-check_windows.ps1) | Key Identifier Tool ([#869](https://github.com/ensky0/tildaz/issues/869)) 과 캡처 창의 입력기 ([#870](https://github.com/ensky0/tildaz/issues/870)) 를 모드별로 판정 — `key` (`tildaz --key` · stdout) · `menu` (`⋯` 메뉴 → 도구 · 도구가 뜬 동안 전역 hotkey 가 멈추는지) · `newinst` (새 인스턴스 창) · `ime` (한글 모드). 캡처 창이 표준 컨트롤이라 칸 · 상태 줄 · 버튼의 글자와 활성 여부를 밖에서 읽고, 상태 줄의 색은 그 자리 화면의 빨간 픽셀로 봐요. 수식키는 누름과 뗌을 따로 보내요. 격리 `APPDATA` 에서 돌고 TildaZ 가 떠 있으면 시작하지 않아요. `leak` 은 메뉴의 Enter 가 셸에 새지 않는지 ([#871](https://github.com/ensky0/tildaz/issues/871)) 를 봐요. `keys` 는 `[keys]` 에 새 이름 (`ctrl+;` · `ctrl+home`) 을 적고 실제로 탭이 생기고 닫히는지 ([#873](https://github.com/ensky0/tildaz/issues/873)) 를 봐요. 터미널 화면을 견줄 때는 처음 사진 전에 포인터를 `⋯` 위에 둬요 — 메뉴를 누른 포인터가 거기 남아 버튼이 강조돼요. `-STA` 로 불러요 (클립보드) |
 | [`tool/last-tab-check_windows.ps1`](tool/last-tab-check_windows.ps1) | 마지막 탭이 닫힐 때의 동작 (`on_last_tab_close` · [#877](https://github.com/ensky0/tildaz/issues/877)) — macOS · Linux 판의 짝이에요. `exit` · 탭 닫기 · pane 닫기 뒤에 새 셸을 띄우고 숨기는지, hotkey 로 다시 뜨는지, 숨긴 채 셸이 끝나도 사는지, `quit` 설정 · 곧바로 끝나는 셸 · `-e` 실행은 끝나는지. 준비와 키 함수는 `key-tool-check_windows.ps1` 것을 빌려 써요 (`-Lib`). 새 셸인지는 worker 의 자손인 `cmd.exe` 의 PID 로 봐요. 숨긴 채 셸이 끝나는 칸은 키를 보낼 수 없어서 그 `cmd.exe` 를 직접 끝내요. **숨은 채 5 초 안에 셸이 또 끝나면 앱이 끝나는 것이 사양이에요** — 셸을 연달아 끝내는 칸은 6.5 초를 둬요 |
+| [`tool/raise-check_windows.ps1`](tool/raise-check_windows.ps1) | z-order 양보와 hotkey ([#929](https://github.com/ensky0/tildaz/issues/929)) — macOS · Linux 판의 짝이에요. 다른 창을 클릭하면 그 창이 앞에 오는지, 뒤에 있을 때 hotkey 가 앞으로 가져오는지, About 을 연 채 · 뒤에 있는 채 셸이 끝날 때, `always_on_top = true` 를 봐요 (2 분쯤 · 고치기 전 판은 `-SkipOnTop`). 어느 창이 위인지는 겹친 자리의 `WindowFromPoint` 로 봐요. 릴리즈 TildaZ 는 떠 있어도 돼요. **다른 창은 제목 줄이 아니라 안쪽을 클릭해요** — 제목 줄을 누르면 Windows 가 단추를 뗄 때 그 창을 한 번 더 올려서, 순서를 잘못 양보한 결함이 가려져요. 2026-12-25 에 그렇게 갈랐어요 (안쪽 클릭 · 포커스 전환 12 번 중 11 번은 TildaZ 가 덮고 있었어요) |
 
 ```powershell
 tool\deadkey-check\deadkey-check_windows.ps1 -Bin zig-out\bin\tildaz.exe          # 창 1 회 · 합성 키 · layout 잠깐
@@ -1786,6 +1793,17 @@ xkbcli dump-keymap --raw | wc -c           # 연결 시점 keymap 의 크기 (wl
     사용자 선택을 바꾸지 않고 안내 후 시작을 멈춰요. Cinnamon은 차단 목록이 없어서
     확장 디렉터리가 처음 생긴 경우만 활성 목록에 넣고, 이미 있는 확장이 목록에서 빠졌으면
     사용자가 끈 것으로 봐요.
+- **COSMIC 에 로그인한 뒤 재부팅 없이 GNOME 에 들어가면 dconf 가 다른 DB 를 먼저 읽어요** ([#929](https://github.com/ensky0/tildaz/issues/929)).
+  COSMIC 시작 스크립트 (`/usr/bin/start-cosmic`) 가 `DCONF_PROFILE=/usr/share/dconf/profile/cosmic` 을 사용자 systemd 환경에
+  넣고 로그아웃 때 빼지 않아요. 그 프로필은 `~/.config/dconf/cosmic` 을 먼저 읽고 `user` 를 그다음에 읽어요. 쓰기는 `cosmic`
+  으로만 가요. 2026-12-25 노트북 Ryzen AI 7 350 (cosmic-session 1.12.0) 에서 `cosmic` 쪽의 `disable-user-extensions = true` 때문에
+  확장 둘이 `INITIALIZED` 에 멈추고 릴리즈 TildaZ 가 안 떴어요. 누가 그 값을 넣었는지는 몰라요.
+  - 확인: `systemctl --user show-environment | grep DCONF_PROFILE`. 줄이 나오면 `gsettings` · `dconf` 가 보여 주는 값은 두 DB 를
+    합친 것이에요. 평소 DB 만 보려면 `env -u DCONF_PROFILE dconf dump /org/gnome/shell/` 을 써요.
+  - 재부팅하고 바로 GNOME 에 들어가면 `user` 만 읽어요.
+  - GNOME 의 안전장치 (셸이 실패하면 확장을 끄는 `org.gnome.Shell-disable-extensions.service`) 와 헷갈리지 않아요. 그 서비스가
+    돌았으면 저널에 남아요. 화면 없는 nested 셸도 실제 `$XDG_RUNTIME_DIR/gnome-shell-disable-extensions` 를 만들어요 — TERM 으로
+    끝나면 스스로 지우고 KILL 로 끝나면 남아요 (같은 날 실측).
 - **실제 GNOME 세션의 전역 hotkey 는 [`tool/ukbd_linux.py`](tool/ukbd_linux.py) 로 눌러요.** `zwp_virtual_keyboard_v1` 은 GNOME 이
   안 내주고 `ydotool` 은 이 기기에 없어서 `/dev/uinput` 으로 직접 꽂아요 (`vkbd_linux.py` 의 짝). 한 번 꽂고 FIFO 로
   `key F10` 을 보내요 — 판정은 `TILDAZ_VERBOSE=1` 의 `drainSurfaceOutputs entered=[]` (숨김) → `entered=[11 ]` (복귀) 예요.
@@ -1966,6 +1984,7 @@ A5 · A7 · A8 · A2, 2026-09-03 미니PC Firebat ZY-A8). 핵심은 **사용자 
 | [`tool/key-redraw-check_linux.sh`](tool/key-redraw-check_linux.sh) | 키가 화면을 바꾸는 장면을 **두 앱 판에 똑같이 보내 캡처를 견줘요** ([#763](https://github.com/ensky0/tildaz/issues/763) — Windows `key-redraw-check_windows.ps1` 의 짝). 스크롤백을 올린 채 글자 · 에코 없는 글자 · `Ctrl+C` · 붙여넣기 · dead key · 탭 · 명령 메뉴 · 한글 조합. 판정은 장면마다 기준판과 0 px 인지와, **앞 장면과 달라졌는지** (거짓 통과 검사) 예요 |
 | [`tool/key-tool-check_linux.sh`](tool/key-tool-check_linux.sh) | Key Identifier Tool ([#869](https://github.com/ensky0/tildaz/issues/869)) 과 다이얼로그의 입력기 ([#870](https://github.com/ensky0/tildaz/issues/870)) 를 모드별로 판정 — `key` (`tildaz --key` · stdout) · `menu` (`⋯` 메뉴 → 도구 · 마우스 Copy · Close · 클립보드 · 도구가 뜬 동안 전역 hotkey) · `newinst` (새 인스턴스 창) · `ime` (한글 모드 — 격리 fcitx5). Windows 판 `key-tool-check_windows.ps1` 의 짝이에요. **판정은 앱의 자세한 로그 한 줄이에요** (`[dialog] prompt state field="…" kind=… status="…" tone=… accept=…` — `log.logPromptState`). Linux 는 다이얼로그를 직접 그려서 창 안의 글자를 밖에서 읽을 수 없어요 |
 | [`tool/last-tab-check_linux.sh`](tool/last-tab-check_linux.sh) | 마지막 탭이 닫힐 때의 동작 (`on_last_tab_close` · [#877](https://github.com/ensky0/tildaz/issues/877)) — macOS 판의 짝이에요. `sway` (창을 scratchpad 로 숨김) · `layer` (layer-shell — 표면을 없앴다 다시 만듦) 는 headless sway 에서 돌고, 준비와 키 함수는 `key-tool-check_linux.sh` 것을 빌려 써요 (`TZKT_LIB=1`). `gnome` 은 nested `gnome-shell --headless` (격리 dconf · `zero-monitor-check` 의 가상 모니터 · 키) 에서 돌아요 — GNOME · Cinnamon 은 확장이 창을 맡아서 앱이 최소화로 숨겨요. 창 상태는 셸에 물어요 (`--unsafe-mode` 의 `org.gnome.Shell.Eval`). `kde` 는 **실제 KDE 세션**에 dev instance 9 창을 띄워요 — KWin 만 창을 unmap 으로 숨겨서 headless 로는 못 봐요. 키를 보내지 않아요: 셸은 파일 신호로 끝나는 스크립트이고, hotkey 는 KDE 단축키 서비스에 D-Bus (`invokeShortcut`) 로 눌러요. 숨긴 창은 `tildaz --toggle` 로 다시 띄우고, 새 셸인지는 셸의 PID 로 봐요. **함수를 `&` 로 띄우면 `$!` 는 앱이 아니라 감싼 셸이에요** — 그 PID 로 내리면 창이 남아 다음 칸이 그 창을 재요 (첫 KDE 회차의 두 칸이 그렇게 거짓 통과했어요). `gnome-real` 은 **지금의 GNOME 세션**에서 돌아요 (실기 — dev 확장이 ACTIVE 여야 해요). 다른 창이 포커스를 가진 채 복원되는 경우는 여기서만 봐요. hotkey (`shift+f11`) 는 uinput 으로 누르고, 창 상태는 앱 로그의 `wl_keyboard enter` · `leave` 로 봐요. **숨은 채 5 초 안에 셸이 또 끝나면 앱이 끝나는 것이 사양이에요** — 셸을 연달아 끝내는 칸은 간격을 그보다 길게 둬요 (첫 두 회차가 이것을 결함으로 읽을 뻔했어요). `cinnamon-real` 은 같은 칸을 실제 Cinnamon 세션에서 돌고, 앱이 layer-shell 이 아니라 일반 창으로 뜨는지와 창 자리 ([#880](https://github.com/ensky0/tildaz/issues/880)) 를 `org.Cinnamon.Eval` 로 함께 봐요. Cinnamon 은 백그라운드에서 띄운 창에 포커스를 주지 않아서, 도구가 hotkey 로 한 번 숨겼다 띄운 뒤 시작해요 |
+| [`tool/raise-check_linux.sh`](tool/raise-check_linux.sh) | KDE Plasma · GNOME · Cinnamon · COSMIC 의 z-order 양보와 hotkey ([#929](https://github.com/ensky0/tildaz/issues/929)) — `kde` 는 `kwin_wayland --virtual` 에서 진짜 클릭과 `F1` 을 넣어요 ([`tool/kwin-input_linux.py`](tool/kwin-input_linux.py) — 시험용 KWin 을 `KWIN_WAYLAND_NO_PERMISSION_CHECKS=1` 로 띄워야 붙어요). KWin 의 단축키 서비스가 그 안에서 함께 돌아서 전역 hotkey 까지 봐요. `KWIN_FSP=3` 을 주면 포커스 뺏기 방지 3 단계예요. `ALWAYS_ON_TOP=1` 은 네 모드에서 `always_on_top = true` 를, `COSMIC_AUTOTILE=1` 은 타일링을 켠 COSMIC 을 봐요 (둘 다 물러나지 않는지). 두 판을 동시에 돌려도 돼요. `gnome` 은 `gnome-shell --headless`, `cinnamon` 은 headless sway 안의 `cinnamon --nested` 에서 돌아 화면에 안 떠요. 다른 창은 foot 이고, 창 상태는 셸에 `Eval` 로 물어요. **Cinnamon 은 키를 누르지 않고 등록된 바인딩의 콜백을 불러요** — 키가 잡히는지는 실제 세션에서 봐요. 앱 메뉴 · KRunner 를 열 때 KDE 에서 물러나는지는 `kde` 로 못 봐요 (가상 KWin 에는 plasmashell 이 없어요). `cosmic` 은 headless sway 안의 `cosmic-comp` 이고, 창 상태를 물을 길이 없어 캡처의 픽셀과 앱 로그로 판정해요. COSMIC 의 단축키는 nested 에서 안 먹어서 `--toggle` 을 직접 불러요. `hyprland` · `sway` 는 타일링이라 늘 위에 남는지를 봐요 (픽셀과 로그). Hyprland 는 `kwin_wayland --virtual` 안에서 띄워요 — sway 1.12 안에서는 안 떠요 (`xdg_wm_base` 판이 낮아요). Hyprland 의 `F1` 은 nested 에서도 먹어서 진짜로 누르고, 설정은 `hyprctl eval` 로 바꿔요 |
 | [`tool/dialog-shots/dialog-shots_linux.sh`](tool/dialog-shots/dialog-shots_linux.sh) | 다이얼로그 19 가지를 Windows 목록과 같은 번호로 찍어 그림으로 남겨요 ([#872](https://github.com/ensky0/tildaz/issues/872) — macOS 판의 짝). 판정은 하지 않아요. 모드는 `key` · `worker` · `notice` 이고 인자가 없으면 전부예요 (4분쯤). 그림은 작업 폴더 (`$TMPDIR/tildaz-dialog-shots/shots/`) 에 쓰고 저장소에 넣지 않아요 — 이슈에 올릴 것은 `assets/dialog-shots-linux` 브랜치에 둬요. 앱을 `SWAYSOCK` 없이 띄워 다이얼로그가 화면 가운데에 그림자와 함께 떠요 (KDE Plasma · COSMIC · Hyprland 의 모양). 뒤에 밝은 회색 foot 을 깔아 그림자가 보이게 해요 (foot 의 배경 옵션은 `colors-dark.background` 예요 — 옛 이름 `colors.background` 는 거부돼요). 그 경로는 다이얼로그를 닫아도 포커스가 터미널로 안 돌아와서, 닫을 때마다 터미널을 한 번 눌러요 |
 | [`tool/real-session-check_linux.sh`](tool/real-session-check_linux.sh) | **실제 세션**에서만 갈리는 것 — `hypr-scale 1.25 …` (다른 TTY 에 뜬 실제 Hyprland 에 붙어 배율별 띠 + foot 대조) · `hypr-height 1.25 60 50 40` (**한 배율 안에서** 논리 높이만 바꿔 원인이 우리 산술인지 가려요 — #619 를 이걸로 확정했어요) · `gnome` (GNOME 세션 안에서 fractional-scale 지원 통보 · 앱의 scale 소스 · #577 다이얼로그 캡처) |
 
@@ -2769,6 +2788,17 @@ Linux · macOS · Windows 모두 현재 창의 화면 timing을 공통 로그
 - **메모리 (Private Working Set) 는 이 상태와 따로 흔들려요 — 확인 필요.** 같은 조건 (덮개로 잠들었다 깸 · 지연 10 ms)
   에서도 TildaZ 와 판이 그대로인 Alacritty 가 함께 +15~20 MiB 크게 나온 날이 있어요 (11-01 · 11-04). 12-08 (큰 상태) 에는
   둘 다 작은 쪽이었어요. 원인은 [#857](https://github.com/ensky0/tildaz/issues/857) 에서 봐요.
+
+**노트북 (Ryzen AI 7 350) 의 Linux 는 커널 7.4 에서 PSR 을 꺼 둬요.**
+PSR 은 화면이 안 바뀌는 동안 패널이 마지막 그림을 붙잡고 있는 절전 기능이에요. 커널 7.4.0 에서 COSMIC 에 로그인하면 패널이
+PSR 에서 못 나와 화면이 멈춰요. compositor 와 입력은 살아 있어서 앱 결함처럼 보여요. 2026-12-25
+[#929](https://github.com/ensky0/tildaz/issues/929) COSMIC 실기 전에 겪었어요.
+
+- 확인: `journalctl -k -b | grep power_psr` 에 `WARNING … power_psr.c` 가 있으면 이 경우예요. `Ctrl+Alt+F1` · `Ctrl+Alt+F2` 로
+  tty 에 나갔다 오면 풀려요.
+- 지금은 커널 옵션 `amdgpu.dcdebugmask=0x10` 으로 꺼 뒀어요 (`cat /proc/cmdline`). KDE Plasma · GNOME · Cinnamon 에서는 옵션
+  없이도 안 났어요. 왜 COSMIC 만인지는 몰라요.
+- COSMIC 의 가변 주사율을 꺼도 그대로였어요. 원인이 아니에요.
 
 **테스트가 끝나면 측정을 시킨 창 (보통 VS Code) 을 다시 앞으로 올려요** (2026-10-14 사용자 지시:
 *"모든 테스트에는 끝나고 vscode 다시 띄우는 코드 넣으라고"*). 측정 위생이 배경 창을 전부 내리고, 측정

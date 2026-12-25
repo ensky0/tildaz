@@ -14,8 +14,8 @@
  * window.{dock_position,width_percent,height_percent,offset_percent} 를 읽는다.
  *
  * 동작: app_id 감지 + config 기반 placement(move_resize_frame) + make_above +
- * stick + skip_taskbar(overview/Alt-Tab 에서 숨김) + hotkey 토글(visible 이면 minimize
- * / minimized 면 show). hotkey 는 toggle 전용 — tildaz 가 안 떠 있으면 무동작(KDE/sway/
+ * stick + skip_taskbar(overview/Alt-Tab 에서 숨김) + hotkey 토글(위에 있으면 minimize
+ * / 다른 창 뒤로 물러났으면 앞으로 (#929) / minimized 면 show). hotkey 는 toggle 전용 — tildaz 가 안 떠 있으면 무동작(KDE/sway/
  * Win/mac 과 동일한 일관모델). 실행은 autostart(enable 시 launch)/메뉴가 담당.
  * slide 애니메이션 / 멀티모니터 선택은 향후.
  */
@@ -24,6 +24,7 @@ import Meta from "gi://Meta";
 import Shell from "gi://Shell";
 import GLib from "gi://GLib";
 import Gio from "gi://Gio";
+import GDesktopEnums from "gi://GDesktopEnums";
 import { Extension } from "resource:///org/gnome/shell/extensions/extension.js";
 import * as Main from "resource:///org/gnome/shell/ui/main.js";
 
@@ -265,6 +266,10 @@ function targetMonitor(win, keep) {
   return cur >= 0 && cur < n ? cur : 0;
 }
 
+function isDialog(win) {
+  return win?.get_wm_class?.()?.toLowerCase() === DIALOG_APP_ID;
+}
+
 /* #654 — 제목의 접두어는 `WINDOW_TITLE_PREFIX` 토큰으로 받는다 (`instances.zig` 의
  * `window_title_prefix` 와 짝). 한쪽만 바뀌면 여기서 번호를 못 읽어 확장이 그 창을 통째로
  * 놓친다 — 배치 · 토글 · 전역 hotkey 가 죽는다. 그래서 정규식에 접두어를 박지 않고, 접두어를
@@ -397,6 +402,10 @@ export default class TildazExtension extends Extension {
     this._shellSettingsId = 0;
     this._monitorsChangedId = 0; // #373 해상도 / 모니터 구성 변경 시 재배치
     this._workAreasChangedId = 0; // #373 work-area 확정 시점의 재계산
+    // #929 — 다른 창이 포커스를 받으면 위 고정을 푼다 (`_yieldToFocusWindow`).
+    this._focusWindowId = global.display.connect("notify::focus-window", () =>
+      this._yieldToFocusWindow()
+    );
 
     this._accelerators = new Map();
     this._acceleratorSignalId = global.display.connect(
@@ -559,6 +568,10 @@ export default class TildazExtension extends Extension {
     this._dialogClassWatchers?.clear();
     this._dialogIdleIds?.clear();
     for (const win of [...(this._dialogFollowers?.keys() || [])]) this._stopFollowingDialogParent(win);
+    if (this._focusWindowId) {
+      global.display.disconnect(this._focusWindowId);
+      this._focusWindowId = 0;
+    }
     for (const win of this._managed || []) {
       try {
         // #676 — 확장을 끌 때 숨겨 둔 터미널을 최소화 상태로 남기면 사용자가
@@ -656,6 +669,8 @@ export default class TildazExtension extends Extension {
       autoStart: !IS_DEV,
       // #900 — 앱의 `Defaults.auto_start_hidden` 과 같다.
       autoStartHidden: true,
+      // #929 — 앱의 `Defaults.always_on_top` 과 같다.
+      alwaysOnTop: false,
     };
     try {
       const path = GLib.build_filenamev([
@@ -688,6 +703,7 @@ export default class TildazExtension extends Extension {
         if (typeof w.offset_percent === "number") out.op = w.offset_percent;
         if (typeof j.auto_start === "boolean") out.autoStart = j.auto_start;
         if (typeof j.auto_start_hidden === "boolean") out.autoStartHidden = j.auto_start_hidden;
+        if (typeof j.always_on_top === "boolean") out.alwaysOnTop = j.always_on_top;
       }
     } catch (e) {
       console.log(`${LOG_TAG} config read failed: ${e}`);
@@ -782,7 +798,7 @@ export default class TildazExtension extends Extension {
       return;
     }
 
-    // 떠 있고 visible → focus 유무와 관계없이 숨김. minimize 의 mutter 기본 애니메이션은 skip
+    // 떠 있고 위에 있음 → 숨김. 다른 창 뒤로 물러났으면 (#929) 앞으로 가져온다. minimize 의 mutter 기본 애니메이션은 skip
     // (drop-down 은 즉시 사라지는 게 자연스러움; slide 는 Phase 2).
     if (!win.minimized) {
       // #801 — 다이얼로그가 떠 있으면 숨기지 않고 다이얼로그를 앞으로. 숨기면 아래
@@ -793,6 +809,13 @@ export default class TildazExtension extends Extension {
       if (dialog) {
         console.log(`${LOG_TAG} hide skipped — a dialog is open; brought it to the front`);
         Main.activateWindow(dialog);
+        return;
+      }
+      // #929 — 물러난 창은 다른 창에 가려져 있을 수 있다. 숨기면 사용자가 부른 창이 안 보인다.
+      if (!win.is_above()) {
+        console.log(`${LOG_TAG} brought ${index} back to the front`);
+        win.make_above();
+        Main.activateWindow(win);
         return;
       }
       this._skipEffect(win);
@@ -817,6 +840,33 @@ export default class TildazExtension extends Extension {
     // 위 activateWindow 가 터미널에 포커스를 줘서 그대로 두면 다이얼로그가 뒤로 밀린다.
     const dialog = this._openDialogOf(win);
     if (dialog) Main.activateWindow(dialog);
+  }
+
+  // #929 — z-order 양보 (SPEC §3). 다른 창이 포커스를 받으면 터미널의 위 고정을 풀어 그 창이
+  // 위로 오게 하고, 터미널이 다시 포커스를 받으면 고정한다. Windows `WM_ACTIVATEAPP` · macOS
+  // `applicationDidResignActive` 와 같은 동작이다. hotkey 는 고정 여부 (`is_above`) 로 숨길지
+  // 앞으로 가져올지 가른다 (`_toggle`).
+  //
+  // `unmake_above` 는 고정을 풀면서 창을 맨 위로 올린다 (mutter `meta_window_unmake_above` →
+  // `meta_window_raise`). 그래서 푼 뒤에 포커스 창을 다시 올린다. 클릭 포커스가 아닌 설정
+  // (sloppy · mouse) 에서는 포인터가 스치기만 해도 순서가 바뀌므로 양보하지 않는다.
+  _yieldToFocusWindow() {
+    const focus = global.display.focus_window;
+    // 셸 자신 (overview · Alt-Tab) 이 포커스를 가지면 null 이다. 바탕화면 · 패널은 가릴 창이 아니다.
+    if (!focus || isDialog(focus)) return;
+    const type = focus.get_window_type();
+    if (type === Meta.WindowType.DESKTOP || type === Meta.WindowType.DOCK) return;
+    if (this._managed.has(focus) && !focus.is_above()) focus.make_above();
+    if (Meta.prefs_get_focus_mode() !== GDesktopEnums.FocusMode.CLICK) return;
+    let yielded = false;
+    for (const win of this._managed) {
+      if (win === focus || win.minimized || !win.is_above()) continue;
+      if (this._openDialogOf(win)) continue; // 다이얼로그가 위에 있는 동안은 부모도 그 자리에 둔다
+      if (this._configs?.get(workerIndex(win))?.alwaysOnTop) continue; // config 가 늘 위를 골랐다
+      win.unmake_above();
+      yielded = true;
+    }
+    if (yielded) focus.raise();
   }
 
   _skipEffect(win) {
@@ -1204,7 +1254,8 @@ export default class TildazExtension extends Extension {
       // 드문 일이라 남긴다 — 어느 모니터에 놓았는지가 진단 근거다 (#859 · tool/zero-monitor-check).
       console.log(`${LOG_TAG} placed ${workerIndex(win)} on monitor ${mi}: ${x},${y} ${w}x${h}`);
     }
-    win.make_above();
+    // #929 — 모니터 변경 (`keep`) 때는 물러나 있던 창을 위로 올리지 않는다.
+    if (!keep) win.make_above();
     win.stick();
   }
 

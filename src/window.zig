@@ -163,6 +163,8 @@ const IDC_HAND: ?*const anyopaque = @ptrFromInt(32649);
 const IDC_SIZEWE: ?*const anyopaque = @ptrFromInt(32644);
 const IDC_SIZENS: ?*const anyopaque = @ptrFromInt(32645);
 const GWL_USERDATA: c_int = -21;
+const GWL_EXSTYLE: c_int = -20;
+const GA_ROOTOWNER: UINT = 3;
 const TRANSPARENT: c_int = 1;
 /// DwmSetWindowAttribute 의 attribute id. Windows 에 "이 창은 transition 애니
 /// 메이션 (hide/show/resize 시 shrink/grow 효과) 을 사용하지 말라" 고 알림.
@@ -257,8 +259,11 @@ extern "user32" fn InvalidateRect(HWND, ?*const RECT, BOOL) callconv(.c) BOOL;
 extern "user32" fn SetWindowPos(HWND, HWND, c_int, c_int, c_int, c_int, UINT) callconv(.c) BOOL;
 extern "user32" fn SetForegroundWindow(HWND) callconv(.c) BOOL;
 extern "user32" fn GetForegroundWindow() callconv(.c) HWND;
+extern "user32" fn GetAncestor(HWND, UINT) callconv(.c) HWND;
+extern "user32" fn IsWindowVisible(HWND) callconv(.c) BOOL;
 extern "user32" fn GetWindowThreadProcessId(HWND, ?*DWORD) callconv(.c) DWORD;
 extern "kernel32" fn GetCurrentThreadId() callconv(.c) DWORD;
+extern "kernel32" fn GetCurrentProcessId() callconv(.c) DWORD;
 extern "user32" fn AttachThreadInput(DWORD, DWORD, BOOL) callconv(.c) BOOL;
 extern "user32" fn BringWindowToTop(HWND) callconv(.c) BOOL;
 extern "user32" fn SetFocus(HWND) callconv(.c) HWND;
@@ -487,6 +492,8 @@ pub const Window = struct {
     owner_hwnd: HWND = null,
     hwnd: HWND = null,
     visible: bool = false,
+    /// #929 — `always_on_top` config. 다른 앱에 z-order 를 양보하지 않는다. `init` 전에 host 가 넣는다.
+    always_on_top: bool = false,
     font: HFONT = null,
     cell_width_px: c_int = 8,
     cell_height_px: c_int = 16,
@@ -1261,7 +1268,51 @@ pub const Window = struct {
         _ = SetWindowPos(self.requireHwnd(), HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
 
+    /// 다른 앱이 활성화됐을 때의 z-order 양보 (#195). `HWND_NOTOPMOST` 는 고정만 푸는 것이 아니라
+    /// **고정되지 않은 창들의 맨 위**에 놓는다. 이 메시지는 새로 활성화된 창이 올라온 뒤에 올 수 있어서,
+    /// 그것만 부르면 방금 클릭한 창을 도로 덮는다 (#929 Windows 실기 — 창 안쪽을 클릭하면 거의 늘).
+    /// 그래서 그 창 바로 뒤에 놓는다. 고정되지 않은 창 뒤로 옮기면 우리 고정도 풀린다.
+    fn yieldBehindForeground(hwnd: HWND) void {
+        const flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+        const foreground = GetForegroundWindow();
+        if (foreground != null and !ownsForeground()) {
+            // 다이얼로그가 활성화됐으면 그 주인 창보다도 뒤로 — 둘 사이에 끼지 않는다.
+            const root_owner = GetAncestor(foreground, GA_ROOTOWNER);
+            const front = if (root_owner != null and IsWindowVisible(root_owner) != .FALSE) root_owner else foreground;
+            const ex_style: usize = @bitCast(GetWindowLongPtrW(front, GWL_EXSTYLE));
+            // 늘 위에 있는 창 뒤로 옮기면 우리도 고정된 채 남는다. 그 창은 어차피 우리 위다.
+            if (ex_style & WS_EX_TOPMOST == 0 and SetWindowPos(hwnd, front, 0, 0, 0, 0, flags) != .FALSE) return;
+        }
+        _ = SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, flags);
+    }
+
+    /// 지금 맨 앞 창이 우리 프로세스의 것인가. hotkey 는 맨 앞 창을 바꾸지 않으므로
+    /// `WM_HOTKEY` 안에서도 누르기 직전의 상태다.
+    fn ownsForeground() bool {
+        const fg_hwnd = GetForegroundWindow();
+        if (fg_hwnd == null) return false;
+        var process_id: DWORD = 0;
+        _ = GetWindowThreadProcessId(fg_hwnd, &process_id);
+        return process_id == GetCurrentProcessId();
+    }
+
+    /// 전역 hotkey 와 메뉴의 Show / Hide. 보이는 창은 숨기지만, 다른 앱에 z-order 를 양보한
+    /// 창 (#195) 은 앞으로 가져온다 (#929) — 가려진 창을 부르려고 두 번 누르지 않게 한다.
+    /// `always_on_top` 이면 양보한 적이 없으니 늘 숨긴다.
     pub fn toggle(self: *Window) void {
+        if (self.visible and !self.always_on_top and !dialog.isOpen() and !ownsForeground()) {
+            log.logToggleRaise();
+            const hwnd = self.requireHwnd();
+            _ = SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            forceForegroundActivation(hwnd);
+            return;
+        }
+        self.toggleVisible();
+    }
+
+    /// 보이면 숨기고 숨었으면 띄운다. 앞으로 가져오는 갈래가 없다 — 마지막 탭이 닫혀 숨길 때
+    /// (#877) 도 쓴다.
+    pub fn toggleVisible(self: *Window) void {
         if (self.visible) {
             // #801 — 다이얼로그가 떠 있으면 숨기지 않고 다이얼로그를 앞으로. 다이얼로그는 모달
             // 루프 (`GetMessageW(null)`) 안에서도 `WM_HOTKEY` 를 그대로 받아 여기로 온다. 터미널만
@@ -2995,14 +3046,19 @@ pub const Window = struct {
                 return 0;
             },
             // #195 — 다른 app 활성화 시 우리 z-order 양보. visible 유지 (drop-down
-            // 본분 — hide 안 함, 다른 app 뒤에 보임). `WS_EX_TOPMOST` 만 잠시 해제
-            // (`HWND_NOTOPMOST`) → 그 app 이 z-order 위로. 다시 우리 활성화 시
+            // 본분 — hide 안 함, 다른 app 뒤에 보임). `WS_EX_TOPMOST` 를 풀고 그 app 바로
+            // 뒤로 간다 (`yieldBehindForeground`). 다시 우리 활성화 시
             // `HWND_TOPMOST` 복귀. mac `applicationDidResignActive` / `applicationDidBecomeActive`
             // 동등 패턴. wParam=FALSE (0) = becoming inactive, TRUE (1) = becoming active.
             WM_ACTIVATEAPP => {
                 if (self.visible) {
-                    const top = if (wParam == 0) HWND_NOTOPMOST else HWND_TOPMOST;
-                    _ = SetWindowPos(hwnd, top, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                    if (wParam != 0) {
+                        // `always_on_top` 이어도 한다 — 편집기를 띄우며 고정을 푼 뒤
+                        // (`yieldTopmostUntilNextShow`) 돌아오면 다시 고정한다 (#929).
+                        _ = SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                    } else if (!self.always_on_top) {
+                        yieldBehindForeground(hwnd);
+                    }
                     // #390 — z-order 양보와 같은 지점에서 열린 command menu 도
                     // 닫는다. `WM_ACTIVATEAPP` 은 *다른 프로세스* 창 활성화에만
                     // 오므로 (같은 스레드의 `MessageBoxW` 는 안 옴) 오탐이 없다.

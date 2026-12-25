@@ -2439,6 +2439,9 @@ pub const Defaults = struct {
     /// #900 — `exit` 를 치면 앱이 끝나는 것이 일반 터미널의 습관이다. v0.10.11 (#877) 이
     /// `hide` 로 바꿨다가 되돌렸다. 숨기는 쪽은 Guake · Yakuake, 끝내는 쪽은 Tilda 의 기본이다.
     pub const on_last_tab_close: []const u8 = "quit";
+    /// #929 — 다른 창을 클릭하면 그 창이 앞으로 오고 터미널은 뒤에 남는다 (#195 가 세 OS 에 정한
+    /// 사양). Guake · Yakuake · Tilda · iTerm2 는 "늘 위" 가 기본이라, 그쪽을 원하면 켠다.
+    pub const always_on_top: bool = false;
     /// 100,000 은 다른 터미널의 10~100 배였다 (#425 조사 — 2 위 alacritty · GNOME Terminal
     /// 이 10,000 이고 중앙값은 1,000~2,000, 우리가 자리를 물려받은 Tilda 는 5,000). 그 값이
     /// `cols=120` 에서 130.5 MiB 라 앱의 `parse` 시간이 1.82 배 · `yields` 가 0 → 86 만이
@@ -2610,6 +2613,10 @@ pub fn defaultConfigToml(
         \\# "quit": quit TildaZ.
         \\on_last_tab_close = "{s}"
         \\
+        \\# true: stay on top. false: a window you click comes in front; the hotkey
+        \\# brings TildaZ back. Ignored (always on top) on Hyprland, sway, COSMIC tiling.
+        \\always_on_top     = {}
+        \\
         \\theme             = "{s}"
         \\max_scroll_lines  = {d}
         \\
@@ -2644,6 +2651,7 @@ pub fn defaultConfigToml(
         Defaults.auto_start,
         Defaults.auto_start_hidden,
         Defaults.on_last_tab_close,
+        Defaults.always_on_top,
         Defaults.theme,
         Defaults.max_scroll_lines,
         Defaults.dock_position,
@@ -3950,6 +3958,9 @@ pub const Config = struct {
     auto_start_hidden: bool = Defaults.auto_start_hidden,
     /// #877 — 마지막 탭이 닫힐 때 끝낼지 숨길지 (`OnLastTabClose`).
     on_last_tab_close: OnLastTabClose = default_on_last_tab_close,
+    /// #929 — 다른 창에 순서를 양보하지 않고 늘 위에 있는다 (`Defaults.always_on_top`). 타일링
+    /// 데스크톱 (Hyprland · sway · 타일링을 켠 COSMIC) 은 이 값과 상관없이 늘 위다.
+    always_on_top: bool = Defaults.always_on_top,
     max_scroll_lines: u32 = Defaults.max_scroll_lines,
     /// Logical font size (8..72). host 가 OS scale 을 곱해 raster.
     font_size_point: u8 = default_font_size_point,
@@ -4384,6 +4395,7 @@ pub const Config = struct {
         // auto_start / auto_start_hidden
         config.auto_start = autoStartOrDefault(root.table);
         if (root.table.get("auto_start_hidden")) |v| config.auto_start_hidden = v.boolean;
+        if (root.table.get("always_on_top")) |v| config.always_on_top = v.boolean;
         if (root.table.get("on_last_tab_close")) |v| {
             if (OnLastTabClose.fromString(v.string)) |policy| {
                 config.on_last_tab_close = policy;
@@ -6669,6 +6681,13 @@ test "#655 범위 밖 숫자는 기본값이 아니라 경계로 clamp 한다" {
     try std.testing.expectEqual(@as(f32, 100.0), c.config.width_percent);
     try std.testing.expect(std.mem.find(u8, ValueCase.notice().repaired, "window.width_percent") != null);
     try std.testing.expect(std.mem.find(u8, ValueCase.notice().repaired, "100") != null);
+}
+
+test "#929 always_on_top defaults to false and reads true" {
+    try std.testing.expect(!Defaults.always_on_top);
+    var c = try parseWithReplaced("always_on_top     = false", "always_on_top     = true");
+    defer c.deinit();
+    try std.testing.expect(c.config.always_on_top);
 }
 
 test "#877 on_last_tab_close 는 quit · hide 를 읽고 모르는 값은 기본값으로 돌린다" {

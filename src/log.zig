@@ -240,13 +240,14 @@ pub fn logStop(version: []const u8) void {
 ///
 /// `cfg` 는 `config.Config` (anytype 으로 받아 import 순환 회피).
 pub fn logConfigLoaded(cfg: anytype) void {
-    appendLine("startup", "config loaded: theme={s} shell={s} font_size={d} max_scroll={d} auto_start={} auto_start_hidden={}", .{
+    appendLine("startup", "config loaded: theme={s} shell={s} font_size={d} max_scroll={d} auto_start={} auto_start_hidden={} always_on_top={}", .{
         if (cfg.theme) |t| t.name else "default",
         cfg.shell,
         cfg.font_size_point,
         cfg.max_scroll_lines,
         cfg.auto_start,
         cfg.auto_start_hidden,
+        cfg.always_on_top,
     });
 }
 
@@ -431,6 +432,11 @@ pub fn logTabReorderFailed(err: anyerror) void {
 
 pub fn logToggle(show: bool) void {
     appendLineVerbose("toggle", "{s}", .{if (show) "show" else "hide"});
+}
+
+/// #929 — 다른 앱에 z-order 를 양보한 창을 hotkey 로 앞으로 가져왔다 (숨기지 않았다).
+pub fn logToggleRaise() void {
+    appendLineVerbose("toggle", "raise", .{});
 }
 
 /// #801 — 다이얼로그가 떠 있어 hotkey 로 숨기지 않았다. verbose 가 아니다 — "hotkey 가 안
