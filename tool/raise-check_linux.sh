@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # #929 — KDE Plasma · GNOME · Cinnamon · COSMIC 의 z-order 양보와 hotkey (물러난 창은 앞으로, 위에 있는 창은 숨김) 를 잰다.
+# 타일링 (Hyprland · sway · 타일링을 켠 COSMIC) 과 `always_on_top = true` 는 늘 위에 남는지를 잰다.
 #
 #   tool/raise-check_linux.sh kde                # `kwin_wayland --virtual` (KWIN_FSP=3 이면 포커스 뺏기 방지 3 단계)
 #   tool/raise-check_linux.sh gnome              # nested `gnome-shell --headless`
 #   tool/raise-check_linux.sh cinnamon           # headless sway 안의 `cinnamon --nested`
 #   tool/raise-check_linux.sh cosmic             # headless sway 안의 `cosmic-comp`
+#   tool/raise-check_linux.sh hyprland           # `kwin_wayland --virtual` 안의 Hyprland — 타일링이라 늘 위인지
+#   tool/raise-check_linux.sh sway               # headless sway — 위와 같다
 #   ALWAYS_ON_TOP=1 tool/raise-check_linux.sh kde    # `always_on_top = true` — 물러나지 않는지 (네 모드 모두)
 #   COSMIC_AUTOTILE=1 tool/raise-check_linux.sh cosmic   # 타일링을 켠 COSMIC — 물러나지 않는지
 #   … --bin /path/to/tildaz                      # 다른 판 (고치기 전 판 대조)
@@ -25,7 +28,7 @@
 # COSMIC 은 cosmic-comp + sway · grim · magick.
 set -u
 SELF=$(readlink -f "$0"); ROOT=$(cd "$(dirname "$SELF")/.." && pwd)
-DE=${1:-}; case "$DE" in kde | gnome | cinnamon | cosmic) shift ;; *) sed -n 2,11p "$0"; exit 2 ;; esac
+DE=${1:-}; case "$DE" in kde | gnome | cinnamon | cosmic | hyprland | sway) shift ;; *) sed -n 2,14p "$0"; exit 2 ;; esac
 
 # ---- KDE Plasma: 가상 KWin. 확장이 없고 앱이 층을 바꾼다. 순서는 KWin 스크립트로 묻는다. ----
 if [ $DE = kde ] && [ "${1:-}" = --inner ]; then
@@ -185,6 +188,102 @@ if [ $DE = cosmic ] && [ "${1:-}" = --inner ]; then
   echo "RESULT=$RESULT"; exit $RESULT
 fi
 
+# ---- Hyprland: 가상 KWin (wl-outer) 안에서 뜬다. 타일링이라 늘 위다 (SPEC §3). ----
+if [ $DE = hyprland ] && [ "${1:-}" = --inner ]; then
+  W=$2 BIN=$3 RESULT=0; LOG=$W/state/tildaz-dev/tildaz_9.log
+  kwin_wayland --virtual --width 1600 --height 900 --no-lockscreen --socket wl-outer > "$W/kwin.log" 2>&1 & OUT_PID=$!
+  for _ in $(seq 50); do [ -S "$XDG_RUNTIME_DIR/wl-outer" ] && break; sleep 0.1; done; sleep 0.5
+  # 다른 창 (foot) 이 타일로 화면을 채우므로, 둘레를 비워 두어 물러난 터미널의 보이는 곳을 만든다
+  cat > "$W/h.lua" <<'LUA'
+hl.config({ animations = { enabled = false }, general = { gaps_out = 60 }, misc = { disable_hyprland_logo = true, disable_splash_rendering = true } })
+hl.monitor({ output = "", mode = "1280x720", position = "0x0", scale = 1 })
+LUA
+  WAYLAND_DISPLAY=wl-outer Hyprland -c "$W/h.lua" > "$W/shell.log" 2>&1 & SHELL_PID=$!
+  for _ in $(seq 60); do SOCK=$(ls "$XDG_RUNTIME_DIR" | grep -E '^wayland-[0-9]+$' | head -1); [ -n "$SOCK" ] && break; sleep 0.1; done; sleep 1
+  [ -n "$SOCK" ] || { echo "FAIL Hyprland 가 안 떴다"; tail -5 "$W/shell.log"; kill $OUT_PID; exit 1; }
+  export WAYLAND_DISPLAY=$SOCK HYPRLAND_INSTANCE_SIGNATURE; HYPRLAND_INSTANCE_SIGNATURE=$(ls "$XDG_RUNTIME_DIR/hypr" | head -1)
+  for d in vptr vkbd; do
+    PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/tool/${d}_linux.py" --fifo "$XDG_RUNTIME_DIR/$d" > "$W/$d.out" 2>&1 &
+  done
+  for _ in $(seq 40); do [ -p "$XDG_RUNTIME_DIR/vptr" ] && [ -p "$XDG_RUNTIME_DIR/vkbd" ] && break; sleep 0.1; done; sleep 0.3
+  ptr() { echo "$1" > "$XDG_RUNTIME_DIR/vptr"; sleep 0.1; }
+  key() { echo "$1" > "$XDG_RUNTIME_DIR/vkbd"; sleep 0.3; }
+  hover() { ptr "move $(($1 - 9)) $2"; ptr "move $1 $2"; }
+  click() { hover "$1" "$2"; ptr 'click left'; sleep 0.2; }
+  lua() { hyprctl eval "$1" >> "$W/eval.out" 2>&1; sleep 0.3; }
+  px() { magick "$W/shot.png" -format "%[fx:round(255*p{$1,$2}.r)] %[fx:round(255*p{$1,$2}.g)]" info:; }
+  # 터미널은 오른쪽 절반. 겹친 자리 (900,600) 와 터미널만 있는 자리 (1245,600)
+  state() { # above|below|hidden + focus|-
+    grim "$W/shot.png"
+    local over only foc; over=$(px 900 600) only=$(px 1245 600)
+    foc=$(grep -aoE 'wl_keyboard (enter|leave) surface=[0-9]+ main=(true|false)' "$LOG" | tail -1)
+    case "$only" in "160 0") [ "$over" = "160 0" ] && printf above || printf below ;; *) printf hidden ;; esac
+    case "$foc" in *enter*main=true) echo ' focus' ;; *) echo ' -' ;; esac
+  }
+  expect() {
+    local s i; for i in $(seq 8); do s=$(state); [ "$s" = "$2" ] && break; sleep 0.1; done
+    if [ "$s" = "$2" ]; then echo "PASS $1 — $s"; else echo "FAIL $1 — $s (기대 $2)"; RESULT=1; cp "$W/shot.png" "$W/fail-${1%% *}.png"; fi
+  }
+  ok() { if [ "$2" = "$3" ]; then echo "PASS $1 — $2"; else echo "FAIL $1 — $2 (기대 $3)"; RESULT=1; fi; }
+  hotkey() { key 'key F1'; sleep 0.2; }
+  binds() { hyprctl -j binds | grep -c '"description": "tildaz-dev-click"'; }
+
+  # 다른 창은 받은 마우스 바이트를 파일에 적는다 — 클릭이 막히지 않고 닿는지 본다
+  printf '#!/bin/sh\nprintf "\\033[?1000h\\033[?1006h"\nstty raw -echo\nexec cat > %s/clicks\n' "$W" > "$W/clicks.sh"; chmod +x "$W/clicks.sh"
+  foot -o colors-dark.background=ffffff "$W/clicks.sh" > "$W/foot.out" 2>&1 & FOOT=$!; sleep 0.8
+  "$BIN" --instance 9 > "$W/app.out" 2>&1 & APP=$!
+  for _ in $(seq 40); do case "$(state)" in hidden*) sleep 0.1 ;; *) break ;; esac; done; sleep 0.5
+  hyprctl reload > /dev/null; sleep 1   # worker 가 단축키를 건다 (평소에는 launcher 가 건다)
+  foot_click() { click 200 600; }
+
+  hover 900 600; expect "Y1 처음 뜨면 위 + 포커스" "above focus"
+  foot_click;  expect "Y2 다른 창을 클릭해도 터미널이 위 (타일링)" "above -"
+  ok "Y3 그 클릭이 다른 창에 그대로 닿는다" "$(tr '\033' '\n' < "$W/clicks" | grep -cE '^\[<0;[0-9]+;[0-9]+[Mm]')" 2
+  hotkey;      expect "Y4 그때 hotkey 는 숨김" "hidden -"
+  hotkey;      expect "Y5 다시 hotkey → 보임" "above focus"
+  ok "Y6 클릭 바인딩을 걸지 않는다" "$(hyprctl -j binds | grep -c 'mouse:272')" 0
+  kill -0 $APP 2>/dev/null && kill -0 $SHELL_PID 2>/dev/null && echo "PASS Y7 앱과 Hyprland 가 살아 있다" || { echo "FAIL Y7 앱이나 Hyprland 가 끝났다"; RESULT=1; }
+  echo quit > "$XDG_RUNTIME_DIR/vptr"; echo quit > "$XDG_RUNTIME_DIR/vkbd"
+  kill -TERM $APP $FOOT 2>/dev/null; sleep 0.3; kill -TERM $SHELL_PID 2>/dev/null; sleep 0.5; kill -TERM $OUT_PID 2>/dev/null; sleep 0.4
+  kill -KILL $SHELL_PID $APP $OUT_PID 2>/dev/null
+  echo "RESULT=$RESULT"; exit $RESULT
+fi
+
+# ---- sway: headless sway 에 바로 뜬다. 떠 있는 일반 창 (scratchpad) 이고 타일 창 위에 남는다. ----
+if [ $DE = sway ] && [ "${1:-}" = --inner ]; then
+  W=$2 BIN=$3 RESULT=0; LOG=$W/state/tildaz-dev/tildaz_9.log
+  export WAYLAND_DISPLAY=wayland-1 SWAYSOCK; SWAYSOCK=$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*.sock | head -1)
+  for d in vptr vkbd; do
+    PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/tool/${d}_linux.py" --fifo "$XDG_RUNTIME_DIR/$d" > "$W/$d.out" 2>&1 &
+  done
+  for _ in $(seq 40); do [ -p "$XDG_RUNTIME_DIR/vptr" ] && [ -p "$XDG_RUNTIME_DIR/vkbd" ] && break; sleep 0.1; done; sleep 0.3
+  ptr() { echo "$1" > "$XDG_RUNTIME_DIR/vptr"; sleep 0.1; }
+  click() { ptr "move $(($1 - 9)) $2"; ptr "move $1 $2"; ptr 'click left'; sleep 0.3; }
+  px() { magick "$W/shot.png" -format "%[fx:round(255*p{$1,$2}.r)] %[fx:round(255*p{$1,$2}.g)]" info:; }
+  # 터미널은 오른쪽 절반, foot 은 타일로 화면 전체. 터미널 자리 (1300,600) 가 빨강이면 위다.
+  state() { # above|hidden + focus|-
+    grim "$W/shot.png"
+    case "$(px 1300 600)" in "160 0") printf above ;; *) printf hidden ;; esac
+    if swaymsg -t get_tree | grep -B40 '"app_id": "tildaz' | grep -q '"focused": true'; then echo ' focus'; else echo ' -'; fi
+  }
+  expect() {
+    local s i; for i in $(seq 8); do s=$(state); [ "$s" = "$2" ] && break; sleep 0.15; done
+    if [ "$s" = "$2" ]; then echo "PASS $1 — $s"; else echo "FAIL $1 — $s (기대 $2)"; RESULT=1; cp "$W/shot.png" "$W/fail-${1%% *}.png"; fi
+  }
+  hotkey() { "$BIN" --toggle 9 > /dev/null 2>&1; sleep 0.5; }
+  foot -o colors-dark.background=ffffff cat > "$W/foot.out" 2>&1 & FOOT=$!; sleep 0.8
+  "$BIN" --instance 9 > "$W/app.out" 2>&1 & APP=$!
+  for _ in $(seq 40); do case "$(state)" in hidden*) sleep 0.15 ;; *) break ;; esac; done; sleep 0.5
+  expect "S1 처음 뜨면 위" "above focus"
+  click 300 600; expect "S2 타일 창을 클릭해도 터미널이 위" "above -"
+  hotkey;      expect "S3 그때 hotkey 는 숨김" "hidden -"
+  hotkey;      expect "S4 다시 hotkey → 보임" "above focus"
+  kill -0 $APP 2>/dev/null && echo "PASS S5 앱이 살아 있다" || { echo "FAIL S5 앱이 끝났다"; RESULT=1; }
+  echo quit > "$XDG_RUNTIME_DIR/vptr"; echo quit > "$XDG_RUNTIME_DIR/vkbd"
+  kill -TERM $APP $FOOT 2>/dev/null; sleep 0.3; kill -KILL $APP 2>/dev/null
+  echo "RESULT=$RESULT"; exit $RESULT
+fi
+
 if [ "${1:-}" = --inner ]; then
   W=$2 BIN=$3 RESULT=0
   if [ $DE = gnome ]; then
@@ -280,19 +379,21 @@ case $DE in
   gnome) EXT=$W/data/gnome-shell/extensions CUR=GNOME ;;
   cinnamon) EXT=$W/data/cinnamon/extensions CUR=X-Cinnamon ;;
   cosmic) EXT=$W/none CUR=COSMIC ;;
+  hyprland) EXT=$W/none CUR=Hyprland ;;
+  sway) EXT=$W/none CUR=sway ;;
 esac
 mkdir -p "$EXT/tildaz-dev@tildaz.dev" "$W/config" "$W/state" "$W/home" "$W/cache"
 E=(env -i PATH="$PATH" LANG=C.UTF-8 HOME="$W/home" XDG_CONFIG_HOME="$W/config" XDG_DATA_HOME="$W/data" XDG_STATE_HOME="$W/state"
    XDG_CACHE_HOME="$W/cache" XDG_RUNTIME_DIR="$R" XDG_CURRENT_DESKTOP=$CUR GSETTINGS_BACKEND=dconf TILDAZ_VERBOSE=1 COSMIC_AUTOTILE="${COSMIC_AUTOTILE:-}" ONTOP="${ALWAYS_ON_TOP:-}${COSMIC_AUTOTILE:-}")
 # 그 판의 확장 파일과 config_9 를 만든다 — 셸은 시작할 때만 확장을 읽는다 (zero-monitor-check 와 같다)
 "${E[@]}" timeout 10 "$BIN" --instance 9 > /dev/null 2>&1
-[ $DE = kde ] || [ $DE = cosmic ] || [ -s "$EXT/tildaz-dev@tildaz.dev/extension.js" ] || { echo "확장을 못 만들었다" >&2; exit 1; }
+[ "$EXT" = "$W/none" ] || [ -s "$EXT/tildaz-dev@tildaz.dev/extension.js" ] || { echo "확장을 못 만들었다" >&2; exit 1; }
 [ -s "$W/config/tildaz-dev/config_9.toml" ] || { echo "config 를 못 만들었다" >&2; exit 1; }
 if [ -n "${ALWAYS_ON_TOP:-}" ]; then
   sed -i -E 's/^always_on_top *=.*/always_on_top = true/' "$W/config/tildaz-dev/config_9.toml"
   grep -q '^always_on_top = true' "$W/config/tildaz-dev/config_9.toml" || { echo "always_on_top 을 못 켰다" >&2; exit 1; }
 fi
-if [ $DE = kde ] || [ $DE = cosmic ]; then
+if [ "$EXT" = "$W/none" ]; then
   sed -i -E 's/^dock_position *=.*/dock_position = "right"/; s/^width_percent *=.*/width_percent = 50/; s/^height_percent *=.*/height_percent = 100/; s/^hotkey *=.*/hotkey = "f1"/; s/^on_last_tab_close *=.*/on_last_tab_close = "hide"/' "$W/config/tildaz-dev/config_9.toml"
 fi
 if [ $DE = kde ]; then
@@ -302,11 +403,13 @@ if [ $DE = kde ]; then
   E+=(PATH="$W/bin:$PATH")
 fi
 OUTER=
-if [ $DE = cosmic ]; then
+if [ $DE = cosmic ] || [ $DE = hyprland ] || [ $DE = sway ]; then
   # 터미널을 단색 빨강으로 채워 캡처에서 알아본다. 창이 커진 뒤에는 `f` 로 다시 채운다.
   printf 'f() { printf "\\033[48;2;160;0;0m\\033[2J\\033[H"; }\nPS1=\ncd "$HOME"\nf\n' > "$W/rc"
   printf '#!/bin/sh\nENV=%s/rc exec sh -i\n' "$W" > "$W/red.sh"; chmod +x "$W/red.sh"
   sed -i -E "s|^shell *=.*|shell = \"$W/red.sh\"|" "$W/config/tildaz-dev/config_9.toml"
+fi
+if [ $DE = cosmic ] || [ $DE = sway ]; then
   printf '%s\n' 'output HEADLESS-1 resolution 1600x900' 'default_border none' > "$W/sway.conf"
   "${E[@]}" WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 sway -c "$W/sway.conf" > "$W/sway.log" 2>&1 & SWAY=$!
   for _ in $(seq 40); do [ -S "$R/wayland-1" ] && break; sleep 0.1; done
