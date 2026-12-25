@@ -2753,6 +2753,22 @@ Git Bash · KDE 가 필요한 건 여러 터미널을 띄워 비교하는 그 �
   "왜 판정이 안 도나" 로 보여서 원인을 찾는 데 시간이 걸려요 (실제로 그랬어요). Hyprland 는
   `hypr` 디렉터리만 symlink 로 이어 주면 나머지 격리를 유지할 수 있어요.
 
+**오래 걸리는 작업 동안에는 유휴 방지를 걸어요 — 화면에 안 뜨는 검사만 돌릴 때도요** (2026-12-25 사용자 지적:
+*"입력 없을 때 왜 자꾸 화면 꺼져? 이것부터 해결해줘"*). 가상 KWin · headless sway 검사는 실제 세션에 입력을 주지
+않아요. 그래서 사용자가 지켜보는 동안 KDE 가 5 분 뒤 화면을 잠그고 (기본값), 전원 설정이 "잠기면 화면 끔" 이면 화면도
+꺼져요. 같은 날 [#932](https://github.com/ensky0/tildaz/issues/932) 회차에서 잠금 화면이 두 시간 남짓 동안 12 번 떴어요.
+
+- KDE 는 `kde-inhibit --power --screenSaver sleep 10800` 을 백그라운드로 걸어요. 걸렸는지는 아래 명령이 `(true,)` 인지로 봐요.
+  다른 데스크톱은 `systemd-inhibit --what=idle …` 을 써요 (위 `# 전역 hotkey` 절).
+
+    ```sh
+    gdbus call --session --dest org.freedesktop.PowerManagement --object-path /org/freedesktop/PowerManagement/Inhibit \
+        --method org.freedesktop.PowerManagement.Inhibit.HasInhibit
+    ```
+
+- **시간을 정해 걸고, 작업이 끝나면 풀어요.** 회사 노트북의 자동 잠금은 보안 설정이에요. 잠금 · 전원 설정 파일은 바꾸지 않아요.
+- 잠금 화면이 언제 떴는지는 `journalctl --user -b | grep 'kscreenlocker_greet\['` 로 봐요. 간격이 5 분이면 유휴 잠금이에요.
+
 **측정 완료를 비프음으로 알리지 않아요** (2026-08-06 사용자 지시: *"실험 완료 때 나오는 비프음 꼭
 삭제해줘"*). 측정이 길 때 끝을 알리려고 `[console]::beep` 을 붙이곤 했는데 쓰지 않아요 — 완료는
 **텍스트로** 알려요 (`##### 끝 #####` 같은 표시나 그냥 결과 보고). 소요 시간을 미리 알리는 규칙은
