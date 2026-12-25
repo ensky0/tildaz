@@ -204,7 +204,7 @@ const zwlr_layer_surface_anchor_right: u32 = 8;
 // keyboard event 가 우리 surface 로). drop-down 본분 — yakuake / guake 등 모든
 // Linux drop-down terminal 의 표준. mac NSPopUpMenuWindowLevel / Win
 // WS_EX_TOPMOST 의 *level toggle* z-order 양보 (#195) 는 layer-shell categorical
-// (top / bottom / overlay / background) 이라 그대로는 없다. KWin · cosmic-comp 은 포커스에 따라
+// (top / bottom / overlay / background) 이라 그대로는 없다. KWin · cosmic-comp · Hyprland 는
 // top · bottom 을 오가는 것으로 대신한다 (#929, `layerFollowsFocus`).
 const zwlr_layer_surface_keyboard_interactivity_none: u32 = 0;
 const zwlr_layer_surface_keyboard_interactivity_exclusive: u32 = 1;
@@ -1170,6 +1170,10 @@ fn cosmicCompositor(rt: Runtime) bool {
     return currentDesktopContains(rt, "cosmic");
 }
 
+fn hyprlandCompositor(rt: Runtime) bool {
+    return currentDesktopContains(rt, "hyprland");
+}
+
 /// KWin (KDE Plasma) 세션인지. drop-down 재표시는 **기본이 destroy/recreate**
 /// (단순·범용·정확 — 모든 compositor 의 첫 show 경로) 인데, KWin 만 surface 전체
 /// 재생성이 ~165ms 로 느려(KWin Bug 503121) 그 한 곳에서만 #205 의 unmap→remap
@@ -1203,8 +1207,8 @@ const Client = struct {
     /// `poll` 이 그 항목을 건너뛴다.
     sway_reload_fd: posix.fd_t = -1,
     hyprland_reload_fd: posix.fd_t = -1,
-    /// `hyprland_reload_fd` 에서 앞서 읽은 끝부분 — 이벤트 줄이 두 번의 읽기에 갈라져도 찾는다.
-    hyprland_event_tail: hyprland_ipc.Tail = .start,
+    /// `hyprland_reload_fd` 에서 찾는 줄들 (설정 다시 읽음 · 클릭).
+    hyprland_events: hyprland_ipc.Events = .{},
     /// #439 — PTY read thread 가 "출력이 ring 에 들어갔다" 고 알리는 `eventfd`.
     ///
     /// 이것이 없던 동안 유휴에서는 `poll` 의 `frame_poll_ms` (16 ms) timeout 이 유일한
@@ -1490,7 +1494,8 @@ const Client = struct {
     //    + 이 flag" 면 사용자 Alt+F4 가 아니라 output re-home 으로 보고 recreate.
     //    batch-local — drain 끝에서 clear 해 다음의 *진짜* Alt+F4 가 오인되지 않게.
     //    (batch 내 이벤트 순서 무관 — closed 가 topology 이벤트보다 먼저 와도 OK.)
-    //  - pending_output_recreate: (#929 — COSMIC 에서 hotkey 로 앞으로 올 때도 쓴다) visible 상태 output topology 변화로 closed 된
+    //  - pending_output_recreate: (#929 — COSMIC · Hyprland 에서 hotkey 로 앞으로 올 때도 쓴다) visible
+    //    상태 output topology 변화로 closed 된
     //    경우의 deferred 재생성 요청. closed/drain 은 swapMainSurfaceSeamless(내부
     //    configure pump=reentrant) 를 직접 못 부르므로 main loop 에서 처리.
     //  (#295 note: 이전의 output_rebind_pending 은 "첫 output 재bind 전용" 이라
@@ -1621,7 +1626,7 @@ const Client = struct {
     // = 평소 (layer-shell mapped), true = hidden (wl_surface.attach(NULL) +
     // commit 송신 끝난 상태). 다음 toggle → flip + re-attach.
     surface_hidden: bool = false,
-    /// #929 · #655 — layer-shell 창을 아래층 (bottom) 으로 내려 두었다. KWin · cosmic-comp 에서는 다시 앞으로
+    /// #929 · #655 — layer-shell 창을 아래층 (bottom) 으로 내려 두었다. KWin · cosmic-comp · Hyprland 에서는 다시 앞으로
     /// 가져올 때까지 (`raiseMainLayer`) 남고, 다른 compositor 에서는 다음 relayout 이 되돌린다.
     layer_yielded: bool = false,
     /// #929 — 물러난 채 표면을 새로 만드는 중 (`swapMainSurfaceSeamless`). `mapped` 로는 못 가른다 —
@@ -2872,8 +2877,8 @@ const Client = struct {
     /// 새 scale 로 정확히 변환된 layout 송신 + 두 번째 configure event 가 정확.
     /// 새로 뜨는 앱 (config · log 를 여는 편집기, 브라우저) 이 **우리 위로 오게** 잠시
     /// 비켜 준다. 다음 relayout 이 `set_layer(top)` 을 다시 보내 되돌린다 —
-    /// `sendLayerSurfaceLayout` 에 그 줄이 이미 있다 (#205 의 재송신). KWin · cosmic-comp 은 포커스 ·
-    /// hotkey 가 되돌린다 (#929 — `layerFollowsFocus`).
+    /// `sendLayerSurfaceLayout` 에 그 줄이 이미 있다 (#205 의 재송신). KWin · cosmic-comp · Hyprland 는
+    /// 클릭 · hotkey 가 되돌린다 (#929 — `layerFollowsFocus`).
     ///
     /// #655 — Windows 는 `Window.yieldTopmostUntilNextShow` 로 예전부터, macOS 는 이번에
     /// 넣었고 **Linux 만 없었다.** 실측 (2026-09-17 · #655 Linux 회차): 안내의 `Open Config`
@@ -2896,20 +2901,22 @@ const Client = struct {
         log.appendLineVerbose("wayland", "yielded topmost — layer set to bottom (#655 #929)", .{});
     }
 
-    /// #929 — 포커스를 따라 층을 오가는 창인가. KWin · cosmic-comp 의 layer-shell 창만 그렇다.
+    /// #929 — 다른 창 뒤로 물러났다가 hotkey 로 앞으로 오는 창인가. KWin · cosmic-comp · Hyprland 의
+    /// layer-shell 창이 그렇다.
     ///
     /// layer-shell 의 층은 일반 창들과 섞이지 않아서, 아래층으로 내려가면 고른 창 하나가 아니라
     /// **모든 일반 창의 뒤**로 간다. 측정 창 (`-e`) 은 뺀다 — 다른 창에 가려지면 KWin 이 프레임을
     /// 안 줘서 값이 틀린다.
     ///
-    /// Hyprland 는 뺀다. 기본값 (`input:follow_mouse = 1`) 은 마우스만 옮겨도 포커스가 옮겨 가서,
-    /// 마우스가 스칠 때마다 창이 앞뒤로 오가게 된다. 다른 값 (0 · 2) 에서는 거꾸로 다른 창을 클릭해도
-    /// 이 창이 포커스를 놓지 않는 경우가 있어 물러날 때를 알 수 없다 (Hyprland 0.57.2 실측).
+    /// 물러날 때를 아는 방법이 다르다. KWin · cosmic-comp 은 포커스를 잃을 때다. Hyprland 는 기본값
+    /// (`input:follow_mouse = 1`) 이 마우스만 옮겨도 포커스를 옮기고, 다른 값 (0 · 2) 에서는 다른 창을
+    /// 클릭해도 이 창이 포커스를 놓지 않는 경우가 있다 (0.57.2 실측). 그래서 포커스가 아니라 **클릭**을
+    /// 듣는다 (`yieldOnOutsideClick`).
     fn layerFollowsFocus(self: *const Client) bool {
         return self.layer_surface_id != 0 and
             self.caps.layer_shell.version >= 4 and // `on_demand` 가 v4 부터다
             !self.run_opts.isStressRun() and
-            self.focusDesktop() != null;
+            (self.focusDesktop() != null or hyprlandCompositor(self.rt));
     }
 
     fn focusDesktop(self: *const Client) ?focus_policy.Desktop {
@@ -2931,6 +2938,20 @@ const Client = struct {
         self.yieldTopmostUntilNextShow();
     }
 
+    /// #929 — Hyprland 이 왼쪽 클릭을 알렸다 (`hyprland_ipc.click_event`). 우리 창 바깥이면 물러난다.
+    /// 클릭 신호에는 자리가 없어서, 포인터가 우리 표면 위에 있는지로 가른다.
+    fn yieldOnOutsideClick(self: *Client) void {
+        if (self.pointer_inside or self.layer_yielded or self.surface_hidden or self.dialog.active()) return;
+        if (!self.layerFollowsFocus() or !self.mapped) return;
+        self.yieldTopmostUntilNextShow();
+        if (self.last_keyboard_focus_surface_id != self.surface_id) return;
+        // 아직 포커스를 쥐고 있다 (follow_mouse 0 · 2). 키보드를 한 번 내려놓으면 Hyprland 이 마지막 창에 준다.
+        inline for (.{ zwlr_layer_surface_keyboard_interactivity_none, zwlr_layer_surface_keyboard_interactivity_on_demand }) |ki| {
+            self.sendArgs(self.layer_surface_id, zwlr_layer_surface_v1_request_set_keyboard_interactivity, &.{ki}) catch return;
+            self.sendNoArgs(self.surface_id, 6) catch return;
+        }
+    }
+
     /// #929 — 물러난 창을 위층으로 되돌리고, `focus` 면 키보드 포커스도 받는다.
     ///
     /// KWin 은 top 층의 창이 "키보드를 받겠다" 고 **바꾸는 순간** 활성화한다
@@ -2941,10 +2962,11 @@ const Client = struct {
     /// cosmic-comp 은 이미 떠 있는 표면에 포커스를 주는 길이 없다 — 클릭하거나, 표면이 위층에 새로
     /// 뜰 때 (`Shell::map_layer`) 뿐이다. 그래서 숨겼다 보일 때처럼 표면을 새로 만든다. `exclusive` 를
     /// 잠깐 거는 방법은 쓰지 않는다 — 다른 모니터에 포커스가 있으면 어느 창도 키보드를 못 받는다
-    /// (`update_focus_target` 이 포커스가 있는 모니터에서만 그 표면을 찾는다).
+    /// (`update_focus_target` 이 포커스가 있는 모니터에서만 그 표면을 찾는다). Hyprland 도 새로 뜬
+    /// 표면에 포커스를 줘서 같은 길을 쓴다.
     fn raiseMainLayer(self: *Client, focus: bool) !void {
         self.layer_yielded = false;
-        if (focus and cosmicCompositor(self.rt)) {
+        if (focus and !kwinCompositor(self.rt)) {
             self.pending_output_recreate = true; // `drainOutputRecreate` 가 같은 바퀴에 바꾼다
             return;
         }
@@ -2959,7 +2981,7 @@ const Client = struct {
 
     fn sendLayerSurfaceLayout(self: *Client, initial_safe: bool) !void {
         if (self.layer_surface_id == 0) return;
-        // #929 — KWin · cosmic-comp 에서는 물러난 동안의 relayout (배율 · 탭바 · 모니터) 이 창을 도로 올리지 않는다.
+        // #929 — KWin · cosmic-comp · Hyprland 에서는 물러난 동안의 relayout (배율 · 탭바 · 모니터) 이 창을 도로 올리지 않는다.
         if (self.layer_yielded and !self.layerFollowsFocus()) self.layer_yielded = false;
         // #351 — 초기 안전 commit 의 configure 를 기다리는 중이면 실제 layout 송신을
         // 보류한다. outstanding state 를 항상 하나로 유지해 도착한 configure 가 어느
@@ -6292,8 +6314,9 @@ const Client = struct {
                     log.appendLineVerbose("wayland", "wl_keyboard enter surface={d} main={}", .{ self.last_keyboard_focus_surface_id, self.last_keyboard_focus_surface_id == self.surface_id });
                     // #877 — 확장이 최소화한 창을 복원하며 포커스를 줬다 (`self_minimized` 주석).
                     if (self.last_keyboard_focus_surface_id == self.surface_id) self.self_minimized = false;
-                    // #929 — 물러난 창을 클릭했다 (포커스는 이미 왔다).
-                    if (self.last_keyboard_focus_surface_id == self.surface_id and self.layer_yielded and self.layerFollowsFocus())
+                    // #929 — 물러난 창을 클릭했다 (포커스는 이미 왔다). Hyprland 는 마우스가 올라오기만 해도
+                    // 포커스가 와서, 클릭 자체를 본다 (`handlePointerButton`).
+                    if (self.last_keyboard_focus_surface_id == self.surface_id and self.layer_yielded and self.focusDesktop() != null and self.layerFollowsFocus())
                         try self.raiseMainLayer(false);
                 }
             },
@@ -8018,6 +8041,16 @@ const Client = struct {
             }
         }
 
+        // #929 — Hyprland 에서 물러난 창의 보이는 곳을 눌렀다. 이 클릭은 그대로 창 안에서도 처리한다.
+        if (button == wl_pointer_button_left and state == wl_pointer_button_state_pressed and
+            self.layer_yielded and hyprlandCompositor(self.rt) and self.layerFollowsFocus() and
+            self.last_pointer_enter_surface_id == self.surface_id)
+        {
+            self.raiseMainLayer(false) catch |err| {
+                log.appendLine("wayland", "raise on click failed: {s}", .{@errorName(err)});
+            };
+        }
+
         // #203 Phase C — dialog 활성 시 모든 클릭 무시 (modal). 단 *dialog
         // surface 위 + OK / Cancel 버튼 좌표 안* 의 누름만 dismiss 트리거이고,
         // About overflow scrollbar는 왼쪽 누름/drag만 자체 처리한다.
@@ -9548,7 +9581,7 @@ const Client = struct {
     ///
     /// → 모든 compositor 일관 동작 위해 destroy + recreate 정공 채택.
     ///
-    /// #929 — hotkey 의 진입점. 보이는데 포커스가 없는 창은 숨기지 않고 앞으로 가져온다 (KWin · cosmic-comp). GNOME ·
+    /// #929 — hotkey 의 진입점. 보이는데 포커스가 없는 창은 숨기지 않고 앞으로 가져온다 (KWin · cosmic-comp · Hyprland). GNOME ·
     /// Cinnamon 은 확장이 같은 일을 하고, 나머지는 창이 늘 위에 있어 숨긴다.
     fn handleActivatedToggle(self: *Client) !void {
         if (self.hotkeyRaises()) {
@@ -9563,6 +9596,8 @@ const Client = struct {
         if (self.surface_hidden or self.dialog.active()) return false;
         // 첫 창이 뜨는 중이면 `toggleVisible` 이 무시한다 (#760 · #790).
         if (self.pending_initial_show or self.initial_show_running or self.sessionAwaitsGrid()) return false;
+        // Hyprland 는 포커스가 마우스를 따라가므로 물러났는지만 본다.
+        if (hyprlandCompositor(self.rt)) return self.layer_yielded and self.layerFollowsFocus();
         // 키보드가 없으면 포커스를 알 수 없다 — 예전처럼 숨긴다.
         if (self.keyboard_id == 0) return false;
         if (!self.layer_yielded and self.last_keyboard_focus_surface_id == self.surface_id) return false;
@@ -10204,7 +10239,7 @@ const Client = struct {
             self.output_recreate_deferred = false;
             log.appendLine("wayland", "output returned — recreating the deferred surface (#859)", .{});
         }
-        log.appendLineVerbose("input", "drainOutputRecreate — swapMainSurfaceSeamless (output loss #241, or hotkey raise on COSMIC #929)", .{});
+        log.appendLineVerbose("input", "drainOutputRecreate — swapMainSurfaceSeamless (output loss #241, or hotkey raise on COSMIC and Hyprland #929)", .{});
         self.swapMainSurfaceSeamless();
     }
 
@@ -11102,13 +11137,14 @@ const Client = struct {
     /// 다시 맞춘다 (`shortcut_sync.resyncHyprland` — worker 여럿이 동시에 받아도 잠금으로
     /// 한 번씩 돌고, 뒤에 도는 쪽은 이미 걸린 것을 보고 아무것도 안 한다).
     fn handleHyprlandReloadEvent(self: *Client) void {
-        const reloaded = hyprland_ipc.readReloadEvent(self.hyprland_reload_fd, &self.hyprland_event_tail) catch |err| {
+        const seen = hyprland_ipc.readEvents(self.hyprland_reload_fd, &self.hyprland_events) catch |err| {
             log.appendLine("hyprland", "reload subscription closed: {s}", .{@errorName(err)});
             closeFd(self.hyprland_reload_fd);
             self.hyprland_reload_fd = -1;
             return;
         };
-        if (!reloaded) return;
+        if (seen.clicked) self.yieldOnOutsideClick();
+        if (!seen.reloaded) return;
         log.appendLine("hyprland", "config reloaded — registering the hotkeys again", .{});
         shortcut_sync_linux.resyncHyprland(self.rt, self.allocator);
     }

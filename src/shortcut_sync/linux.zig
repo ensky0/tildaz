@@ -11,6 +11,7 @@ const physical_key = @import("../physical_key.zig");
 const kglobalaccel = @import("../host/linux/kglobalaccel.zig");
 const app_id = @import("../app_id.zig");
 const cosmic_ron = @import("../cosmic_ron.zig");
+const hyprland_ipc = @import("../host/linux/hyprland_ipc.zig");
 
 pub fn sync(rt: Runtime, allocator: std.mem.Allocator, indices: []const u32) !void {
     try instance_identity.syncDesktopEntries(rt, allocator, indices);
@@ -150,7 +151,38 @@ fn syncHyprland(rt: Runtime, allocator: std.mem.Allocator, indices: []const u32)
         if (!try bindHyprland(rt, allocator, parser, item.accel, item.command)) return error.HyprctlFailed;
         added += 1;
     }
+    ensureHyprlandClickSignal(rt, allocator, parser, actual.value) catch |err| {
+        log.appendLine("hyprland", "click signal skipped: {s}", .{@errorName(err)});
+    };
     log.appendLine("hyprland", "numbered hotkeys synchronized parser={s} desired={} kept={} removed={} added={}", .{ @tagName(parser), desired.items.len, kept, removed, added });
+}
+
+/// #929 — 왼쪽 클릭을 앱에 알리는 바인딩을 건다. 이미 있으면 그대로 둔다.
+///
+/// Hyprland 의 기본 포커스는 마우스를 따라가서, 포커스를 잃은 것만으로는 사용자가 다른 창을 **클릭했는지**
+/// 알 수 없다. `non_consuming` 이라 클릭은 원래 가던 곳으로 그대로 간다. 하는 일은 이벤트 소켓에 한 줄
+/// 보내는 것뿐이고, worker 들이 그 줄을 듣는다 (`hyprland_ipc.readEvents`).
+///
+/// **지우지 않는다.** unbind 는 조합 단위라 사용자가 같은 버튼에 건 것까지 지운다. 남아 있어도 듣는
+/// 앱이 없으면 아무 일도 없고, Hyprland 이 설정을 다시 읽거나 끝나면 사라진다.
+fn ensureHyprlandClickSignal(rt: Runtime, allocator: std.mem.Allocator, parser: HyprlandParser, actual: []const HyprlandBind) !void {
+    const event = hyprland_ipc.click_event;
+    for (actual) |binding| {
+        const ours = switch (parser) {
+            .lua => std.mem.eql(u8, binding.description, event),
+            .legacy => std.mem.eql(u8, binding.dispatcher, "event") and std.mem.eql(u8, binding.arg, event),
+        };
+        if (ours) return;
+    }
+    const ok = switch (parser) {
+        .legacy => try runHyprctl(rt, allocator, &.{ "hyprctl", "keyword", "bindn", ",mouse:272,event," ++ event }),
+        .lua => try runHyprctl(rt, allocator, &.{
+            "hyprctl",
+            "eval",
+            "hl.bind(\"mouse:272\", hl.dsp.event(\"" ++ event ++ "\"), { non_consuming = true, description = \"" ++ event ++ "\" })",
+        }),
+    };
+    if (!ok) return error.HyprctlFailed;
 }
 
 const HyprlandDesired = struct {
