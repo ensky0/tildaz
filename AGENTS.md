@@ -1077,6 +1077,7 @@ perf 덤프에 한 줄이 붙어요.
 | [`tool/key-bytes-check_macos.sh`](tool/key-bytes-check_macos.sh) | `Ctrl` + 기호 · 숫자 · Space 의 PTY 바이트를 세 OS 공용 표 [`tool/key-bytes-cases.tsv`](tool/key-bytes-cases.tsv) 와 견줌 (legacy · mok2). 키는 `tool/input_macos.m` 로 keyCode + flags 를 보낸다 |
 | [`tool/key-tool-check_macos.sh`](tool/key-tool-check_macos.sh) | Key Identifier Tool ([#869](https://github.com/ensky0/tildaz/issues/869)) 과 다이얼로그의 입력기 ([#870](https://github.com/ensky0/tildaz/issues/870)) 를 모드별로 판정 — `key` (`tildaz --key` · stdout · 클립보드) · `menu` (`⋯` 메뉴 → 도구 · 도구가 뜬 동안 전역 hotkey) · `newinst` (새 인스턴스 창) · `ime` (2벌식) · `keys` (`[keys]` 에 새 이름 `cmd+;` · `cmd+home` · `ctrl+menu` 를 적고 실제로 탭이 생기고 닫히는지, macOS 에 없는 `printscreen` · `scrolllock` · `pause` 는 시작 안내가 거부하는지 — [#873](https://github.com/ensky0/tildaz/issues/873)). Linux · Windows 판의 짝이에요. 판정은 앱의 자세한 로그 한 줄이에요 (`[dialog] prompt state …` — `log.logPromptState`). 격리 config 폴더에서 돌고 dev TildaZ 가 떠 있으면 시작하지 않아요 |
 | [`tool/last-tab-check_macos.sh`](tool/last-tab-check_macos.sh) | 마지막 탭이 닫힐 때의 동작 (`on_last_tab_close` · [#877](https://github.com/ensky0/tildaz/issues/877)) — `exit` · 탭 닫기 · pane 닫기 뒤에 새 셸을 띄우고 숨기는지, hotkey 로 다시 뜨는지, `quit` 설정 · 곧바로 끝나는 셸 · `-e` 실행은 끝나는지. 준비와 키 함수는 `key-tool-check_macos.sh` 것을 빌려 써요 (`TZKT_LIB=1`). 새 셸인지는 현재 폴더로 봐요 — 닫기 전에 `/tmp` 로 옮겨 둬요. `tty` 는 닫힌 셸의 이름을 새 셸이 물려받아서 못 써요. 숨긴 뒤에는 앱이 맨 앞 앱으로 남아 있어서 숨김은 로그 (`[toggle] hide`) 로 봐요 |
+| [`tool/raise-check_macos.sh`](tool/raise-check_macos.sh) | z-order 양보와 hotkey ([#929](https://github.com/ensky0/tildaz/issues/929)) — 다른 앱을 클릭하면 뒤로 물러나는지, 가려진 채 hotkey 를 누르면 숨지 않고 앞으로 오는지 (`[toggle] raise`), 포커스가 있을 때는 숨는지, About 을 연 채 · 마지막 탭 숨김은 그대로인지, `always_on_top = true` 면 늘 위에 남고 hotkey 가 숨기는지. Linux 판의 짝이에요. 다른 앱은 도구가 빌드하는 작은 Cocoa 창이고, 맨 위 창과 층은 `CGWindowList` 로 읽어요. 준비와 키 함수는 `key-tool-check_macos.sh` 것을 빌려 써요 (`TZKT_LIB=1`). `--app <판>/zig-out/TildaZ-dev.app` 으로 다른 판을 재요. 고치기 전 판은 R2 에서 숨어서 그 뒤 칸이 어긋나니, 대조군은 `RAISE_ONLY_DIALOG=1` 로 다이얼로그 칸부터 재요. 평소 쓰는 릴리즈 창이 보이면 시작하지 않아요 — 먼저 숨겨요 |
 
 - **`key-bytes-check_macos.sh` 는 켜진 시스템 단축키를 보내지 않고 SKIP 해요.** `⌃Space` 를 보내면 사용자의 입력 소스가
   바뀌어요. `com.apple.symbolichotkeys` 를 읽는데, **항목이 없으면 macOS 기본값이 적용돼요** — 60 번 (`⌃Space`) 은
@@ -1119,6 +1120,11 @@ perf 덤프에 한 줄이 붙어요.
 - **VS Code 같은 창이 화면을 다 덮고 있으면 새 tildaz 창이 그 뒤에 떠요.** 그러면 `mac-input focus` 의 가운데 클릭이 그 창으로
   가요. 덮는 창을 줄이고 재요. 키가 닿았는지는 창 순서가 아니라 **앱 로그**로 확인해요 — ScreenCaptureKit 창 목록의 순서는 키가
   닿은 회차에도 tildaz 를 뒤로 냈어요 (같은 회차).
+- **`raise-check_macos.sh` 를 만들며 알게 된 것** (2026-12-25 · MacBook Pro M5 Pro · macOS 27.3.1 · [#929](https://github.com/ensky0/tildaz/issues/929)).
+  - **About 다이얼로그는 층 8 로 넓게 떠서 옆의 다른 창을 통째로 덮어요.** 그 창을 클릭하려면 About 창 아래쪽에 다시 띄워요.
+  - **새로 띄운 다른 앱 창이 포커스를 가져갈 수 있어요.** 띄운 뒤 TildaZ 가 맨 앞 앱이 되기를 기다려요.
+  - **TildaZ 창 층은 앞일 때 101, 물러나면 0 이에요.** `always_on_top = true` 면 다른 앱이 앞이어도 101 이에요.
+  - **숨김 로그는 `[toggle] hide$` 로 세요.** `[toggle] hide skipped — a dialog is open …` 줄이 같은 머리말로 시작해요.
 - **`key-tool-check_macos.sh` 를 만들며 알게 된 것** (2026-12-06 · MacBook Pro M5 Pro · macOS 27.2 · [#869](https://github.com/ensky0/tildaz/issues/869)).
   - **합성 키는 그때 맨 앞에 있는 앱으로 가요.** `mac-input send … --pid <pid>` 는 키마다 맨 앞 앱이 그 pid 인지 보고, 아니면
     보내지 않고 끝나요 (종료 코드 6). `click … --pid` · `button` 은 그 자리의 맨 위 창이 그 pid 것인지 봐요.
