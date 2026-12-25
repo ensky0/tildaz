@@ -12,43 +12,22 @@ const posix = std.posix;
 const unix_socket = @import("unix_socket.zig");
 const Runtime = @import("../../runtime.zig").Runtime;
 const log = @import("../../log.zig");
-const app_id = @import("../../app_id.zig");
 
-const reload_line = "\nconfigreloaded>>";
+const needle = "\nconfigreloaded>>";
 
-/// #929 — 왼쪽 클릭마다 오는 신호의 이름. 클릭을 막지 않는 바인딩이 보낸다
-/// (`shortcut_sync/linux.zig` 의 `ensureHyprlandClickSignal`). Hyprland 은 `custom>><이름>` 한 줄로 전한다.
-pub const click_event = app_id.name ++ "-click";
-const click_line = "\ncustom>>" ++ click_event ++ "\n";
+/// 앞선 읽기의 끝부분. 이벤트 줄이 두 번의 `read` 에 걸쳐 갈라져도 찾기 위해 둔다.
+/// 처음에는 `\n` 하나로 시작한다 — 흐름의 첫 줄도 줄 머리다.
+pub const Tail = struct {
+    buf: [needle.len - 1]u8 = undefined,
+    len: usize = 0,
 
-/// 한 가지 줄을 찾는 자리. 앞선 읽기의 끝부분을 들고 있어, 이벤트 줄이 두 번의 `read` 에 걸쳐
-/// 갈라져도 찾는다. 처음에는 `\n` 하나로 시작한다 — 흐름의 첫 줄도 줄 머리다.
-fn Finder(comptime needle: []const u8) type {
-    return struct {
-        buf: [needle.len - 1]u8 = .{'\n'} ++ @as([needle.len - 2]u8, @splat(0)),
-        len: usize = 1,
-
-        fn scan(self: *@This(), chunk: []const u8) bool {
-            var joined: [needle.len - 1 + 4096]u8 = undefined;
-            const take = @min(chunk.len, 4096);
-            @memcpy(joined[0..self.len], self.buf[0..self.len]);
-            @memcpy(joined[self.len..][0..take], chunk[0..take]);
-            const all = joined[0 .. self.len + take];
-            const found = std.mem.find(u8, all, needle) != null;
-            const keep = @min(all.len, self.buf.len);
-            std.mem.copyForwards(u8, self.buf[0..keep], all[all.len - keep ..]);
-            self.len = keep;
-            return found;
-        }
+    pub const start: Tail = blk: {
+        var t: Tail = .{};
+        t.buf[0] = '\n';
+        t.len = 1;
+        break :blk t;
     };
-}
-
-pub const Events = struct {
-    reload: Finder(reload_line) = .{},
-    click: Finder(click_line) = .{},
 };
-
-pub const Seen = struct { reloaded: bool, clicked: bool };
 
 fn eventSocketPath(rt: Runtime, buf: []u8) ?[]const u8 {
     const runtime_dir = rt.environ.getPosix("XDG_RUNTIME_DIR") orelse return null;
@@ -92,8 +71,8 @@ pub fn subscribeReload(rt: Runtime) ?posix.fd_t {
     return fd;
 }
 
-/// 소켓이 읽기 가능할 때 부른다. 받은 것 안에 reload · 클릭 줄이 있는지 돌려준다. 연결이 끊기면 error.
-pub fn readEvents(fd: posix.fd_t, events: *Events) !Seen {
+/// 소켓이 읽기 가능할 때 부른다. 받은 것 안에 reload 줄이 있으면 `true`. 연결이 끊기면 error.
+pub fn readReloadEvent(fd: posix.fd_t, tail: *Tail) !bool {
     var chunk: [4096]u8 = undefined;
     while (true) {
         const rc = posix.system.read(fd, &chunk, chunk.len);
@@ -103,29 +82,33 @@ pub fn readEvents(fd: posix.fd_t, events: *Events) !Seen {
         };
         const n: usize = @intCast(rc);
         if (n == 0) return error.HyprlandEventsClosed;
-        return .{ .reloaded = events.reload.scan(chunk[0..n]), .clicked = events.click.scan(chunk[0..n]) };
+        return scan(tail, chunk[0..n]);
     }
 }
 
-test "#700 the reload line is found at a line start, even across reads" {
-    var f: Finder(reload_line) = .{};
-    try std.testing.expect(f.scan("configreloaded>>\n"));
-
-    f = .{};
-    try std.testing.expect(!f.scan("activewindow>>foot,~\nconfigrel"));
-    try std.testing.expect(f.scan("oaded>>\nworkspace>>1\n"));
-
-    // 창 제목에 같은 글자가 있다 — 줄 머리가 아니므로 reload 가 아니다.
-    f = .{};
-    try std.testing.expect(!f.scan("activewindow>>foot,echo configreloaded>>\n"));
-    try std.testing.expect(!f.scan("workspace>>2\n"));
+fn scan(tail: *Tail, chunk: []const u8) bool {
+    var joined: [needle.len - 1 + 4096]u8 = undefined;
+    const take = @min(chunk.len, 4096);
+    @memcpy(joined[0..tail.len], tail.buf[0..tail.len]);
+    @memcpy(joined[tail.len..][0..take], chunk[0..take]);
+    const all = joined[0 .. tail.len + take];
+    const found = std.mem.find(u8, all, needle) != null;
+    const keep = @min(all.len, tail.buf.len);
+    std.mem.copyForwards(u8, tail.buf[0..keep], all[all.len - keep ..]);
+    tail.len = keep;
+    return found;
 }
 
-test "#929 the click line is reported once and only for this build" {
-    var f: Finder(click_line) = .{};
-    try std.testing.expect(f.scan("custom>>" ++ click_event ++ "\n"));
-    try std.testing.expect(!f.scan("workspace>>2\n"));
-    try std.testing.expect(!f.scan("custom>>" ++ click_event ++ "-other\ncustom>>other-click\n"));
-    try std.testing.expect(!f.scan("custom>>" ++ click_event));
-    try std.testing.expect(f.scan("\n"));
+test "#700 the reload line is found at a line start, even across reads" {
+    var tail: Tail = .start;
+    try std.testing.expect(scan(&tail, "configreloaded>>\n"));
+
+    tail = .start;
+    try std.testing.expect(!scan(&tail, "activewindow>>foot,~\nconfigrel"));
+    try std.testing.expect(scan(&tail, "oaded>>\nworkspace>>1\n"));
+
+    // 창 제목에 같은 글자가 있다 — 줄 머리가 아니므로 reload 가 아니다.
+    tail = .start;
+    try std.testing.expect(!scan(&tail, "activewindow>>foot,echo configreloaded>>\n"));
+    try std.testing.expect(!scan(&tail, "workspace>>2\n"));
 }
