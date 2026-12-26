@@ -1315,6 +1315,11 @@ const Client = struct {
     awaiting_frame: bool = false,
     active_buffer: ?SurfaceBuffer = null,
     retired_buffers: std.ArrayList(SurfaceBuffer) = .empty,
+    /// #932 — KWin 의 일반 창을 숨길 때 버리지 않고 맡아 둔 buffer. 일반 창은 숨길 때 표면을
+    /// 없애고 보일 때 새로 만드는데, 그때마다 buffer 를 새로 할당하면 보이는 데 4 ms 가 더 든다
+    /// (2026-12-26 실제 KDE 세션 — 새로 할당 5 ms · 재사용 1 ms). 다음에 보일 때 compositor 가
+    /// 놓아 준 (release) 것만 다시 쓰고 나머지는 그때 버린다 (`restoreStashedBuffers`).
+    stashed_buffers: std.ArrayList(SurfaceBuffer) = .empty,
     compositor_id: u32 = 0,
     shm_id: u32 = 0,
     // #277 — `zwp_linux_dmabuf_v1`. 0 이면 compositor 가 노출하지 않은 것.
@@ -1988,6 +1993,11 @@ const Client = struct {
             buffer.deinit();
         }
         self.retired_buffers.deinit(self.allocator);
+        for (self.stashed_buffers.items) |*buffer| {
+            self.destroyBufferObject(buffer.id);
+            buffer.deinit();
+        }
+        self.stashed_buffers.deinit(self.allocator);
         // #203 Phase C — dialog surface 가 떠 있는 상태로 종료 시 cleanup.
         // wayland connection 이 곧 close 라 send 실패는 무시 — buffer mmap /
         // fd 만 안전하게 해제.
@@ -2887,6 +2897,7 @@ const Client = struct {
     }
 
     fn createShellObjects(self: *Client) !void {
+        self.restoreStashedBuffers();
         self.surface_id = self.allocId();
         try self.sendNewId(self.compositor_id, 0, self.surface_id);
         // `set_opaque_region` 으로 surface 가 alpha 블렌딩 없이 직접 composite
@@ -4848,6 +4859,50 @@ const Client = struct {
         self.noteMainMapped();
         painted_frame = true;
         return true;
+    }
+
+    /// #932 — 숨기기 직전에 본 창의 buffer 를 맡아 둔다. `destroyShellObjects` 가 버리지 않게
+    /// 목록에서 뺀다. 표면이 없어지면 compositor 가 놓아 주고, 그 통보는 `handleBufferEvent` 가 받는다.
+    fn stashBuffersForNextShow(self: *Client) void {
+        if (self.active_buffer) |buffer| {
+            self.active_buffer = null;
+            self.stashed_buffers.append(self.allocator, buffer) catch {
+                self.destroyBufferObject(buffer.id);
+                var owned = buffer;
+                owned.deinit();
+            };
+        }
+        for (self.retired_buffers.items) |buffer| {
+            self.stashed_buffers.append(self.allocator, buffer) catch {
+                self.destroyBufferObject(buffer.id);
+                var owned = buffer;
+                owned.deinit();
+            };
+        }
+        self.retired_buffers.clearRetainingCapacity();
+    }
+
+    /// #932 — 맡아 둔 buffer 가운데 compositor 가 놓아 준 것만 재사용 목록에 넣는다. 아직 잡혀 있는
+    /// 것은 버린다 — 들고 있으면 크기당 buffer 수 한도 (`max_buffers_per_size`) 를 채워, 끝내 놓아
+    /// 주지 않을 때 새 buffer 를 못 만든다. 크기가 달라진 것은 다음 redraw 가 버린다.
+    fn restoreStashedBuffers(self: *Client) void {
+        if (self.stashed_buffers.items.len == 0) return;
+        var reused: usize = 0;
+        var dropped: usize = 0;
+        for (self.stashed_buffers.items) |buffer| {
+            if (buffer.released) {
+                if (self.retired_buffers.append(self.allocator, buffer)) |_| {
+                    reused += 1;
+                    continue;
+                } else |_| {}
+            }
+            self.destroyBufferObject(buffer.id);
+            var owned = buffer;
+            owned.deinit();
+            dropped += 1;
+        }
+        self.stashed_buffers.clearRetainingCapacity();
+        log.appendLineVerbose("wayland", "stashed buffers: {d} reusable, {d} dropped (#932)", .{ reused, dropped });
     }
 
     fn retireActiveBuffer(self: *Client) !void {
@@ -9467,6 +9522,13 @@ const Client = struct {
             }
         }
 
+        for (self.stashed_buffers.items) |*buffer| {
+            if (buffer.id == id) {
+                buffer.released = true;
+                return true;
+            }
+        }
+
         // Dialog active/retired buffer도 main surface와 같은 release 수명으로
         // 관리한다. 현재 표시 중인 buffer는 compositor가 release하지 않을 수
         // 있으므로 입력 갱신 때 새 buffer로 교체하고, 여기서 이전 것을 회수한다.
@@ -10249,6 +10311,8 @@ const Client = struct {
             log.appendLineVerbose("toggle", "hide — unmapped shell objects (#205 KWin 503121 workaround)", .{});
             return;
         }
+        // #932 — 일반 창은 다음에 보일 때 buffer 를 다시 쓴다.
+        if (self.plasma_surface_id != 0) self.stashBuffersForNextShow();
         try self.destroyShellObjects();
         self.surface_hidden = true;
         log.appendLineVerbose("toggle", "hide — destroyed shell objects (recreate path)", .{});

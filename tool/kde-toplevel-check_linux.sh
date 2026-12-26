@@ -36,6 +36,7 @@
 # 실기 — **지금의 KDE 세션**에 dev instance 9 창을 띄운다. 시작 전에 사용자에게 알린다.
 #
 #   tool/kde-toplevel-check_linux.sh real-up              # 띄운다 (hotkey Shift+F11 · 평소 쓰는 릴리즈 설정의 배치를 따른다)
+#   ONTOP=true tool/kde-toplevel-check_linux.sh real-up   # 예전 방식 (layer-shell · `always_on_top = true`) 으로 띄워 같은 잣대로 견준다
 #   tool/kde-toplevel-check_linux.sh real-measure [N]     # 숨김 · 보임을 N 번 (기본 10) 하고 보이는 데 걸린 시간을 낸다
 #   tool/kde-toplevel-check_linux.sh real-down            # 내리고 KDE 에 등록한 단축키를 지운다
 #
@@ -386,7 +387,7 @@ case "${1:-}" in real-up | real-measure | real-down)
         v=$(grep -m1 -E "^$k *=" "$U") && sed -i -E "s|^$k *=.*|$(printf '%s' "$v" | sed 's/[\\&|]/\\&/g')|" "$C"
       done
     fi
-    sed -i -E 's/^hotkey *=.*/hotkey = "shift+f11"/; s/^auto_start *=.*/auto_start = false/; s/^always_on_top *=.*/always_on_top = false/' "$C"
+    sed -i -E 's/^hotkey *=.*/hotkey = "shift+f11"/; s/^auto_start *=.*/auto_start = false/; s/^always_on_top *=.*/always_on_top = '"${ONTOP:-false}"'/' "$C"
     mkdir -p "$(dirname "$RLOG")"; : > "$RLOG"
     # `setsid` — 도구가 끝나도 창이 남는다. PID 는 실행 파일 경로로 찾는다 (이 폴더의 것은 이 도구가 띄운 것뿐이다).
     setsid env "${RE[@]}" WAYLAND_DISPLAY="$WL" TILDAZ_VERBOSE=1 "$RW/tildaz" --instance 9 > "$RW/app.out" 2>&1 < /dev/null &
@@ -438,7 +439,7 @@ MODE=all
 case " $MODES " in *" ${1:-} "*) MODE=$1; shift ;; esac
 BIN=$ROOT/zig-out/bin/tildaz
 [ "${1:-}" = --bin ] && { BIN=$(readlink -f "$2"); shift 2; }
-[ $# = 0 ] || { sed -n 2,42p "$0"; exit 2; }
+[ $# = 0 ] || { sed -n 2,43p "$0"; exit 2; }
 [ -x "$BIN" ] || { echo "빌드가 없다: $BIN" >&2; exit 1; }
 for t in kwin_wayland kscreen-doctor kreadconfig6 foot gdbus dbus-run-session python3; do command -v $t > /dev/null || { echo "없다: $t" >&2; exit 1; }; done
 
