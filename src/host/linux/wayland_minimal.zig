@@ -308,7 +308,29 @@ const OutputSlot = struct {
     // 로 set, `leave` 로 clear). 한 surface 가 동시에 여러 output 에 걸칠 수
     // 있어(spec) 집합으로 추적 — basis 선택 안정화에 사용.
     entered: bool = false,
+    // #932 — `zxdg_output_v1` 이 알려 준 전역 논리 좌표의 자리 · 크기와 이름 (`eDP-1` 등). KWin 의
+    // 일반 창 세션에서만 받는다 (`attachXdgOutput`). 0 이면 아직 모른다.
+    xdg_output_id: u32 = 0,
+    logical_x: i32 = 0,
+    logical_y: i32 = 0,
+    logical_w: i32 = 0,
+    logical_h: i32 = 0,
+    name_buf: [64]u8 = @splat(0),
+    name_len: u8 = 0,
+
+    fn name(self: *const OutputSlot) []const u8 {
+        return self.name_buf[0..self.name_len];
+    }
 };
+// zxdg_output_manager_v1 · zxdg_output_v1 — xdg-output-unstable-v1.xml 의 선언 순서.
+const zxdg_output_manager_v1_request_get_xdg_output: u16 = 1;
+const zxdg_output_v1_request_destroy: u16 = 0;
+const zxdg_output_v1_event_logical_position: u16 = 0;
+const zxdg_output_v1_event_logical_size: u16 = 1;
+const zxdg_output_v1_event_name: u16 = 3;
+// xdg_toplevel.configure_bounds (since 4) — 창이 넘지 않기를 권하는 크기. KWin 은 배치 영역
+// (패널이 예약한 자리를 뺀 화면) 의 크기를 첫 configure 앞에 보낸다.
+const xdg_toplevel_event_configure_bounds: u16 = 2;
 const wl_output_mode_flag_current: u32 = 0x1;
 // L8-β — wl_output 없는 환경 fallback. 정상 Wayland session 에선 늘 advertise
 // 되므로 거의 안 닿음 — 닿으면 startup 로그에 fallback 명시.
@@ -546,6 +568,8 @@ const Capabilities = struct {
     cosmic_workspace_manager: Global = .{},
     /// #932 — 본 창을 일반 창으로 놓을 때 쓰는 KDE 프로토콜. KWin 뿐이다.
     plasma_shell: Global = .{},
+    // #932 — 모니터의 논리 자리 · 크기 · 이름 (`fitPlacedAreaToBounds`).
+    xdg_output_manager: Global = .{},
 
     /// `skip_layer_shell` 은 sway 와, 셸 확장이 창을 맡는 데스크톱 (GNOME · Cinnamon) 에서 참이다
     /// (`Client.skipsLayerShell`). 먼저 sway ([#454](https://github.com/ensky0/tildaz/issues/454)) 다.
@@ -595,6 +619,8 @@ const Capabilities = struct {
             self.cosmic_workspace_manager = .{ .name = name, .version = advertised_version };
         } else if (std.mem.eql(u8, interface, "org_kde_plasma_shell")) {
             self.plasma_shell = .{ .name = name, .version = advertised_version };
+        } else if (std.mem.eql(u8, interface, "zxdg_output_manager_v1")) {
+            self.xdg_output_manager = .{ .name = name, .version = advertised_version };
         }
     }
 };
@@ -1367,6 +1393,16 @@ const Client = struct {
     /// 그 창을 놓을 때 쓴 영역 (패널을 뺀 화면 · 전역 논리 좌표). 뜨기 전에 배율이 바뀌면 이 값으로
     /// 자리와 크기를 다시 계산한다 (`applyScaleChange`).
     placed_area: plasma_placement.Rect = .{ .x = 0, .y = 0, .w = 0, .h = 0 },
+    /// plasmashell 이 답한 영역 그대로와 그 모니터의 이름. `placed_area` 는 여기서 시작해 KWin 의
+    /// 배치 영역에 맞춘 값이다 (`fitPlacedAreaToBounds`).
+    placed_panel_area: plasma_placement.Rect = .{ .x = 0, .y = 0, .w = 0, .h = 0 },
+    placed_output_name_buf: [128]u8 = @splat(0),
+    placed_output_name_len: usize = 0,
+    /// `xdg_toplevel.configure_bounds` 로 받은 크기. 뒤따르는 `xdg_surface.configure` 에서 쓴다.
+    placed_bounds_w: i32 = 0,
+    placed_bounds_h: i32 = 0,
+    placed_bounds_pending: bool = false,
+    xdg_output_manager_id: u32 = 0,
     /// 그 창의 지금 논리 크기. 우리가 정하고, compositor 가 configure 로 크기를 주면 그 값을 따른다.
     placed_logical_w: i32 = 0,
     placed_logical_h: i32 = 0,
@@ -2428,7 +2464,13 @@ const Client = struct {
         self.shm_id = self.allocId();
         try self.bind(self.caps.shm.name, "wl_shm", 1, self.shm_id);
         self.wm_base_id = self.allocId();
-        try self.bind(self.caps.xdg_wm_base.name, "xdg_wm_base", 1, self.wm_base_id);
+        // #932 — KWin 의 일반 창 세션만 4 판으로 bind 한다. `configure_bounds` (since 4) 로 배치
+        // 영역의 크기를 받으려는 것이다. 2~4 판이 더하는 것 중 우리에게 오는 이벤트는 그것 하나다
+        // (나머지는 popup 과 configure 의 states 값이고, 우리는 popup 을 안 쓰고 states 를 안 읽는다).
+        // 다른 데스크톱은 1 판 그대로다.
+        const placed_capable = self.caps.plasma_shell.version >= org_kde_plasma_shell_min_version and kwinCompositor(self.rt);
+        const wm_base_version: u32 = if (placed_capable) @min(self.caps.xdg_wm_base.version, 4) else 1;
+        try self.bind(self.caps.xdg_wm_base.name, "xdg_wm_base", wm_base_version, self.wm_base_id);
         // #277 — GPU (dma-buf) 경로. **v4 가 있으면 v4 로 bind 하고 feedback 을 쓴다.**
         // v4 부터 `format` / `modifier` event 는 deprecated 이고 compositor 가 보내지
         // *않으므로* (프로토콜 명시), v4 로 bind 하면 feedback 이 유일한 정보원이다.
@@ -2537,6 +2579,17 @@ const Client = struct {
             if (self.output_id == 0) self.output_id = slot.object_id;
         }
         self.globals_bound = true;
+        // #932 — 모니터의 논리 자리 · 크기 · 이름. plasma-shell 을 쓰는 세션에서만 받는다.
+        if (self.plasma_shell_id != 0 and self.caps.xdg_output_manager.name != 0) {
+            self.xdg_output_manager_id = self.allocId();
+            try self.bind(
+                self.caps.xdg_output_manager.name,
+                "zxdg_output_manager_v1",
+                @min(self.caps.xdg_output_manager.version, 3),
+                self.xdg_output_manager_id,
+            );
+            for (&self.outputs) |*slot| try self.attachXdgOutput(slot);
+        }
         // #929 — COSMIC 워크스페이스의 타일링 상태. `wl_output` 을 bind 한 뒤에 둔다 — 그룹의
         // `output_enter` 가 우리 output 객체 id 로 온다. 측정 창 (`-e`) 은 물러나지 않으니 받지 않는다.
         if (self.caps.ext_workspace_manager.name != 0 and
@@ -2917,10 +2970,12 @@ const Client = struct {
     /// 패널을 따르고, plasmashell 이 답하지 않는 순간 (시작 직후 등) 은 그 한 번만 layer-shell 이다.
     fn placedToplevelArea(self: *Client) ?plasma_placement.Rect {
         if (!self.prefersPlacedToplevel()) return null;
-        const area = plasma_placement.queryWorkArea(&self.dbus_session.?) orelse {
+        const found = plasma_placement.queryWorkArea(&self.dbus_session.?, &self.placed_output_name_buf) orelse {
             log.appendLine("placement", "work area unavailable — falling back to layer-shell for this window (#932)", .{});
             return null;
         };
+        self.placed_output_name_len = found.output.len;
+        const area = found.rect;
         const rect = self.placedRectIn(area);
         if (rect.w <= 0 or rect.h <= 0) return null;
         return area;
@@ -2933,6 +2988,81 @@ const Client = struct {
         if (self.fullscreen_mode != .none) return area;
         const l = self.layoutIn(area.w, area.h);
         return plasma_placement.rectInside(area, l.margin_top, l.margin_right, l.margin_bottom, l.margin_left);
+    }
+
+    /// #932 — bind 한 모니터에 `zxdg_output_v1` 을 붙인다. 자리 · 크기 · 이름이 이벤트로 온다.
+    fn attachXdgOutput(self: *Client, slot: *OutputSlot) !void {
+        if (self.xdg_output_manager_id == 0 or slot.object_id == 0 or slot.xdg_output_id != 0) return;
+        slot.xdg_output_id = self.allocId();
+        try self.sendArgs(
+            self.xdg_output_manager_id,
+            zxdg_output_manager_v1_request_get_xdg_output,
+            &.{ slot.xdg_output_id, slot.object_id },
+        );
+    }
+
+    fn handleXdgOutputEvent(slot: *OutputSlot, opcode: u16, payload: []const u8) void {
+        switch (opcode) {
+            zxdg_output_v1_event_logical_position => if (payload.len >= 8) {
+                slot.logical_x = readI32(payload[0..4]);
+                slot.logical_y = readI32(payload[4..8]);
+            },
+            zxdg_output_v1_event_logical_size => if (payload.len >= 8) {
+                slot.logical_w = readI32(payload[0..4]);
+                slot.logical_h = readI32(payload[4..8]);
+            },
+            zxdg_output_v1_event_name => {
+                var p = Parser{ .buf = payload };
+                const text = p.readString() catch return;
+                if (text.len > slot.name_buf.len) return;
+                @memcpy(slot.name_buf[0..text.len], text);
+                slot.name_len = @intCast(text.len);
+            },
+            else => {},
+        }
+    }
+
+    /// #932 — 이름이 `output_name` 인 모니터의 전역 논리 사각형. 이름을 못 받은 세션
+    /// (`zxdg_output_v1` 1 판) 은 모니터가 하나일 때만 그 모니터로 본다.
+    fn outputLogicalRect(self: *const Client, output_name: []const u8) ?plasma_placement.Rect {
+        var only: ?*const OutputSlot = null;
+        var known: usize = 0;
+        for (&self.outputs) |*slot| {
+            if (slot.xdg_output_id == 0 or slot.logical_w <= 0 or slot.logical_h <= 0) continue;
+            known += 1;
+            only = slot;
+            if (slot.name_len != 0 and std.mem.eql(u8, slot.name(), output_name))
+                return .{ .x = slot.logical_x, .y = slot.logical_y, .w = slot.logical_w, .h = slot.logical_h };
+        }
+        const slot = only orelse return null;
+        if (known != 1 or slot.name_len != 0) return null;
+        return .{ .x = slot.logical_x, .y = slot.logical_y, .w = slot.logical_w, .h = slot.logical_h };
+    }
+
+    /// #932 — KWin 이 알려 준 배치 영역의 크기 (`configure_bounds`) 로 `placed_area` 를 맞추고 자리를
+    /// 다시 보낸다. 첫 buffer 를 commit 하기 전이라 창은 맞춘 자리에 처음 뜬다. 이유와 규칙은
+    /// `plasma_placement.fitToPlacementBounds` 에 있다.
+    ///
+    /// cover 전체화면은 건너뛴다 — 자리와 크기를 KWin 이 정한다.
+    fn fitPlacedAreaToBounds(self: *Client) !void {
+        if (self.plasma_surface_id == 0 or self.fullscreen_mode == .cover) return;
+        const output = self.outputLogicalRect(self.placed_output_name_buf[0..self.placed_output_name_len]) orelse {
+            log.appendLineVerbose("placement", "output rect unknown — keeping the plasmashell area (#932)", .{});
+            return;
+        };
+        const fitted = plasma_placement.fitToPlacementBounds(output, self.placed_panel_area, self.placed_bounds_w, self.placed_bounds_h);
+        if (std.meta.eql(fitted, self.placed_area)) return;
+        log.appendLineVerbose("placement", "area fitted to KWin bounds {d}x{d} on output {d},{d} {d}x{d}: {d},{d} {d}x{d} -> {d},{d} {d}x{d} (#932)", .{
+            self.placed_bounds_w,     self.placed_bounds_h,
+            output.x,                 output.y,
+            output.w,                 output.h,
+            self.placed_panel_area.x, self.placed_panel_area.y,
+            self.placed_panel_area.w, self.placed_panel_area.h,
+            fitted.x,                 fitted.y,
+            fitted.w,                 fitted.h,
+        });
+        self.placed_area = fitted;
+        try self.sendPlacedGeometry();
     }
 
     /// #932 — 일반 창의 자리를 보내고 (다음 commit 에 적용된다) 크기를 맞춘다.
@@ -3002,6 +3132,8 @@ const Client = struct {
         if (placed_area) |area| {
             // toplevel 을 만든 뒤에 붙인다 — KWin 은 그 순간의 창에 이 객체를 잇는다.
             self.placed_area = area;
+            self.placed_panel_area = area;
+            self.placed_bounds_pending = false;
             // 일반 창에는 물러날 층이 없다. layer-shell 창이던 때의 표시를 남기지 않는다 (#929).
             self.layer_yielded = false;
             self.plasma_surface_id = self.allocId();
@@ -6244,6 +6376,14 @@ const Client = struct {
             try self.handleOutputEvent(slot, opcode, payload);
             return;
         }
+        if (self.xdg_output_manager_id != 0) {
+            for (&self.outputs) |*slot| {
+                if (slot.xdg_output_id != 0 and slot.xdg_output_id == id) {
+                    handleXdgOutputEvent(slot, opcode, payload);
+                    return;
+                }
+            }
+        }
         // #295 — main surface 의 enter/leave (surface 가 걸친 output 알림). 여기선
         // entered 집합만 갱신하고 basis 판정은 batch 종료 후 drainSurfaceOutputs 로
         // 미룬다 — 한 batch 에 여러 enter 가 와도 중간값으로 recreate 예약하지 않게.
@@ -6304,6 +6444,15 @@ const Client = struct {
             try self.handleToplevelConfigure(payload);
             return;
         }
+        if (self.toplevel_id != 0 and id == self.toplevel_id and opcode == xdg_toplevel_event_configure_bounds) {
+            // #932 — 뒤따르는 `xdg_surface.configure` 에서 쓴다 (`fitPlacedAreaToBounds`).
+            if (payload.len >= 8 and self.plasma_surface_id != 0) {
+                self.placed_bounds_w = readI32(payload[0..4]);
+                self.placed_bounds_h = readI32(payload[4..8]);
+                self.placed_bounds_pending = true;
+            }
+            return;
+        }
         if (self.toplevel_id != 0 and id == self.toplevel_id and opcode == 1) {
             // #241 — hide 상태의 close 는 사용자 Alt+F4 가 아니라 compositor 측
             // 이벤트(output 변화 등). xdg_toplevel.close 는 권고일 뿐이고 surface 는
@@ -6326,6 +6475,10 @@ const Client = struct {
             // 신호 — 이전 frame callback 이 fire 안 했을 수도 있으므로 reset.
             self.awaiting_frame = false;
             self.frame_callback_id = 0;
+            if (self.placed_bounds_pending) {
+                self.placed_bounds_pending = false;
+                try self.fitPlacedAreaToBounds();
+            }
             self.applyPendingSize();
             if (self.viewport_id != 0 and self.window_width > 0 and self.window_height > 0) {
                 // #932 — KWin 의 일반 창은 논리 크기를 안다. 물리 크기에서 되돌려 계산하면 내림이라
@@ -9370,6 +9523,7 @@ const Client = struct {
                     return;
                 };
                 if (self.output_id == 0) self.output_id = slot.object_id;
+                self.attachXdgOutput(slot) catch {};
                 log.appendLine("wayland", "wl_output bound after hotplug name={} object_id={} (#241/#295)", .{ slot.global_name, slot.object_id });
             }
         }
@@ -9414,6 +9568,7 @@ const Client = struct {
             return;
         };
         const removed_object_id = slot.object_id;
+        if (slot.xdg_output_id != 0) self.sendNoArgs(slot.xdg_output_id, zxdg_output_v1_request_destroy) catch {};
         slot.* = .{};
         self.output_topology_pending = true;
         if (self.current_output_object_id == removed_object_id) self.current_output_object_id = 0;

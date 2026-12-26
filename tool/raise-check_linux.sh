@@ -19,7 +19,7 @@
 # KDE 는 KWin 스크립트). KDE 는 진짜 클릭 · 키를 넣는다 (`kwin-input_linux.py`).
 #
 # KDE 의 본 창은 일반 창이다 (#932). 앱은 놓을 자리를 plasmashell 에 묻는데 가상 KWin 에는 plasmashell 이
-# 없어서, 같은 이름으로 답하는 가짜를 띄운다 (`fake-plasmashell_linux.py` — 아래 44 px 가 패널인 척).
+# 없어서, 같은 이름으로 답하는 가짜를 띄운다 (`fake-plasmashell_linux.py` — 아래 44 px 가 패널인 척, KWin 쪽 예약은 `fake-panel_linux.py`).
 # `KDE_LAYER=1` 이면 띄우지 않는다. 그러면 앱이 layer-shell 로 물러서고, 창이 층을 오간다 (#929).
 #
 # COSMIC 은 창 상태를 물을 길이 없다. 앞뒤는 캡처의 픽셀로 (다른 창은 흰색, 터미널은 빨강), 포커스는 앱
@@ -69,8 +69,11 @@ if [ $DE = kde ] && [ "${1:-}" = --inner ]; then
   LOG=$W/state/tildaz-dev/tildaz_9.log
 
   # #932 — 가짜 plasmashell 이 "패널을 뺀 화면" 을 답하면 앱이 일반 창으로 뜬다. `always_on_top` 은 그래도 layer-shell 이다.
-  PLACED='' STRUT=''
+  PLACED='' STRUT='' PANEL=''
   if [ -z "${KDE_LAYER:-}" ]; then
+    # KWin 쪽에도 같은 패널을 예약한다 — 앱은 plasmashell 의 답을 KWin 의 배치 영역에 맞춘다
+    python3 "$ROOT/tool/fake-panel_linux.py" "$W/panel.ready" 0:bottom:44 > "$W/panel.out" 2>&1 & PANEL=$!
+    for _ in $(seq 80); do [ -s "$W/panel.ready" ] && break; sleep 0.1; done
     python3 "$ROOT/tool/fake-plasmashell_linux.py" "$W/strut.log" 0,0,1600,856 > "$W/strut.out" 2>&1 & STRUT=$!
     for _ in $(seq 40); do grep -q ready "$W/strut.log" 2>/dev/null && break; sleep 0.1; done
     [ -n "$ONTOP" ] || PLACED=1
@@ -139,7 +142,7 @@ if [ $DE = kde ] && [ "${1:-}" = --inner ]; then
   sleep 2;     expect "K18 물러난 채 셸이 끝나면 튀어나오지 않고 숨는다" "hidden -"
   fi
   kill -0 $APP 2>/dev/null && kill -0 $SHELL_PID 2>/dev/null && echo "PASS K19 앱과 KWin 이 살아 있다" || { echo "FAIL K19 앱이나 KWin 이 끝났다"; RESULT=1; }
-  kill -TERM $APP $FOOT $STRUT 2>/dev/null; sleep 0.3; kill -TERM $SHELL_PID 2>/dev/null; sleep 0.5; kill -KILL $SHELL_PID $APP 2>/dev/null
+  kill -TERM $APP $FOOT $STRUT $PANEL 2>/dev/null; sleep 0.3; kill -TERM $SHELL_PID 2>/dev/null; sleep 0.5; kill -KILL $SHELL_PID $APP 2>/dev/null
   echo "RESULT=$RESULT"; exit $RESULT
 fi
 

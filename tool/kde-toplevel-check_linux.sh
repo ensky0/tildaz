@@ -3,7 +3,7 @@
 # 가상 데스크톱 · 포커스 뺏기 방지 단계별 hotkey · 다이얼로그 · KWin 의 창 조작 · 숨은 채 뜨는 안내 · 모니터 둘 ·
 # plasmashell 이 답하지 않을 때의 layer-shell.
 #
-#   tool/kde-toplevel-check_linux.sh                      # 전부 (22 회차 · 3 분쯤)
+#   tool/kde-toplevel-check_linux.sh                      # 전부 (23 회차 · 3 분쯤)
 #   tool/kde-toplevel-check_linux.sh basic                # 한 모드만 — 아래 목록
 #   KWIN_FSP=3 tool/kde-toplevel-check_linux.sh fsp       # 포커스 뺏기 방지 단계 (0~4 · 기본 1)
 #   SCALE=1.5 tool/kde-toplevel-check_linux.sh basic      # 배율 (물리 2400x1350 → 논리 1600x900)
@@ -22,11 +22,13 @@
 #   notice    다른 창이 포커스를 가진 채 시작 안내가 뜰 때
 #   multi     모니터 둘 — 부른 모니터에 뜬다 · 떠 있던 모니터가 꺼질 때
 #   fallback  plasmashell 이 답하지 않으면 layer-shell 로 뜨고, 돌아오면 다시 일반 창
+#   panel     떠 있는 패널 (Plasma 6 기본) — plasmashell 의 답이 KWin 의 배치 영역보다 작을 때 KWin 쪽에 맞춘다
 #
 # `kwin_wayland --virtual` 안에서 돈다. 화면에 아무것도 안 뜨고 사용자 세션을 건드리지 않는다 — config · 세션
 # 버스 · runtime 폴더가 모두 임시 폴더다. 진짜 클릭 · 키를 넣고 (`kwin-input_linux.py`) 창 상태는 KWin
 # 스크립트로 묻는다. 가상 KWin 에는 plasmashell 이 없어서 같은 이름으로 답하는 가짜를 띄운다
-# (`fake-plasmashell_linux.py` — 위 40 px 가 패널인 척).
+# (`fake-plasmashell_linux.py` — 위 40 px 가 패널인 척). KWin 쪽에는 같은 자리를 예약한 빈 layer-shell 창을
+# 띄운다 (`fake-panel_linux.py`) — 앱이 plasmashell 의 답을 KWin 의 배치 영역 크기에 맞추기 때문이다.
 #
 # z-order 양보와 hotkey 는 `raise-check_linux.sh kde` 가 본다. 이 도구는 일반 창에만 있는 것을 본다.
 # 실제 세션에서만 보이는 것은 못 본다 — 창 효과 · 실제 패널 · Overview. 그것은 아래 실기로 본다.
@@ -44,7 +46,7 @@
 # 필요한 것: kwin_wayland · kscreen-doctor · kreadconfig6 · foot · gdbus · dbus-run-session · python3 (PyGObject).
 set -u
 SELF=$(readlink -f "$0"); ROOT=$(cd "$(dirname "$SELF")/.." && pwd)
-MODES='basic order desk fsp fsprep dialog ops lasttab prompt notice multi fallback'
+MODES='basic order desk fsp fsprep dialog ops lasttab prompt notice multi fallback panel'
 
 # ---- 가상 KWin 안 ----
 if [ "${1:-}" = --inner ]; then
@@ -79,14 +81,25 @@ if [ "${1:-}" = --inner ]; then
     local s i m; for i in $(seq 10); do s=$(order); m=$s; case "$2" in *\**) ;; *) m=${s//\*/} ;; esac; [ "$m" = "$2" ] && break; sleep 0.15; done
     if [ "$m" = "$2" ]; then echo "PASS $1 — $s"; else echo "FAIL $1 — $s (기대 $2)"; RESULT=1; fi
   }
-  FOOTS='' STRUT=''
+  FOOTS='' STRUT='' PANEL=''
   foot_at() { # foot_at <이름> <x> <y> <w> <h> — 다른 창을 그 자리에 띄운다
     foot --app-id "foot$1" cat > "$W/foot$1.out" 2>&1 &
     FOOTS="$FOOTS $!"; sleep 0.9
     js "const f=workspace.windowList().find(w=>w.resourceClass=='foot$1'); if(f) f.frameGeometry={x:$2,y:$3,width:$4,height:$5}; print('@@ '+(f?'ok':'없음'))" > /dev/null
   }
   # 가짜 plasmashell — 화면마다 위 40 px 가 패널인 척한다. 인자로 화면별 값을 더 준다.
-  strut_start() { python3 "$ROOT/tool/fake-plasmashell_linux.py" "$W/strut.log" 0,40,1600,860 "$@" > "$W/strut.out" 2>&1 & STRUT=$!; for _ in $(seq 40); do grep -q ready "$W/strut.log" 2>/dev/null && break; sleep 0.1; done; }
+  # 가짜 패널 — KWin 쪽에 그 자리를 예약한다 (`fake-panel_linux.py`). 앱은 plasmashell 의 답을 KWin 의
+  # 배치 영역에 맞추므로, 둘이 같은 패널을 말해야 실제와 같다. 다시 부르면 앞의 것을 내리고 바꾼다.
+  panel_start() { # panel_start <모니터>:<변>:<두께> ...
+    [ -n "$PANEL" ] && { kill "$PANEL" 2>/dev/null; wait "$PANEL" 2>/dev/null; }
+    rm -f "$W/panel.ready"
+    python3 "$ROOT/tool/fake-panel_linux.py" "$W/panel.ready" "$@" > "$W/panel.out" 2>&1 & PANEL=$!
+    for _ in $(seq 80); do [ -s "$W/panel.ready" ] && break; sleep 0.1; done
+    [ -s "$W/panel.ready" ] || { echo "FAIL 가짜 패널이 안 떴다 — $(tail -2 "$W/panel.out")"; RESULT=1; }
+  }
+  strut_start() { # 패널은 모드가 따로 띄우지 않았으면 첫 모니터 위 40 px 다
+    [ -n "$PANEL" ] || panel_start 0:top:40
+    python3 "$ROOT/tool/fake-plasmashell_linux.py" "$W/strut.log" "${STRUT_RECT:-0,40,1600,860}" "$@" > "$W/strut.out" 2>&1 & STRUT=$!; for _ in $(seq 40); do grep -q ready "$W/strut.log" 2>/dev/null && break; sleep 0.1; done; }
   start_app() { "$W/tildaz" --instance "$INST" > "$W/app.out" 2>&1 & APP=$!; for _ in $(seq 50); do tstate | grep -q 'n=' && break; sleep 0.2; done; sleep 0.5; }
   hotkey() { send key f1; }
   # 가상 출력은 `--scale` 을 줘도 KWin 의 출력 설정이 1 로 되돌린다. 뜬 뒤에 바꾼다.
@@ -113,9 +126,9 @@ if [ "${1:-}" = --inner ]; then
     hotkey;  expect "B8 다시 hotkey → 숨김" '^없음'
     send click 300 650 , type abc
     hotkey;  expect "B9 다른 창이 포커스를 가진 채 hotkey → 보임 + 포커스" "$PLACED active=true"
-    echo 0,0,1600,820 > "$W/strut.log.rect"   # 패널이 아래로 옮겨진 척 (아래 80 px)
+    panel_start 0:bottom:80; echo 0,0,1600,820 > "$W/strut.log.rect"   # 패널이 아래로 옮겨졌다 (아래 80 px)
     hotkey; hotkey; expect "B10 패널이 바뀐 뒤 다시 보이면 새 영역을 따른다" 'n=1 geo=320,0,960x410 layer=2'
-    rm -f "$W/strut.log.rect"
+    panel_start 0:top:40; rm -f "$W/strut.log.rect"; hotkey; hotkey
     send key alt+return; expect "B11 화면 전체화면 → 화면 전부" 'n=1 geo=0,0,1600x900 layer=[0-9] active=true .* fs=true'
     send key alt+return; expect "B12 전체화면을 풀면 제자리" "$PLACED active=true .* fs=false"
     send key shift+alt+return; expect "B13 작업 영역 전체화면 → 패널을 뺀 화면" 'n=1 geo=0,40,1600x860 layer=2 active=true .* fs=false'
@@ -271,8 +284,10 @@ if [ "${1:-}" = --inner ]; then
   multi)
     # 가짜 plasmashell 은 화면마다 위 40 px 를 패널로 답한다
     ao() { kw /KWin org.kde.KWin.activeOutputName | tr -d "(),'"; }
-    off() { kscreen-doctor output.Virtual-1.disable > /dev/null 2>&1; sleep 1.5; }
-    on() { kscreen-doctor output.Virtual-1.enable > /dev/null 2>&1; sleep 1.5; }
+    # 모니터가 꺼지면 그 모니터의 가짜 패널도 사라진다 — 켜고 끌 때마다 패널을 다시 띄운다
+    off() { kscreen-doctor output.Virtual-1.disable > /dev/null 2>&1; sleep 1.5; panel_start 0:top:40; }
+    on() { kscreen-doctor output.Virtual-1.enable > /dev/null 2>&1; sleep 1.5; panel_start 0:top:40 1:top:40; }
+    panel_start 0:top:40 1:top:40
     strut_start Virtual-1=1600,40,1600,860; start_app
     P2='n=1 geo=1920,40,960x430 layer=2'
     expect "U1 첫 모니터에 뜬다 (활성 모니터 $(ao))" "$PLACED active=true"
@@ -301,6 +316,26 @@ if [ "${1:-}" = --inner ]; then
     hotkey;                 expect "U15 그 뒤 hotkey 한 번 → 남은 모니터의 제자리 (창은 하나)" "$PLACED active=true"
     on
     ;;
+  panel)
+    # 떠 있는 패널 (Plasma 6 기본) — KWin 에는 두께 46 만 예약하고, plasmashell 은 여백 16 까지 뺀
+    # 영역을 답한다. 앱은 KWin 의 배치 영역 (예전 layer-shell 창의 높이) 에 맞춘다.
+    FULL='layer=2 active=true'
+    panel_start 0:bottom:46; STRUT_RECT=0,0,1600,838; strut_start; start_app
+    expect "F1 아래 패널 — 높이 100 % 창이 패널에 닿는다 (plasmashell 838 · KWin 854)" "n=1 geo=320,0,960x854 $FULL"
+    grep -aq 'area fitted to KWin bounds 1600x854' "$LOG" && echo "PASS F2 로그에 맞춘 값이 남는다 — $(grep -a 'area fitted' "$LOG" | tail -1 | cut -c27-)" || { echo "FAIL F2 맞춘 로그가 없다"; RESULT=1; }
+    send key shift+alt+return; expect "F3 작업 영역 전체화면 → KWin 의 배치 영역 전부" "n=1 geo=0,0,1600x854 $FULL"
+    send key shift+alt+return; expect "F4 풀면 제자리" "n=1 geo=320,0,960x854 $FULL"
+    send key alt+return; expect "F5 화면 전체화면은 화면 전부" 'n=1 geo=0,0,1600x900 .* fs=true'
+    send key alt+return; expect "F6 풀면 제자리" "n=1 geo=320,0,960x854 $FULL"
+    panel_start 0:top:46; echo 0,62,1600,838 > "$W/strut.log.rect"
+    hotkey; hotkey; expect "F7 위 패널 — 시작점이 패널 바로 아래다" "n=1 geo=320,46,960x854 $FULL"
+    panel_start 0:top:46 0:bottom:30; echo 0,62,1600,808 > "$W/strut.log.rect"
+    hotkey; hotkey; expect "F8 위아래에 패널 — 어느 쪽 여백인지 몰라 plasmashell 값 그대로" "n=1 geo=320,62,960x808 $FULL"
+    panel_start 0:left:50; echo 60,0,1540,900 > "$W/strut.log.rect"
+    hotkey; hotkey; expect "F9 왼쪽 패널 — 폭 60 % 를 KWin 의 영역 (1550) 에서 잰다" "n=1 geo=360,0,930x900 $FULL"
+    panel_start 0:bottom:46; echo 0,0,1600,854 > "$W/strut.log.rect"
+    hotkey; hotkey; expect "F10 붙어 있는 패널 (두 값이 같다) — 그대로" "n=1 geo=320,0,960x854 $FULL"
+    ;;
   fallback)
     start_app   # plasmashell 이 없다
     expect "L1 영역을 못 물으면 layer-shell 로 뜬다" 'n=1 geo=320,0,960x450 layer=3 .* allDesk=true'
@@ -310,13 +345,13 @@ if [ "${1:-}" = --inner ]; then
     hotkey;  expect "L3 hotkey → 숨김" '^없음'
     hotkey;  expect "L4 plasmashell 이 돌아온 뒤 다시 보이면 일반 창이다" "$PLACED active=true"
     kill "$STRUT"; STRUT=''; sleep 0.3
-    hotkey; hotkey; expect "L5 다시 답이 없으면 layer-shell" 'n=1 geo=320,0,960x450 layer=3 .* allDesk=true'
+    hotkey; hotkey; expect "L5 다시 답이 없으면 layer-shell (패널 아래)" 'n=1 geo=320,40,960x430 layer=3 .* allDesk=true'
     ;;
   esac
   if grep -aiE 'protocol error|wl_display.error|BrokenPipe|WaylandConnectionClosed' "$LOG" "$W/app.out" | head -3 | grep .; then echo "FAIL Z1 프로토콜 오류 로그"; RESULT=1; fi
   kill -0 "$APP" 2>/dev/null && kill -0 $SHELL_PID 2>/dev/null && echo "PASS Z2 앱과 KWin 이 살아 있다" || { echo "FAIL Z2 앱이나 KWin 이 끝났다"; RESULT=1; tail -5 "$W/app.out"; }
   # shellcheck disable=SC2086
-  kill -TERM "$APP" $FOOTS $STRUT 2>/dev/null; sleep 0.3; kill -TERM $SHELL_PID 2>/dev/null; sleep 0.5; kill -KILL $SHELL_PID "$APP" 2>/dev/null
+  kill -TERM "$APP" $FOOTS $STRUT $PANEL 2>/dev/null; sleep 0.3; kill -TERM $SHELL_PID 2>/dev/null; sleep 0.5; kill -KILL $SHELL_PID "$APP" 2>/dev/null
   echo "RESULT=$RESULT"; exit $RESULT
 fi
 
@@ -429,6 +464,7 @@ if [ $MODE = all ]; then # 전부 — 회차마다 한 줄로 요약한다
   run 'notice' notice;             run 'notice · 2 단계' notice KWIN_FSP=2
   run 'multi' multi
   run 'fallback' fallback
+  run 'panel' panel
   echo "합계: PASS $TOTAL · FAIL $FAILED"
   [ $FAILED = 0 ]; exit $?
 fi
@@ -448,6 +484,7 @@ C=$W/config/tildaz-dev/config_$INST.toml
 [ -s "$C" ] || { echo "config 를 못 만들었다" >&2; exit 1; }
 sed -i -E 's/^dock_position *=.*/dock_position = "top"/; s/^width_percent *=.*/width_percent = 60/; s/^height_percent *=.*/height_percent = 50/; s/^offset_percent *=.*/offset_percent = 50/; s/^hotkey *=.*/hotkey = "f1"/; s/^auto_start *=.*/auto_start = false/' "$C"
 [ $MODE = lasttab ] && sed -i -E 's/^on_last_tab_close *=.*/on_last_tab_close = "hide"/' "$C"
+[ $MODE = panel ] && sed -i -E 's/^height_percent *=.*/height_percent = 100/' "$C"
 printf '[Windows]\nFocusStealingPreventionLevel=%s\n' "${KWIN_FSP:-1}" > "$W/config/kwinrc"
 echo "판: $BIN · $MODE"
 "${E[@]}" timeout 100 dbus-run-session -- bash "$SELF" --inner "$MODE" "$W" 2> "$W/session.err"
