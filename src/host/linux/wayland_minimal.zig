@@ -1562,6 +1562,11 @@ const Client = struct {
     pending_activation_token_id: u32 = 0,
     pending_activation_token_done: bool = false,
     pending_activation_token: std.ArrayList(u8) = .empty,
+    /// #932 — 바깥 앱 (편집기 · 브라우저) 을 열려고 활성화 토큰을 기다리는 중이면 그 토큰 객체.
+    /// 일반 창은 스스로 뒤로 갈 수 없어서 (`yieldTopmostUntilNextShow` 가 할 일이 없다), 연 앱이
+    /// 토큰으로 앞에 오게 한다. done 이벤트가 오면 `pending_open_path` 를 연다.
+    pending_open_token_id: u32 = 0,
+    pending_open_path: std.ArrayList(u8) = .empty,
     // #193 — `set_shape(serial, shape)` 의 serial 은 *pointer enter event*
     // serial 이어야 함 (spec). `last_serial` 은 keyboard / button / pointer
     // 모든 종류의 최신 serial 이라 typing / click 직후엔 pointer-enter 가
@@ -1930,6 +1935,11 @@ const Client = struct {
         self.pending_commit.deinit(self.allocator);
         self.preedit_text.deinit(self.allocator);
         self.pending_activation_token.deinit(self.allocator);
+        self.pending_open_path.deinit(self.allocator);
+        if (g_open_client == self) {
+            g_open_client = null;
+            system_open.linux_deferred_open = null;
+        }
         for (self.received_fds.items) |fd| closeFd(fd);
         self.received_fds.deinit(self.allocator);
         if (self.active_buffer) |*buffer| {
@@ -2049,6 +2059,9 @@ const Client = struct {
     }
 
     fn run(self: *Client) !void {
+        // #932 — 바깥 앱 열기를 이 Client 가 맡을 수 있게 훅을 건다 (`requestExternalOpen`).
+        g_open_client = self;
+        system_open.linux_deferred_open = &deferredOpenHook;
         // #205 — boot phase elapsed timer start. 사용자 *체감* 1-2 sec startup
         // latency 진단용. monotonic, ns_per_ms 단위로 log.
         self.boot_timer = .start(self.rt);
@@ -3095,6 +3108,34 @@ const Client = struct {
     /// 두 경우에 아무것도 하지 않는다 — `set_layer` 가 since v2 라 v1 환경에서 보내면
     /// unknown opcode 로 protocol error 가 나고, xdg_toplevel fallback (GNOME 등) 은
     /// 애초에 항상-위가 아니라 비켜 줄 것이 없다.
+    /// #932 — 바깥 앱을 여는 일을 맡는다. KDE 의 일반 창 세션에서만 `true` 다. 포커스를 가진
+    /// 우리 표면 (본 창이나 다이얼로그) 과 마지막 입력 serial 로 토큰을 요청하고, done 이벤트
+    /// (`handleEvent`) 에서 `XDG_ACTIVATION_TOKEN` 과 함께 연다.
+    ///
+    /// roundtrip 으로 기다리지 않는다 — 부르는 자리가 이벤트 처리 안 (키 · 클릭) 이라, 거기서 다시
+    /// 읽고 dispatch 하면 처리 중인 입력 버퍼를 건드린다.
+    ///
+    /// KWin 은 포커스 뺏기 방지가 1 단계 (기본) 이상이면 토큰 없는 활성화 요청을 거절한다. 토큰이
+    /// 있으면 이미 떠 있던 편집기도 앞으로 온다 (#932 실측 — 가상 KWin · `xdg-open` → kate).
+    fn requestExternalOpen(self: *Client, path: []const u8) bool {
+        if (!self.prefersPlacedToplevel()) return false;
+        if (self.xdg_activation_id == 0 or self.seat_id == 0) return false;
+        if (self.pending_open_token_id != 0) return false;
+        const focus = self.last_keyboard_focus_surface_id;
+        if (focus == 0) return false;
+        self.pending_open_path.clearRetainingCapacity();
+        self.pending_open_path.appendSlice(self.allocator, path) catch return false;
+
+        const token_id = self.allocId();
+        self.sendNewId(self.xdg_activation_id, xdg_activation_v1_request_get_activation_token, token_id) catch return false;
+        self.sendArgs(token_id, xdg_activation_token_v1_request_set_serial, &.{ self.last_serial, self.seat_id }) catch return false;
+        self.sendArgs(token_id, xdg_activation_token_v1_request_set_surface, &.{focus}) catch return false;
+        self.sendNoArgs(token_id, xdg_activation_token_v1_request_commit) catch return false;
+        self.pending_open_token_id = token_id;
+        log.appendLineVerbose("open", "activation token requested for external open (surface={} serial={})", .{ focus, self.last_serial });
+        return true;
+    }
+
     fn yieldTopmostUntilNextShow(self: *Client) void {
         if (self.layer_surface_id == 0) return;
         if (self.caps.layer_shell.version < 2) return;
@@ -6221,6 +6262,16 @@ const Client = struct {
         // get_activation_token 후 한 번만 도착. payload = length(u32) + utf8
         // bytes + padding. dismissDialog 의 roundtrip 가 done event 받을 때까지
         // pump → 이후 activate(token, main_surface) 송신.
+        // #932 — 바깥 앱을 열려고 요청한 토큰. 받은 값을 환경변수로 넘겨 연다.
+        if (self.pending_open_token_id != 0 and id == self.pending_open_token_id and opcode == xdg_activation_token_v1_event_done) {
+            var p = Parser{ .buf = payload };
+            const token: ?[]const u8 = p.readString() catch null;
+            log.appendLineVerbose("open", "activation token received (len={}) — opening", .{if (token) |t| t.len else 0});
+            system_open.openWithActivationToken(self.rt, self.allocator, self.pending_open_path.items, token);
+            self.sendNoArgs(id, xdg_activation_token_v1_request_destroy) catch {};
+            self.pending_open_token_id = 0;
+            return;
+        }
         if (self.pending_activation_token_id != 0 and id == self.pending_activation_token_id and opcode == xdg_activation_token_v1_event_done) {
             var p = Parser{ .buf = payload };
             const token = p.readString() catch return;
@@ -12377,6 +12428,15 @@ fn fillBuffer(memory: []u8, width: i32, height: i32, stride: i32) void {
 /// `showConfigNotice` 의 콜백이 ctx 를 받지 않아 (세 host 공용 시그니처) 여기에 둔다.
 /// 그 호출이 동기라 **그 동안만** 살아 있고, 부르는 쪽이 `defer` 로 비운다.
 var g_notice_client: ?*Client = null;
+
+/// #932 — `system_open.linux_deferred_open` 훅이 Client 를 찾는 자리. 그 훅은 세 OS 공용
+/// 호출부 (`app_actions` · `link` · config 안내) 가 ctx 없이 부른다. `run` 이 채우고 `deinit` 이 비운다.
+var g_open_client: ?*Client = null;
+
+fn deferredOpenHook(path: []const u8) bool {
+    const c = g_open_client orelse return false;
+    return c.requestExternalOpen(path);
+}
 
 fn yieldTopmostForNotice() void {
     if (g_notice_client) |c| c.yieldTopmostUntilNextShow();

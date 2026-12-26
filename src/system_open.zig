@@ -14,13 +14,38 @@ const builtin = @import("builtin");
 const posix = std.posix;
 const log = @import("log.zig");
 
+/// #932 — Linux host 가 채우는 자리. 연 앱이 앞에 오도록 활성화 토큰 (Wayland
+/// `xdg-activation-v1` — "이 앱이 방금 사용자 입력으로 다른 앱을 띄웠다" 는 증표) 을 먼저 받아야
+/// 하는 세션이면, host 가 경로를 맡아 두고 `true` 를 돌려준다. 토큰이 오면 host 가
+/// `openWithActivationToken` 을 부른다. `false` 면 여기서 바로 연다.
+///
+/// 호출부 (`app_actions` · `link` · config 안내) 를 그대로 두려고 훅으로 뒀다.
+pub var linux_deferred_open: ?*const fn (path: []const u8) bool = null;
+
 pub fn openInDefaultApp(rt: Runtime, allocator: std.mem.Allocator, path: []const u8) void {
     switch (builtin.target.os.tag) {
         // Windows 는 `ShellExecuteW` 라 `Io` 를 안 탄다.
         .windows => openWindows(allocator, path),
-        .macos => openSpawn(rt, "/usr/bin/open", path),
-        else => openSpawn(rt, "xdg-open", path),
+        .macos => openSpawn(rt, "/usr/bin/open", path, null),
+        else => {
+            if (linux_deferred_open) |hook| {
+                if (hook(path)) return;
+            }
+            openSpawn(rt, "xdg-open", path, null);
+        },
     }
+}
+
+/// #932 — 받은 활성화 토큰을 `XDG_ACTIVATION_TOKEN` 환경변수로 넘겨 연다. 프로토콜 문서가 적은
+/// 방법이고 (*"One established way of doing this is through the XDG_ACTIVATION_TOKEN environment
+/// variable of a newly launched child process"*) foot · kitty 가 URL 을 열 때 똑같이 한다.
+/// `token` 이 없거나 환경을 못 만들면 토큰 없이 연다 — 여는 일 자체는 빠뜨리지 않는다.
+pub fn openWithActivationToken(rt: Runtime, allocator: std.mem.Allocator, path: []const u8, token: ?[]const u8) void {
+    const value = token orelse return openSpawn(rt, "xdg-open", path, null);
+    var map = rt.environ.createMap(allocator) catch return openSpawn(rt, "xdg-open", path, null);
+    defer map.deinit();
+    map.put("XDG_ACTIVATION_TOKEN", value) catch return openSpawn(rt, "xdg-open", path, null);
+    openSpawn(rt, "xdg-open", path, &map);
 }
 
 fn openWindows(allocator: std.mem.Allocator, path: []const u8) void {
@@ -105,7 +130,7 @@ fn launch(verb_w: [*:0]const u16, file_w: [*:0]const u16, params_w: ?[*:0]const 
     if (rc <= 32) log.appendLine("open", "failed to open {s}: ShellExecuteW rc={d}", .{ what, rc });
 }
 
-fn openSpawn(rt: Runtime, cmd: []const u8, path: []const u8) void {
+fn openSpawn(rt: Runtime, cmd: []const u8, path: []const u8, environ_map: ?*const std.process.Environ.Map) void {
     // #451 — `Child.init` + 필드 설정 + `spawn` ➡️ `std.process.spawn(io, options)`
     // (릴리즈 노트 *Process*). stdio 는 `.Ignore` → `.ignore` 로 이름만 바뀌었다.
     // #655 — 실패를 조용히 삼키지 않는다. Windows 쪽에서 `ShellExecuteW` 반환값을 버린
@@ -114,6 +139,7 @@ fn openSpawn(rt: Runtime, cmd: []const u8, path: []const u8) void {
     // 실행되지 않으면 아무 흔적이 남지 않는다.
     const child = std.process.spawn(rt.io, .{
         .argv = &.{ cmd, path },
+        .environ_map = environ_map,
         .stdin = .ignore,
         .stdout = .ignore,
         .stderr = .ignore,
