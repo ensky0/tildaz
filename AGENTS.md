@@ -2251,6 +2251,12 @@ grim shot.png                                                          # sway �
   - **가상 KWin 에는 plasmashell 이 없어요.** 앱은 일반 창을 놓을 자리를 plasmashell 에 물어요. 답이 없으면 layer-shell 로
     물러서서, 일반 창을 재려던 회차가 layer-shell 을 재요. 그래서 가짜를 띄우고, 두 도구가 창의 종류부터 확인해요
     (layer-shell 창은 모든 가상 데스크톱에 있어요 — KWin 스크립트의 `onAllDesktops`).
+  - **시험용 D-Bus 세션에서 GTK4 프로그램을 띄우면 포털이 죽어 코어덤프가 쌓여요.** GTK4 는 시작할 때 포털
+    (`org.freedesktop.portal.Desktop` — 앱이 데스크톱 설정을 묻는 창구) 을 불러요. 도구는 환경을 비운 채
+    `dbus-run-session` 을 열어서, 그 D-Bus 가 띄운 `xdg-desktop-portal-kde` 와 `ksecretd` 는 화면을 못 찾고
+    abort 해요. 2026-12-26 에 가짜 패널 한 번마다 16 개씩, 사흘 동안 2,689 개 (2.9 GB) 가 쌓였어요. 화면에는
+    안 보여요. 그런 프로그램은 `GDK_DEBUG=no-portals` 로 띄워요 (`fake-panel_linux.py` 가 스스로 정해요).
+    확인은 `coredumpctl list --since today | tail` 이에요.
   - **가상 출력의 배율은 `--scale` 로 안 바뀌어요.** KWin 의 출력 설정이 1 로 되돌려요. 뜬 뒤에
     `kscreen-doctor output.Virtual-0.scale.1.5` 로 바꿔요. 모니터 둘은 `--output-count 2` 이고, 끄고 켜기는
     `kscreen-doctor output.Virtual-1.disable` · `.enable` 이에요.

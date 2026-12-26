@@ -13,8 +13,14 @@ KWin 쪽에도 패널이 있어야 한다. 그래서 layer-shell 로 두께만�
     영역을 답한다" 이다. 이 도구의 두께를 plasmashell 답보다 작게 주면 그 모양이 된다.
   - 창이 다 뜨면 준비 파일에 `ready` 를 적는다.
 """
+import os
 import sys
 from ctypes import CDLL
+
+# GTK4 는 시작할 때 설정을 읽으려고 포털 (org.freedesktop.portal.Desktop) 을 부른다. 시험용 D-Bus 세션은
+# 화면 주소 (WAYLAND_DISPLAY) 를 모르는 채로 서비스를 띄워서, 포털의 KDE 쪽 부품과 ksecretd 가 화면을
+# 못 찾고 abort 한다 — 띄울 때마다 코어덤프 16 개. 이 패널은 포털이 필요 없으니 부르지 않는다.
+os.environ.setdefault("GDK_DEBUG", "no-portals")
 
 # gtk4-layer-shell 은 libwayland 보다 먼저 올라와야 한다 (그 라이브러리 README 의 Python 안내).
 CDLL("libgtk4-layer-shell.so")
