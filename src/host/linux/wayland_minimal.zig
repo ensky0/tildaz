@@ -51,6 +51,7 @@ const gl_text = @import("../../renderer/linux/gl_text.zig");
 const dbus = @import("dbus.zig");
 const kglobalaccel = @import("kglobalaccel.zig");
 const focus_policy = @import("focus_policy.zig");
+const plasma_placement = @import("plasma_placement.zig");
 const cosmic_workspace = @import("cosmic_workspace.zig");
 const single_instance = @import("single_instance.zig");
 const unix_socket = @import("unix_socket.zig");
@@ -307,7 +308,29 @@ const OutputSlot = struct {
     // 로 set, `leave` 로 clear). 한 surface 가 동시에 여러 output 에 걸칠 수
     // 있어(spec) 집합으로 추적 — basis 선택 안정화에 사용.
     entered: bool = false,
+    // #932 — `zxdg_output_v1` 이 알려 준 전역 논리 좌표의 자리 · 크기와 이름 (`eDP-1` 등). KWin 의
+    // 일반 창 세션에서만 받는다 (`attachXdgOutput`). 0 이면 아직 모른다.
+    xdg_output_id: u32 = 0,
+    logical_x: i32 = 0,
+    logical_y: i32 = 0,
+    logical_w: i32 = 0,
+    logical_h: i32 = 0,
+    name_buf: [64]u8 = @splat(0),
+    name_len: u8 = 0,
+
+    fn name(self: *const OutputSlot) []const u8 {
+        return self.name_buf[0..self.name_len];
+    }
 };
+// zxdg_output_manager_v1 · zxdg_output_v1 — xdg-output-unstable-v1.xml 의 선언 순서.
+const zxdg_output_manager_v1_request_get_xdg_output: u16 = 1;
+const zxdg_output_v1_request_destroy: u16 = 0;
+const zxdg_output_v1_event_logical_position: u16 = 0;
+const zxdg_output_v1_event_logical_size: u16 = 1;
+const zxdg_output_v1_event_name: u16 = 3;
+// xdg_toplevel.configure_bounds (since 4) — 창이 넘지 않기를 권하는 크기. KWin 은 배치 영역
+// (패널이 예약한 자리를 뺀 화면) 의 크기를 첫 configure 앞에 보낸다.
+const xdg_toplevel_event_configure_bounds: u16 = 2;
 const wl_output_mode_flag_current: u32 = 0x1;
 // L8-β — wl_output 없는 환경 fallback. 정상 Wayland session 에선 늘 advertise
 // 되므로 거의 안 닿음 — 닿으면 startup 로그에 fallback 명시.
@@ -405,6 +428,21 @@ const xdg_toplevel_request_unset_maximized: u16 = 10;
 const xdg_toplevel_request_set_fullscreen: u16 = 11;
 const xdg_toplevel_request_unset_fullscreen: u16 = 12;
 const xdg_toplevel_request_set_minimized: u16 = 13;
+
+// #932 — `org_kde_plasma_shell` (plasma-wayland-protocols 의 `plasma-shell.xml`). KWin 만 내준다.
+// 본 창을 일반 창으로 놓을 때 자리 · 작업 표시줄 숨김 · 포커스를 맡긴다 (`Client.createXdgToplevel`).
+// 선언 순서 = opcode: destroy=0 set_output=1 set_position=2 set_role=3 set_panel_behavior=4
+// set_skip_taskbar=5 panel_auto_hide_hide=6 panel_auto_hide_show=7 set_panel_takes_focus=8
+// set_skip_switcher=9.
+const org_kde_plasma_shell_request_get_surface: u16 = 0;
+const org_kde_plasma_surface_request_destroy: u16 = 0;
+const org_kde_plasma_surface_request_set_position: u16 = 2;
+const org_kde_plasma_surface_request_set_skip_taskbar: u16 = 5;
+const org_kde_plasma_surface_request_set_panel_takes_focus: u16 = 8;
+const org_kde_plasma_surface_request_set_skip_switcher: u16 = 9;
+/// 쓰는 요청 가운데 가장 늦게 들어온 것이 `set_skip_switcher` (v5) 다. 그보다 낮은 KWin 에서는
+/// 일반 창으로 놓지 않는다.
+const org_kde_plasma_shell_min_version: u32 = 5;
 
 // 우리가 광고할 / 받아들일 mime. 셋 모두 paste 인입 시 동일하게 처리.
 const clipboard_mime_utf8: []const u8 = "text/plain;charset=utf-8";
@@ -528,6 +566,10 @@ const Capabilities = struct {
     /// #929 — 워크스페이스의 타일링 상태 (`cosmic_workspace.zig`). 둘 다 있어야 쓴다 — cosmic-comp 뿐이다.
     ext_workspace_manager: Global = .{},
     cosmic_workspace_manager: Global = .{},
+    /// #932 — 본 창을 일반 창으로 놓을 때 쓰는 KDE 프로토콜. KWin 뿐이다.
+    plasma_shell: Global = .{},
+    // #932 — 모니터의 논리 자리 · 크기 · 이름 (`fitPlacedAreaToBounds`).
+    xdg_output_manager: Global = .{},
 
     /// `skip_layer_shell` 은 sway 와, 셸 확장이 창을 맡는 데스크톱 (GNOME · Cinnamon) 에서 참이다
     /// (`Client.skipsLayerShell`). 먼저 sway ([#454](https://github.com/ensky0/tildaz/issues/454)) 다.
@@ -575,6 +617,10 @@ const Capabilities = struct {
             self.ext_workspace_manager = .{ .name = name, .version = advertised_version };
         } else if (std.mem.eql(u8, interface, "zcosmic_workspace_manager_v2")) {
             self.cosmic_workspace_manager = .{ .name = name, .version = advertised_version };
+        } else if (std.mem.eql(u8, interface, "org_kde_plasma_shell")) {
+            self.plasma_shell = .{ .name = name, .version = advertised_version };
+        } else if (std.mem.eql(u8, interface, "zxdg_output_manager_v1")) {
+            self.xdg_output_manager = .{ .name = name, .version = advertised_version };
         }
     }
 };
@@ -1269,6 +1315,11 @@ const Client = struct {
     awaiting_frame: bool = false,
     active_buffer: ?SurfaceBuffer = null,
     retired_buffers: std.ArrayList(SurfaceBuffer) = .empty,
+    /// #932 — KWin 의 일반 창을 숨길 때 버리지 않고 맡아 둔 buffer. 일반 창은 숨길 때 표면을
+    /// 없애고 보일 때 새로 만드는데, 그때마다 buffer 를 새로 할당하면 보이는 데 4 ms 가 더 든다
+    /// (2026-12-26 실제 KDE 세션 — 새로 할당 5 ms · 재사용 1 ms). 다음에 보일 때 compositor 가
+    /// 놓아 준 (release) 것만 다시 쓰고 나머지는 그때 버린다 (`restoreStashedBuffers`).
+    stashed_buffers: std.ArrayList(SurfaceBuffer) = .empty,
     compositor_id: u32 = 0,
     shm_id: u32 = 0,
     // #277 — `zwp_linux_dmabuf_v1`. 0 이면 compositor 가 노출하지 않은 것.
@@ -1340,6 +1391,28 @@ const Client = struct {
     // 경로를 동시에 만들면 안 된다 (한 surface 의 role 충돌).
     layer_shell_id: u32 = 0,
     layer_surface_id: u32 = 0,
+    /// #932 — KWin 에서 본 창을 **일반 창** (`xdg_toplevel`) 으로 놓는 경로 (`createXdgToplevel` 주석).
+    /// `plasma_surface_id != 0` 이면 지금의 본 창이 그 경로로 만들어졌다 — 그때 `layer_surface_id` 는 0 이다.
+    plasma_shell_id: u32 = 0,
+    plasma_surface_id: u32 = 0,
+    /// 그 창을 놓을 때 쓴 영역 (패널을 뺀 화면 · 전역 논리 좌표). 뜨기 전에 배율이 바뀌면 이 값으로
+    /// 자리와 크기를 다시 계산한다 (`applyScaleChange`).
+    placed_area: plasma_placement.Rect = .{ .x = 0, .y = 0, .w = 0, .h = 0 },
+    /// plasmashell 이 답한 영역 그대로와 그 모니터의 이름. `placed_area` 는 여기서 시작해 KWin 의
+    /// 배치 영역에 맞춘 값이다 (`fitPlacedAreaToBounds`).
+    placed_panel_area: plasma_placement.Rect = .{ .x = 0, .y = 0, .w = 0, .h = 0 },
+    placed_output_name_buf: [128]u8 = @splat(0),
+    placed_output_name_len: usize = 0,
+    /// `xdg_toplevel.configure_bounds` 로 받은 크기. 뒤따르는 `xdg_surface.configure` 에서 쓴다.
+    placed_bounds_w: i32 = 0,
+    placed_bounds_h: i32 = 0,
+    placed_bounds_pending: bool = false,
+    xdg_output_manager_id: u32 = 0,
+    /// 그 창의 지금 논리 크기. 우리가 정하고, compositor 가 configure 로 크기를 주면 그 값을 따른다.
+    placed_logical_w: i32 = 0,
+    placed_logical_h: i32 = 0,
+    /// 그 창이 방금 떴고 아직 포커스를 요청하지 않았다 (`requestPlacedFocus`).
+    placed_focus_pending: bool = false,
     /// #203 Phase C — 별 layer-shell `overlay` dialog surface + content state.
     /// main surface (`top`) 와 *동일 connection* 의 별 wl_surface 쌍 — native
     /// NSAlert / MessageBoxW 와 동등하게 main terminal 위 modal 로 그려진다.
@@ -1530,6 +1603,11 @@ const Client = struct {
     pending_activation_token_id: u32 = 0,
     pending_activation_token_done: bool = false,
     pending_activation_token: std.ArrayList(u8) = .empty,
+    /// #932 — 바깥 앱 (편집기 · 브라우저) 을 열려고 활성화 토큰을 기다리는 중이면 그 토큰 객체.
+    /// 일반 창은 스스로 뒤로 갈 수 없어서 (`yieldTopmostUntilNextShow` 가 할 일이 없다), 연 앱이
+    /// 토큰으로 앞에 오게 한다. done 이벤트가 오면 `pending_open_path` 를 연다.
+    pending_open_token_id: u32 = 0,
+    pending_open_path: std.ArrayList(u8) = .empty,
     // #193 — `set_shape(serial, shape)` 의 serial 은 *pointer enter event*
     // serial 이어야 함 (spec). `last_serial` 은 keyboard / button / pointer
     // 모든 종류의 최신 serial 이라 typing / click 직후엔 pointer-enter 가
@@ -1898,6 +1976,11 @@ const Client = struct {
         self.pending_commit.deinit(self.allocator);
         self.preedit_text.deinit(self.allocator);
         self.pending_activation_token.deinit(self.allocator);
+        self.pending_open_path.deinit(self.allocator);
+        if (g_open_client == self) {
+            g_open_client = null;
+            system_open.linux_deferred_open = null;
+        }
         for (self.received_fds.items) |fd| closeFd(fd);
         self.received_fds.deinit(self.allocator);
         if (self.active_buffer) |*buffer| {
@@ -1910,6 +1993,11 @@ const Client = struct {
             buffer.deinit();
         }
         self.retired_buffers.deinit(self.allocator);
+        for (self.stashed_buffers.items) |*buffer| {
+            self.destroyBufferObject(buffer.id);
+            buffer.deinit();
+        }
+        self.stashed_buffers.deinit(self.allocator);
         // #203 Phase C — dialog surface 가 떠 있는 상태로 종료 시 cleanup.
         // wayland connection 이 곧 close 라 send 실패는 무시 — buffer mmap /
         // fd 만 안전하게 해제.
@@ -2017,6 +2105,9 @@ const Client = struct {
     }
 
     fn run(self: *Client) !void {
+        // #932 — 바깥 앱 열기를 이 Client 가 맡을 수 있게 훅을 건다 (`requestExternalOpen`).
+        g_open_client = self;
+        system_open.linux_deferred_open = &deferredOpenHook;
         // #205 — boot phase elapsed timer start. 사용자 *체감* 1-2 sec startup
         // latency 진단용. monotonic, ns_per_ms 단위로 log.
         self.boot_timer = .start(self.rt);
@@ -2383,7 +2474,13 @@ const Client = struct {
         self.shm_id = self.allocId();
         try self.bind(self.caps.shm.name, "wl_shm", 1, self.shm_id);
         self.wm_base_id = self.allocId();
-        try self.bind(self.caps.xdg_wm_base.name, "xdg_wm_base", 1, self.wm_base_id);
+        // #932 — KWin 의 일반 창 세션만 4 판으로 bind 한다. `configure_bounds` (since 4) 로 배치
+        // 영역의 크기를 받으려는 것이다. 2~4 판이 더하는 것 중 우리에게 오는 이벤트는 그것 하나다
+        // (나머지는 popup 과 configure 의 states 값이고, 우리는 popup 을 안 쓰고 states 를 안 읽는다).
+        // 다른 데스크톱은 1 판 그대로다.
+        const placed_capable = self.caps.plasma_shell.version >= org_kde_plasma_shell_min_version and kwinCompositor(self.rt);
+        const wm_base_version: u32 = if (placed_capable) @min(self.caps.xdg_wm_base.version, 4) else 1;
+        try self.bind(self.caps.xdg_wm_base.name, "xdg_wm_base", wm_base_version, self.wm_base_id);
         // #277 — GPU (dma-buf) 경로. **v4 가 있으면 v4 로 bind 하고 feedback 을 쓴다.**
         // v4 부터 `format` / `modifier` event 는 deprecated 이고 compositor 가 보내지
         // *않으므로* (프로토콜 명시), v4 로 bind 하면 feedback 이 유일한 정보원이다.
@@ -2469,6 +2566,16 @@ const Client = struct {
                 self.layer_shell_id,
             );
         }
+        // #932 — KWin 의 plasma-shell. 본 창을 일반 창으로 놓을 때만 쓴다 (`prefersPlacedToplevel`).
+        if (self.caps.plasma_shell.version >= org_kde_plasma_shell_min_version and kwinCompositor(self.rt)) {
+            self.plasma_shell_id = self.allocId();
+            try self.bind(
+                self.caps.plasma_shell.name,
+                "org_kde_plasma_shell",
+                @min(self.caps.plasma_shell.version, 8),
+                self.plasma_shell_id,
+            );
+        }
         // L8-β / #295 — wl_output bind. mode event 에서 screen_width /
         // screen_height 받아 layer-shell anchor / size / margin 계산에 사용.
         // #295: advertise 된 *모든* wl_output 을 bind (registry dump 중
@@ -2482,6 +2589,17 @@ const Client = struct {
             if (self.output_id == 0) self.output_id = slot.object_id;
         }
         self.globals_bound = true;
+        // #932 — 모니터의 논리 자리 · 크기 · 이름. plasma-shell 을 쓰는 세션에서만 받는다.
+        if (self.plasma_shell_id != 0 and self.caps.xdg_output_manager.name != 0) {
+            self.xdg_output_manager_id = self.allocId();
+            try self.bind(
+                self.caps.xdg_output_manager.name,
+                "zxdg_output_manager_v1",
+                @min(self.caps.xdg_output_manager.version, 3),
+                self.xdg_output_manager_id,
+            );
+            for (&self.outputs) |*slot| try self.attachXdgOutput(slot);
+        }
         // #929 — COSMIC 워크스페이스의 타일링 상태. `wl_output` 을 bind 한 뒤에 둔다 — 그룹의
         // `output_enter` 가 우리 output 객체 id 로 온다. 측정 창 (`-e`) 은 물러나지 않으니 받지 않는다.
         if (self.caps.ext_workspace_manager.name != 0 and
@@ -2779,6 +2897,7 @@ const Client = struct {
     }
 
     fn createShellObjects(self: *Client) !void {
+        self.restoreStashedBuffers();
         self.surface_id = self.allocId();
         try self.sendNewId(self.compositor_id, 0, self.surface_id);
         // `set_opaque_region` 으로 surface 가 alpha 블렌딩 없이 직접 composite
@@ -2829,16 +2948,183 @@ const Client = struct {
             // skip — `preferred_scale` 가 default 120 그대로 유효 (no-op 변환).
             try self.roundtrip();
         }
-        if (self.layer_shell_id != 0) {
+        // #932 — KWin 에서는 될 때마다 일반 창으로 놓는다. 안 되면 예전처럼 layer-shell 이다.
+        if (self.placedToplevelArea()) |area| {
+            try self.createXdgToplevel(area);
+        } else if (self.layer_shell_id != 0) {
             try self.createLayerSurface();
         } else {
-            try self.createXdgToplevel();
+            try self.createXdgToplevel(null);
         }
     }
 
-    /// L8-α — xdg-shell toplevel 경로. compositor 가 `zwlr_layer_shell_v1` 을
-    /// advertise 안 한 경우 (예: GNOME mutter). normal desktop window 로 동작.
-    fn createXdgToplevel(self: *Client) !void {
+    /// #932 — 이 세션에서 본 창을 일반 창으로 놓으려 하는가 (영역 조회를 뺀 조건).
+    ///
+    /// layer-shell 창은 층이 따로라, 물러나면 클릭한 창 하나가 아니라 **모든 일반 창의 뒤**로 간다
+    /// (`layerFollowsFocus` 주석). 일반 창은 KWin 이 다른 창들과 한 줄로 세운다. 그래서 물러나는
+    /// 조건 (#929) 이 맞는 세션에서만 이 경로를 쓴다 — 늘 위에 있어야 하는 경우는 layer-shell 의 일이다.
+    ///
+    ///   - `always_on_top` · 측정 창 (`-e` · `-size`) — 늘 위에 있다.
+    ///   - 마우스를 따라 포커스가 움직이는 설정 — 포커스가 창 순서를 뜻하지 않는다 (`focus_policy`).
+    ///   - D-Bus 연결이 없다 — 창을 놓을 영역을 물을 수 없다 (`plasma_placement`).
+    fn prefersPlacedToplevel(self: *const Client) bool {
+        return self.plasma_shell_id != 0 and
+            self.dbus_session != null and
+            !self.config.always_on_top and
+            !self.run_opts.isStressRun() and
+            self.run_opts.grid == null and
+            focus_policy.yieldsOnFocusLoss(self.rt, self.allocator, .kde);
+    }
+
+    /// #932 — 이번에 만들 본 창을 일반 창으로 놓을 수 있으면 그 기준 영역 (패널을 뺀 화면) 을 준다.
+    /// `null` 이면 layer-shell 로 만든다. **표면을 만들 때마다 다시 본다** — 영역은 그때의 모니터 ·
+    /// 패널을 따르고, plasmashell 이 답하지 않는 순간 (시작 직후 등) 은 그 한 번만 layer-shell 이다.
+    fn placedToplevelArea(self: *Client) ?plasma_placement.Rect {
+        if (!self.prefersPlacedToplevel()) return null;
+        const found = plasma_placement.queryWorkArea(&self.dbus_session.?, &self.placed_output_name_buf) orelse {
+            log.appendLine("placement", "work area unavailable — falling back to layer-shell for this window (#932)", .{});
+            return null;
+        };
+        self.placed_output_name_len = found.output.len;
+        const area = found.rect;
+        const rect = self.placedRectIn(area);
+        if (rect.w <= 0 or rect.h <= 0) return null;
+        return area;
+    }
+
+    /// #932 — `area` 안에서 본 창이 놓일 사각형 (전역 논리 좌표). 여백은 layer-shell 경로와 같은
+    /// 계산이다 (`layoutIn`) — 두 경로가 같은 자리에 뜬다. 전체화면은 영역 전부다: avoid 는 그대로
+    /// 쓰고, cover 는 KWin 이 configure 로 화면 크기를 줄 때까지의 값이다.
+    fn placedRectIn(self: *const Client, area: plasma_placement.Rect) plasma_placement.Rect {
+        if (self.fullscreen_mode != .none) return area;
+        const l = self.layoutIn(area.w, area.h);
+        return plasma_placement.rectInside(area, l.margin_top, l.margin_right, l.margin_bottom, l.margin_left);
+    }
+
+    /// #932 — bind 한 모니터에 `zxdg_output_v1` 을 붙인다. 자리 · 크기 · 이름이 이벤트로 온다.
+    fn attachXdgOutput(self: *Client, slot: *OutputSlot) !void {
+        if (self.xdg_output_manager_id == 0 or slot.object_id == 0 or slot.xdg_output_id != 0) return;
+        slot.xdg_output_id = self.allocId();
+        try self.sendArgs(
+            self.xdg_output_manager_id,
+            zxdg_output_manager_v1_request_get_xdg_output,
+            &.{ slot.xdg_output_id, slot.object_id },
+        );
+    }
+
+    fn handleXdgOutputEvent(slot: *OutputSlot, opcode: u16, payload: []const u8) void {
+        switch (opcode) {
+            zxdg_output_v1_event_logical_position => if (payload.len >= 8) {
+                slot.logical_x = readI32(payload[0..4]);
+                slot.logical_y = readI32(payload[4..8]);
+            },
+            zxdg_output_v1_event_logical_size => if (payload.len >= 8) {
+                slot.logical_w = readI32(payload[0..4]);
+                slot.logical_h = readI32(payload[4..8]);
+            },
+            zxdg_output_v1_event_name => {
+                var p = Parser{ .buf = payload };
+                const text = p.readString() catch return;
+                if (text.len > slot.name_buf.len) return;
+                @memcpy(slot.name_buf[0..text.len], text);
+                slot.name_len = @intCast(text.len);
+            },
+            else => {},
+        }
+    }
+
+    /// #932 — 이름이 `output_name` 인 모니터의 전역 논리 사각형. 이름을 못 받은 세션
+    /// (`zxdg_output_v1` 1 판) 은 모니터가 하나일 때만 그 모니터로 본다.
+    fn outputLogicalRect(self: *const Client, output_name: []const u8) ?plasma_placement.Rect {
+        var only: ?*const OutputSlot = null;
+        var known: usize = 0;
+        for (&self.outputs) |*slot| {
+            if (slot.xdg_output_id == 0 or slot.logical_w <= 0 or slot.logical_h <= 0) continue;
+            known += 1;
+            only = slot;
+            if (slot.name_len != 0 and std.mem.eql(u8, slot.name(), output_name))
+                return .{ .x = slot.logical_x, .y = slot.logical_y, .w = slot.logical_w, .h = slot.logical_h };
+        }
+        const slot = only orelse return null;
+        if (known != 1 or slot.name_len != 0) return null;
+        return .{ .x = slot.logical_x, .y = slot.logical_y, .w = slot.logical_w, .h = slot.logical_h };
+    }
+
+    /// #932 — KWin 이 알려 준 배치 영역의 크기 (`configure_bounds`) 로 `placed_area` 를 맞추고 자리를
+    /// 다시 보낸다. 첫 buffer 를 commit 하기 전이라 창은 맞춘 자리에 처음 뜬다. 이유와 규칙은
+    /// `plasma_placement.fitToPlacementBounds` 에 있다.
+    ///
+    /// cover 전체화면은 건너뛴다 — 자리와 크기를 KWin 이 정한다.
+    fn fitPlacedAreaToBounds(self: *Client) !void {
+        if (self.plasma_surface_id == 0 or self.fullscreen_mode == .cover) return;
+        const output = self.outputLogicalRect(self.placed_output_name_buf[0..self.placed_output_name_len]) orelse {
+            log.appendLineVerbose("placement", "output rect unknown — keeping the plasmashell area (#932)", .{});
+            return;
+        };
+        const fitted = plasma_placement.fitToPlacementBounds(output, self.placed_panel_area, self.placed_bounds_w, self.placed_bounds_h);
+        if (std.meta.eql(fitted, self.placed_area)) return;
+        log.appendLineVerbose("placement", "area fitted to KWin bounds {d}x{d} on output {d},{d} {d}x{d}: {d},{d} {d}x{d} -> {d},{d} {d}x{d} (#932)", .{
+            self.placed_bounds_w,     self.placed_bounds_h,
+            output.x,                 output.y,
+            output.w,                 output.h,
+            self.placed_panel_area.x, self.placed_panel_area.y,
+            self.placed_panel_area.w, self.placed_panel_area.h,
+            fitted.x,                 fitted.y,
+            fitted.w,                 fitted.h,
+        });
+        self.placed_area = fitted;
+        try self.sendPlacedGeometry();
+    }
+
+    /// #932 — 일반 창의 자리를 보내고 (다음 commit 에 적용된다) 크기를 맞춘다.
+    fn sendPlacedGeometry(self: *Client) !void {
+        const rect = self.placedRectIn(self.placed_area);
+        // cover 전체화면의 자리는 KWin 이 정한다 (화면 전부). 우리 자리를 함께 보내면 전체화면 창이
+        // 그 자리로 옮겨질 수 있다 — 두 요청이 적용되는 순서를 프로토콜이 정하지 않는다.
+        if (self.fullscreen_mode != .cover) try self.sendArgs(
+            self.plasma_surface_id,
+            org_kde_plasma_surface_request_set_position,
+            &.{ @bitCast(rect.x), @bitCast(rect.y) },
+        );
+        self.setPlacedLogicalSize(rect.w, rect.h);
+        log.appendLineVerbose("wayland", "placed toplevel geometry {d},{d} {d}x{d} (logical) in area {d},{d} {d}x{d} scale={d}/120 buffer={d}x{d} (#932)", .{
+            rect.x,
+            rect.y,
+            rect.w,
+            rect.h,
+            self.placed_area.x,
+            self.placed_area.y,
+            self.placed_area.w,
+            self.placed_area.h,
+            self.preferred_scale,
+            self.window_width,
+            self.window_height,
+        });
+    }
+
+    /// #932 — 일반 창의 논리 크기를 정하고 buffer 크기를 지금 배율로 맞춘다.
+    fn setPlacedLogicalSize(self: *Client, logical_w: i32, logical_h: i32) void {
+        self.placed_logical_w = logical_w;
+        self.placed_logical_h = logical_h;
+        self.pending_width = self.logicalToPhysicalSize(logical_w);
+        self.pending_height = self.logicalToPhysicalSize(logical_h);
+        self.applyPendingSize();
+    }
+
+    /// xdg-shell toplevel 경로 — 일반 창이다. 두 경우에 쓴다.
+    ///
+    ///   - compositor 가 `zwlr_layer_shell_v1` 을 안 내주거나 우리가 안 쓴다 (GNOME · Cinnamon · sway).
+    ///     자리 · 크기는 셸 확장이나 compositor 가 정한다. `placed_area` 가 `null` 이다.
+    ///   - #932 — KWin 에서 본 창을 다른 창들과 같은 줄에 세운다. 자리와 크기를 우리가 정한다:
+    ///     자리는 `org_kde_plasma_surface.set_position` (전역 논리 좌표) 이고, 크기는 KWin 이 첫
+    ///     configure 를 0x0 ("앱이 정해라") 으로 보내므로 우리 값이 그대로 쓰인다. 작업 표시줄과
+    ///     Alt+Tab 에는 나오지 않게 한다 — 드롭다운 터미널은 hotkey 로 부른다.
+    ///
+    /// **plasma-shell 은 Plasma 자신의 부품을 위한 프로토콜이다** (정의 파일: *"Regular clients must
+    /// not use this protocol"*). 그래도 쓰는 것은, 일반 창의 자리를 앱이 요청하는 표준
+    /// (`xx-zones`) 을 KWin 이 아직 구현하지 않았기 때문이다. Yakuake 가 같은 방법을 쓴다. 이유와
+    /// 표준이 들어온 뒤의 계획은 SPEC §3 의 z-order 노트에 있다.
+    fn createXdgToplevel(self: *Client, placed_area: ?plasma_placement.Rect) !void {
         self.xdg_surface_id = self.allocId();
         try self.sendArgs(self.wm_base_id, 2, &.{ self.xdg_surface_id, self.surface_id });
         self.toplevel_id = self.allocId();
@@ -2854,12 +3140,67 @@ const Client = struct {
         const app_id = try instance_identity.appIdForCurrentRole(&app_id_buf);
         try self.sendString(self.toplevel_id, 2, title);
         try self.sendString(self.toplevel_id, 3, app_id);
+        if (placed_area) |area| {
+            // toplevel 을 만든 뒤에 붙인다 — KWin 은 그 순간의 창에 이 객체를 잇는다.
+            self.placed_area = area;
+            self.placed_panel_area = area;
+            self.placed_bounds_pending = false;
+            // 일반 창에는 물러날 층이 없다. layer-shell 창이던 때의 표시를 남기지 않는다 (#929).
+            self.layer_yielded = false;
+            self.plasma_surface_id = self.allocId();
+            try self.sendArgs(
+                self.plasma_shell_id,
+                org_kde_plasma_shell_request_get_surface,
+                &.{ self.plasma_surface_id, self.surface_id },
+            );
+            try self.sendArgs(self.plasma_surface_id, org_kde_plasma_surface_request_set_skip_taskbar, &.{1});
+            try self.sendArgs(self.plasma_surface_id, org_kde_plasma_surface_request_set_skip_switcher, &.{1});
+            try self.sendPlacedGeometry();
+            // cover 전체화면은 KWin 에 맡긴다 — 패널까지 덮는 것은 전체화면 창뿐이다. 크기는 첫
+            // configure 로 온다.
+            if (self.fullscreen_mode == .cover)
+                try self.sendArgs(self.toplevel_id, xdg_toplevel_request_set_fullscreen, &.{0});
+        }
         try self.sendNoArgs(self.surface_id, 6);
-        log.appendLineVerbose("wayland", "shell objects (xdg) surface_id={} xdg_surface_id={} toplevel_id={}", .{
+        log.appendLineVerbose("wayland", "shell objects (xdg) surface_id={} xdg_surface_id={} toplevel_id={} plasma_surface_id={}", .{
             self.surface_id,
             self.xdg_surface_id,
             self.toplevel_id,
+            self.plasma_surface_id,
         });
+    }
+
+    /// 본 창의 첫 buffer 를 commit 했다. #932 — KWin 의 일반 창이면 포커스 요청을 예약한다
+    /// (`requestPlacedFocus`). 물러나 있던 layer-shell 창을 대신해 뜨는 중이면 예약하지 않는다 —
+    /// 사용자는 다른 창에서 일하고 있다 (#929).
+    fn noteMainMapped(self: *Client) void {
+        if (self.mapped) return;
+        self.mapped = true;
+        self.placed_focus_pending = self.plasma_surface_id != 0 and !self.swapping_yielded;
+    }
+
+    /// #932 — 방금 뜬 일반 창에 포커스를 요청한다. 첫 그림의 frame callback 에서 부른다.
+    ///
+    /// 새 창은 뜨면서 포커스를 받는 것이 기본이지만, 포커스 뺏기 방지 설정이 보통 (Medium) 이상이면
+    /// KWin 이 새 창을 활성 창의 **아래**에 놓는다 (`Workspace::addWaylandWindow` 의
+    /// `restackWindowUnderActive`). hotkey 로 부른 창이 다른 창 뒤에 뜨면 안 되므로
+    /// `set_panel_takes_focus` 를 켠다 — KWin 은 그 값이 **바뀌는 순간** 창을 올리고 활성화하고
+    /// (`XdgToplevelWindow::installPlasmaShellSurface`), 이 길은 포커스 뺏기 방지를 거치지 않는다.
+    ///
+    /// **commit 직후가 아니라 frame callback 에서 보낸다.** KWin 은 GPU 가 buffer 를 다 그릴 때까지
+    /// commit 의 적용을 미루고 (`Transaction::commit` 의 `watchDmaBuf`), 그 전에 온 요청은 "아직 안 뜬
+    /// 창" 이라 버린다 (`Workspace::requestFocus` 의 `wantsInput`). commit 직후에 보냈더니 포커스 뺏기
+    /// 방지 2 단계에서 12 번 중 10 번이 그렇게 버려졌다 (2026-12-25 가상 KWin 6.8.4). frame callback 은
+    /// 그 commit 이 적용돼 화면에 나간 뒤에 온다 — 창이 다른 창에 다 가려져 있어도 온다.
+    ///
+    /// 그 사이에 우리 다이얼로그가 떴으면 보내지 않는다 — 포커스는 다이얼로그의 것이다 (#801).
+    fn requestPlacedFocus(self: *Client) void {
+        if (!self.placed_focus_pending) return;
+        self.placed_focus_pending = false;
+        if (self.plasma_surface_id == 0 or self.dialog.active()) return;
+        self.sendArgs(self.plasma_surface_id, org_kde_plasma_surface_request_set_panel_takes_focus, &.{1}) catch |err| {
+            log.appendLine("wayland", "placed toplevel focus request failed: {s}", .{@errorName(err)});
+        };
     }
 
     /// L8-α — wlr-layer-shell drop-down surface 경로. compositor 가
@@ -2910,6 +3251,34 @@ const Client = struct {
     /// 두 경우에 아무것도 하지 않는다 — `set_layer` 가 since v2 라 v1 환경에서 보내면
     /// unknown opcode 로 protocol error 가 나고, xdg_toplevel fallback (GNOME 등) 은
     /// 애초에 항상-위가 아니라 비켜 줄 것이 없다.
+    /// #932 — 바깥 앱을 여는 일을 맡는다. KDE 의 일반 창 세션에서만 `true` 다. 포커스를 가진
+    /// 우리 표면 (본 창이나 다이얼로그) 과 마지막 입력 serial 로 토큰을 요청하고, done 이벤트
+    /// (`handleEvent`) 에서 `XDG_ACTIVATION_TOKEN` 과 함께 연다.
+    ///
+    /// roundtrip 으로 기다리지 않는다 — 부르는 자리가 이벤트 처리 안 (키 · 클릭) 이라, 거기서 다시
+    /// 읽고 dispatch 하면 처리 중인 입력 버퍼를 건드린다.
+    ///
+    /// KWin 은 포커스 뺏기 방지가 1 단계 (기본) 이상이면 토큰 없는 활성화 요청을 거절한다. 토큰이
+    /// 있으면 이미 떠 있던 편집기도 앞으로 온다 (#932 실측 — 가상 KWin · `xdg-open` → kate).
+    fn requestExternalOpen(self: *Client, path: []const u8) bool {
+        if (!self.prefersPlacedToplevel()) return false;
+        if (self.xdg_activation_id == 0 or self.seat_id == 0) return false;
+        if (self.pending_open_token_id != 0) return false;
+        const focus = self.last_keyboard_focus_surface_id;
+        if (focus == 0) return false;
+        self.pending_open_path.clearRetainingCapacity();
+        self.pending_open_path.appendSlice(self.allocator, path) catch return false;
+
+        const token_id = self.allocId();
+        self.sendNewId(self.xdg_activation_id, xdg_activation_v1_request_get_activation_token, token_id) catch return false;
+        self.sendArgs(token_id, xdg_activation_token_v1_request_set_serial, &.{ self.last_serial, self.seat_id }) catch return false;
+        self.sendArgs(token_id, xdg_activation_token_v1_request_set_surface, &.{focus}) catch return false;
+        self.sendNoArgs(token_id, xdg_activation_token_v1_request_commit) catch return false;
+        self.pending_open_token_id = token_id;
+        log.appendLineVerbose("open", "activation token requested for external open (surface={} serial={})", .{ focus, self.last_serial });
+        return true;
+    }
+
     fn yieldTopmostUntilNextShow(self: *Client) void {
         if (self.layer_surface_id == 0) return;
         if (self.caps.layer_shell.version < 2) return;
@@ -3240,7 +3609,14 @@ const Client = struct {
             return; // 다른 모드 → no-op (Win 동등)
         self.fullscreen_mode = next;
 
-        if (self.layer_surface_id != 0) {
+        if (self.plasma_surface_id != 0) {
+            // #932 — KWin 의 일반 창은 새 모드로 다시 만든다 (`createXdgToplevel` 이 모드를 읽는다).
+            // 떠 있는 창을 그 자리에서 바꾸지 않는 이유: 전체화면인 채 만들어진 창은 KWin 이 되돌아갈
+            // 자리를 모르고 (`XdgToplevelWindow::setFullScreen`), 같은 자리를 다시 보내도 옮기지
+            // 않는다 (`PlasmaShellSurfaceInterfacePrivate::apply` 가 바뀐 값만 적용한다). 여기는
+            // 이벤트 처리 안이라 예약만 한다 — main loop 가 같은 바퀴에 바꾼다.
+            self.pending_output_recreate = true;
+        } else if (self.layer_surface_id != 0) {
             self.sendLayerSurfaceLayout(false) catch |err| {
                 log.appendLine("wayland", "fullscreen relayout failed: {s}", .{@errorName(err)});
                 return;
@@ -3331,10 +3707,15 @@ const Client = struct {
     /// args 로 변환. mac `screenFrameForDock` 와 동등 시각 결과 — 4-edge anchor
     /// + size 0 + 양쪽 margin 으로 표현하고, 점유율은 margin 차이로 낸다.
     fn computeLayerLayout(self: *const Client) LayerLayout {
+        return self.layoutIn(self.screenLogicalWidth(), self.screenLogicalHeight());
+    }
+
+    /// 크기가 `sw_i` x `sh_i` (논리) 인 영역 안의 배치. layer-shell 경로는 compositor 가 알려 준
+    /// work-area 를 넣고 (`computeLayerLayout`), KWin 의 일반 창 경로 (#932) 는 plasmashell 에 물은
+    /// 영역을 넣는다 (`placedRectIn`). 두 경로가 같은 계산을 쓰는 것이 이 함수의 일이다.
+    fn layoutIn(self: *const Client, sw_i: i32, sh_i: i32) LayerLayout {
         const cfg = self.config;
         // #351 — **logical 단위로 계산한다** (layer-shell 의 native 단위).
-        const sw_i: i32 = self.screenLogicalWidth();
-        const sh_i: i32 = self.screenLogicalHeight();
         const sw_f: f32 = @floatFromInt(sw_i);
         const sh_f: f32 = @floatFromInt(sh_i);
         const off_pct = std.math.clamp(cfg.offset_percent, 0.0, 100.0);
@@ -3541,6 +3922,19 @@ const Client = struct {
                 self.window_height,
             });
         }
+        // #932 — KWin 의 일반 창은 크기를 우리가 정한다.
+        if (self.plasma_surface_id != 0) {
+            if (!self.configured) {
+                // 아직 뜨기 전이다 — KWin 은 새 창의 배율을 첫 configure 보다 먼저 보낸다
+                // (`XdgToplevelWindow::sendRoleConfigure`). 만들 때 쓴 배율이 낡았으니 자리와 크기를
+                // 새 배율로 다시 계산한다 (격자 맞춤이 배율을 탄다, #619). 자리는 첫 그림의 commit 에
+                // 함께 적용된다.
+                try self.sendPlacedGeometry();
+            } else {
+                // 떠 있는 창 — 논리 크기는 그대로고 buffer 만 새 배율로 다시 만든다.
+                self.setPlacedLogicalSize(self.placed_logical_w, self.placed_logical_h);
+            }
+        }
         // renderer scale apply — paint 가 1x layout 그리면 큰 buffer 안 작은
         // content (#210). 실패해도 default scale 로 진행.
         const renderer_scale_applied = blk: {
@@ -3744,7 +4138,25 @@ const Client = struct {
         log.appendLineVerbose("wayland", "drainSurfaceOutputs entered=[{s}] current={} picked={} (#295)", .{
             entered_buf[0..w], self.current_output_object_id, basis orelse 0,
         });
-        const chosen = basis orelse return; // 안 걸침 → 현 basis 유지
+        const chosen = basis orelse {
+            // 안 걸침 → 현 basis 유지.
+            //
+            // #932 — KWin 의 일반 창이 어느 모니터에도 걸치지 않는다 — 떠 있던 모니터가 빠졌다.
+            // KWin 은 앱이 자리를 정한 창을 옮겨 주지 않는다 (`XdgToplevelWindow::isPlaceable` 이
+            // false 라 `Window::checkWorkspacePosition` 이 건너뛴다). 그대로 두면 창이 화면 밖에서
+            // 키보드를 받는다. 사용자가 이 창에서 일하던 중이면 남은 모니터에 다시 놓는다
+            // (`drainOutputRecreate` — 모니터가 하나도 없으면 돌아올 때까지 미룬다, #859).
+            //
+            // 포커스가 없었으면 그대로 둔다. 다시 놓으면 KWin 이 새 창을 활성화해 (포커스 뺏기 방지가
+            // 낮음 이하일 때) 사용자가 일하던 창에서 포커스를 가져온다. 다음 hotkey 가 지금 모니터에
+            // 새로 띄운다 (`raisePlacedToplevel`). layer-shell 창은 compositor 가 `closed` 를 보내
+            // 같은 길로 온다 (#241).
+            if (self.plasma_surface_id != 0 and self.mapped and self.last_keyboard_focus_surface_id == self.surface_id) {
+                self.pending_output_recreate = true;
+                log.appendLine("wayland", "placed toplevel left every output while focused — placing it again (#932)", .{});
+            }
+            return;
+        };
         if (chosen == self.current_output_object_id) return; // 변화 없음
         try self.applyBasisOutput(chosen);
     }
@@ -4416,7 +4828,7 @@ const Client = struct {
                     try self.attachAndCommit(buffer.*);
                     self.logShowElapsed("commit done (reuse)");
                     buffer.released = false;
-                    self.mapped = true;
+                    self.noteMainMapped();
                     painted_frame = true;
                     return true;
                 }
@@ -4444,9 +4856,53 @@ const Client = struct {
         try self.attachAndCommit(buffer);
         self.logShowElapsed("commit done (new buf)");
         self.active_buffer = buffer;
-        self.mapped = true;
+        self.noteMainMapped();
         painted_frame = true;
         return true;
+    }
+
+    /// #932 — 숨기기 직전에 본 창의 buffer 를 맡아 둔다. `destroyShellObjects` 가 버리지 않게
+    /// 목록에서 뺀다. 표면이 없어지면 compositor 가 놓아 주고, 그 통보는 `handleBufferEvent` 가 받는다.
+    fn stashBuffersForNextShow(self: *Client) void {
+        if (self.active_buffer) |buffer| {
+            self.active_buffer = null;
+            self.stashed_buffers.append(self.allocator, buffer) catch {
+                self.destroyBufferObject(buffer.id);
+                var owned = buffer;
+                owned.deinit();
+            };
+        }
+        for (self.retired_buffers.items) |buffer| {
+            self.stashed_buffers.append(self.allocator, buffer) catch {
+                self.destroyBufferObject(buffer.id);
+                var owned = buffer;
+                owned.deinit();
+            };
+        }
+        self.retired_buffers.clearRetainingCapacity();
+    }
+
+    /// #932 — 맡아 둔 buffer 가운데 compositor 가 놓아 준 것만 재사용 목록에 넣는다. 아직 잡혀 있는
+    /// 것은 버린다 — 들고 있으면 크기당 buffer 수 한도 (`max_buffers_per_size`) 를 채워, 끝내 놓아
+    /// 주지 않을 때 새 buffer 를 못 만든다. 크기가 달라진 것은 다음 redraw 가 버린다.
+    fn restoreStashedBuffers(self: *Client) void {
+        if (self.stashed_buffers.items.len == 0) return;
+        var reused: usize = 0;
+        var dropped: usize = 0;
+        for (self.stashed_buffers.items) |buffer| {
+            if (buffer.released) {
+                if (self.retired_buffers.append(self.allocator, buffer)) |_| {
+                    reused += 1;
+                    continue;
+                } else |_| {}
+            }
+            self.destroyBufferObject(buffer.id);
+            var owned = buffer;
+            owned.deinit();
+            dropped += 1;
+        }
+        self.stashed_buffers.clearRetainingCapacity();
+        log.appendLineVerbose("wayland", "stashed buffers: {d} reusable, {d} dropped (#932)", .{ reused, dropped });
     }
 
     fn retireActiveBuffer(self: *Client) !void {
@@ -5851,6 +6307,7 @@ const Client = struct {
             // start.
             self.logShowElapsed("first frame done");
             self.show_timer = null;
+            self.requestPlacedFocus();
             return;
         }
         if (id == self.shm_id and opcode == 0 and payload.len >= 4) {
@@ -5974,6 +6431,14 @@ const Client = struct {
             try self.handleOutputEvent(slot, opcode, payload);
             return;
         }
+        if (self.xdg_output_manager_id != 0) {
+            for (&self.outputs) |*slot| {
+                if (slot.xdg_output_id != 0 and slot.xdg_output_id == id) {
+                    handleXdgOutputEvent(slot, opcode, payload);
+                    return;
+                }
+            }
+        }
         // #295 — main surface 의 enter/leave (surface 가 걸친 output 알림). 여기선
         // entered 집합만 갱신하고 basis 판정은 batch 종료 후 drainSurfaceOutputs 로
         // 미룬다 — 한 batch 에 여러 enter 가 와도 중간값으로 recreate 예약하지 않게.
@@ -5992,6 +6457,16 @@ const Client = struct {
         // get_activation_token 후 한 번만 도착. payload = length(u32) + utf8
         // bytes + padding. dismissDialog 의 roundtrip 가 done event 받을 때까지
         // pump → 이후 activate(token, main_surface) 송신.
+        // #932 — 바깥 앱을 열려고 요청한 토큰. 받은 값을 환경변수로 넘겨 연다.
+        if (self.pending_open_token_id != 0 and id == self.pending_open_token_id and opcode == xdg_activation_token_v1_event_done) {
+            var p = Parser{ .buf = payload };
+            const token: ?[]const u8 = p.readString() catch null;
+            log.appendLineVerbose("open", "activation token received (len={}) — opening", .{if (token) |t| t.len else 0});
+            system_open.openWithActivationToken(self.rt, self.allocator, self.pending_open_path.items, token);
+            self.sendNoArgs(id, xdg_activation_token_v1_request_destroy) catch {};
+            self.pending_open_token_id = 0;
+            return;
+        }
         if (self.pending_activation_token_id != 0 and id == self.pending_activation_token_id and opcode == xdg_activation_token_v1_event_done) {
             var p = Parser{ .buf = payload };
             const token = p.readString() catch return;
@@ -6024,6 +6499,15 @@ const Client = struct {
             try self.handleToplevelConfigure(payload);
             return;
         }
+        if (self.toplevel_id != 0 and id == self.toplevel_id and opcode == xdg_toplevel_event_configure_bounds) {
+            // #932 — 뒤따르는 `xdg_surface.configure` 에서 쓴다 (`fitPlacedAreaToBounds`).
+            if (payload.len >= 8 and self.plasma_surface_id != 0) {
+                self.placed_bounds_w = readI32(payload[0..4]);
+                self.placed_bounds_h = readI32(payload[4..8]);
+                self.placed_bounds_pending = true;
+            }
+            return;
+        }
         if (self.toplevel_id != 0 and id == self.toplevel_id and opcode == 1) {
             // #241 — hide 상태의 close 는 사용자 Alt+F4 가 아니라 compositor 측
             // 이벤트(output 변화 등). xdg_toplevel.close 는 권고일 뿐이고 surface 는
@@ -6046,10 +6530,17 @@ const Client = struct {
             // 신호 — 이전 frame callback 이 fire 안 했을 수도 있으므로 reset.
             self.awaiting_frame = false;
             self.frame_callback_id = 0;
+            if (self.placed_bounds_pending) {
+                self.placed_bounds_pending = false;
+                try self.fitPlacedAreaToBounds();
+            }
             self.applyPendingSize();
             if (self.viewport_id != 0 and self.window_width > 0 and self.window_height > 0) {
-                const dw: u32 = @intCast(self.physicalToLogical(self.window_width));
-                const dh: u32 = @intCast(self.physicalToLogical(self.window_height));
+                // #932 — KWin 의 일반 창은 논리 크기를 안다. 물리 크기에서 되돌려 계산하면 내림이라
+                // 1 논리 px 작아질 수 있다 (논리 801 · 1.25x → 물리 1001 → 800).
+                const placed = self.plasma_surface_id != 0 and self.placed_logical_w > 0 and self.placed_logical_h > 0;
+                const dw: u32 = @intCast(if (placed) self.placed_logical_w else self.physicalToLogical(self.window_width));
+                const dh: u32 = @intCast(if (placed) self.placed_logical_h else self.physicalToLogical(self.window_height));
                 try self.sendArgs(
                     self.viewport_id,
                     wp_viewport_request_set_destination,
@@ -8996,8 +9487,22 @@ const Client = struct {
         if (payload.len < 12) return error.WaylandBadMessage;
         // xdg-shell configure 의 width/height = *logical pixel* (compositor 단위).
         // 우리 내부 단위는 physical 이라 변환.
-        self.pending_width = self.logicalToPhysicalSize(readI32(payload[0..4]));
-        self.pending_height = self.logicalToPhysicalSize(readI32(payload[4..8]));
+        const logical_w = readI32(payload[0..4]);
+        const logical_h = readI32(payload[4..8]);
+        // #932 — KWin 의 일반 창은 논리 크기를 따로 든다 (`placed_logical_w`). 0x0 은 "앱이 정해라"
+        // 라 계산해 둔 크기를 그대로 쓰고, 크기가 오면 (cover 전체화면 · 사용자가 KWin 으로 창 크기를
+        // 바꿈) 그 값을 따른다. 물리 크기는 지금 배율로 다시 계산한다 — 배율 이벤트가 먼저 온다.
+        if (self.plasma_surface_id != 0) {
+            if (logical_w > 0 and logical_h > 0) {
+                self.placed_logical_w = logical_w;
+                self.placed_logical_h = logical_h;
+            }
+            self.pending_width = self.logicalToPhysicalSize(self.placed_logical_w);
+            self.pending_height = self.logicalToPhysicalSize(self.placed_logical_h);
+            return;
+        }
+        self.pending_width = self.logicalToPhysicalSize(logical_w);
+        self.pending_height = self.logicalToPhysicalSize(logical_h);
     }
 
     fn handleBufferEvent(self: *Client, id: u32, opcode: u16) bool {
@@ -9011,6 +9516,13 @@ const Client = struct {
         }
 
         for (self.retired_buffers.items) |*buffer| {
+            if (buffer.id == id) {
+                buffer.released = true;
+                return true;
+            }
+        }
+
+        for (self.stashed_buffers.items) |*buffer| {
             if (buffer.id == id) {
                 buffer.released = true;
                 return true;
@@ -9073,6 +9585,7 @@ const Client = struct {
                     return;
                 };
                 if (self.output_id == 0) self.output_id = slot.object_id;
+                self.attachXdgOutput(slot) catch {};
                 log.appendLine("wayland", "wl_output bound after hotplug name={} object_id={} (#241/#295)", .{ slot.global_name, slot.object_id });
             }
         }
@@ -9117,6 +9630,7 @@ const Client = struct {
             return;
         };
         const removed_object_id = slot.object_id;
+        if (slot.xdg_output_id != 0) self.sendNoArgs(slot.xdg_output_id, zxdg_output_v1_request_destroy) catch {};
         slot.* = .{};
         self.output_topology_pending = true;
         if (self.current_output_object_id == removed_object_id) self.current_output_object_id = 0;
@@ -9623,10 +10137,32 @@ const Client = struct {
     fn handleActivatedToggle(self: *Client) !void {
         if (self.hotkeyRaises()) {
             log.logToggleRaise();
+            if (self.plasma_surface_id != 0) return self.raisePlacedToplevel();
             // 이미 포커스가 있으면 (바깥 앱을 띄우며 비켜 준 직후, #655) 층만 올린다.
             return self.raiseMainLayer(self.last_keyboard_focus_surface_id != self.surface_id);
         }
         return self.toggleVisible();
+    }
+
+    /// #932 — KWin 의 일반 창을 앞으로 가져온다. **새 창을 띄우고 옛 창을 없앤다**
+    /// (`swapMainSurfaceSeamless` — 새 창이 그려진 뒤에 옛 창을 없애 빈 순간이 없다).
+    ///
+    /// 떠 있는 창을 그대로 활성화하지 않는 이유는 가상 데스크톱이다. 일반 창은 뜬 데스크톱에만
+    /// 있고, KWin 은 다른 데스크톱의 창을 활성화하면 기본 설정에서 **그 데스크톱으로 화면을 넘긴다**
+    /// (`Workspace::activateWindow` 의 `SwitchToOtherDesktop`). 새 창은 지금 데스크톱 · 커서가 있는
+    /// 모니터에 뜬다 — 같은 데스크톱에서 뒤에 있었든 다른 데스크톱에 있었든 결과가 같다.
+    /// 포커스는 새 창의 첫 그림이 나간 뒤에 요청한다 (`requestPlacedFocus`).
+    ///
+    /// hotkey 는 이벤트 처리 밖에서 온다 (toggle 소켓 · D-Bus) — 여기서 바로 바꿔도 된다. D-Bus 로
+    /// 온 hotkey 는 main loop 의 `drainOutputRecreate` 보다 뒤라, 예약만 하면 다음 사건까지 밀린다.
+    fn raisePlacedToplevel(self: *Client) void {
+        // 출력이 하나도 없으면 만들지 않는다 (#859). 모니터가 돌아온 뒤 다시 누르면 된다.
+        if (!self.hasBoundOutput()) {
+            log.appendLine("toggle", "raise skipped — no output (#859)", .{});
+            return;
+        }
+        self.show_timer = .start(self.rt);
+        self.swapMainSurfaceSeamless();
     }
 
     fn hotkeyRaises(self: *Client) bool {
@@ -9635,6 +10171,9 @@ const Client = struct {
         if (self.pending_initial_show or self.initial_show_running or self.sessionAwaitsGrid()) return false;
         // 키보드가 없으면 포커스를 알 수 없다 — 예전처럼 숨긴다.
         if (self.keyboard_id == 0) return false;
+        // #932 — KWin 의 일반 창은 포커스가 없으면 앞으로 가져온다. 다른 창 뒤에 있거나, 다른 가상
+        // 데스크톱에 있거나, 사용자가 최소화했다.
+        if (self.plasma_surface_id != 0) return self.last_keyboard_focus_surface_id != self.surface_id;
         if (!self.layerFollowsFocus()) return false;
         // 물러나 있으면 지금의 데스크톱 설정과 상관없이 앞으로 가져온다 (물러난 뒤에 설정을 바꿨을 수 있다).
         if (self.layer_yielded) return true;
@@ -9762,13 +10301,18 @@ const Client = struct {
             log.appendLineVerbose("toggle", "hide — asked the compositor to minimize (shell extension restores it, #877)", .{});
             return;
         }
-        if (kwinCompositor(self.rt)) {
+        // #932 — 그 워크어라운드는 layer-shell 창의 것이다. 일반 창으로 놓는 세션은 창을 없앤다 —
+        // 다음에 보일 때 그 순간의 가상 데스크톱 · 모니터 · 패널에 맞춰 새로 만든다. layer-shell 로
+        // 물러선 창 (영역을 못 물은 한 번) 도 없애서, 다음에는 일반 창으로 뜰 기회를 준다.
+        if (kwinCompositor(self.rt) and self.layer_surface_id != 0 and !self.prefersPlacedToplevel()) {
             try self.unmapShellObjects();
             self.surface_hidden = true;
             // per-toggle — verbose (#197 Option B, 3 플랫폼 공통 category "toggle").
             log.appendLineVerbose("toggle", "hide — unmapped shell objects (#205 KWin 503121 workaround)", .{});
             return;
         }
+        // #932 — 일반 창은 다음에 보일 때 buffer 를 다시 쓴다.
+        if (self.plasma_surface_id != 0) self.stashBuffersForNextShow();
         try self.destroyShellObjects();
         self.surface_hidden = true;
         log.appendLineVerbose("toggle", "hide — destroyed shell objects (recreate path)", .{});
@@ -9862,6 +10406,16 @@ const Client = struct {
             try self.sendNoArgs(self.xdg_surface_id, 0);
             self.xdg_surface_id = 0;
         }
+        // #932 — plasma surface 도 wl_surface 에 붙은 객체라 그보다 먼저 놓는다.
+        if (self.plasma_surface_id != 0) {
+            try self.sendNoArgs(self.plasma_surface_id, org_kde_plasma_surface_request_destroy);
+            self.plasma_surface_id = 0;
+            // #295 — 표면이 없어지면 모니터 소속도 무효다. 남겨 두면 다른 모니터에 다시 띄워도 옛
+            // 모니터를 기준으로 삼는다 (다이얼로그 크기 · 주사율 로그). KWin 의 layer-shell 창은
+            // 숨길 때 `unmapShellObjects` 가 같은 일을 했다 — 일반 창은 숨길 때 이 길로 온다.
+            for (&self.outputs) |*s| s.entered = false;
+        }
+        self.placed_focus_pending = false; // 그 창의 frame callback 은 이제 오지 않는다
         // fractional scaling — viewport + fractional_scale_v1 destroy. surface
         // 보다 먼저 destroy (둘 다 surface 의 extension 이라 surface 보다 nested).
         if (self.viewport_id != 0) {
@@ -10177,6 +10731,7 @@ const Client = struct {
         const old_fractional_scale_id = self.fractional_scale_id;
         const old_xdg_surface_id = self.xdg_surface_id;
         const old_toplevel_id = self.toplevel_id;
+        const old_plasma_surface_id = self.plasma_surface_id;
         var old_active = self.active_buffer;
         var old_retired = self.retired_buffers;
 
@@ -10188,6 +10743,8 @@ const Client = struct {
         self.fractional_scale_id = 0;
         self.xdg_surface_id = 0;
         self.toplevel_id = 0;
+        self.plasma_surface_id = 0;
+        self.placed_focus_pending = false;
         self.active_buffer = null;
         self.retired_buffers = .empty;
         self.configured = false;
@@ -10232,6 +10789,7 @@ const Client = struct {
         if (old_layer_surface_id != 0) self.sendNoArgs(old_layer_surface_id, zwlr_layer_surface_v1_request_destroy) catch {};
         if (old_toplevel_id != 0) self.sendNoArgs(old_toplevel_id, 0) catch {};
         if (old_xdg_surface_id != 0) self.sendNoArgs(old_xdg_surface_id, 0) catch {};
+        if (old_plasma_surface_id != 0) self.sendNoArgs(old_plasma_surface_id, org_kde_plasma_surface_request_destroy) catch {};
         if (old_viewport_id != 0) self.sendNoArgs(old_viewport_id, wp_viewport_request_destroy) catch {};
         if (old_fractional_scale_id != 0) self.sendNoArgs(old_fractional_scale_id, wp_fractional_scale_v1_request_destroy) catch {};
         if (old_surface_id != 0) self.sendNoArgs(old_surface_id, 0) catch {};
@@ -10254,7 +10812,8 @@ const Client = struct {
     /// 경로로 안 온다(handleEvent 의 toplevel close 분기에서 hidden 무시).
     fn drainOutputRecreate(self: *Client) void {
         if (!self.pending_output_recreate) return;
-        if (self.layer_surface_id == 0) {
+        // #932 — KWin 의 일반 창도 여기서 다시 만든다 (전체화면 전환 — `toggleFullscreen`).
+        if (self.layer_surface_id == 0 and self.plasma_surface_id == 0) {
             self.pending_output_recreate = false;
             self.output_recreate_deferred = false;
             return;
@@ -11249,6 +11808,9 @@ const Client = struct {
     /// 그냥 버리지 않는다 — 이 안내는 사용자가 놓치면 증상만 남는다).
     fn drainConfigNotice(self: *Client) void {
         if (self.dialog.active()) return;
+        // #932 — 방금 뜬 일반 창의 포커스 요청이 먼저 나가야 한다 (`showMainBeforeNewInstancePrompt` 와
+        // 같은 이유). 다음 바퀴 — 첫 frame callback 뒤 — 에 낸다.
+        if (self.placed_focus_pending) return;
         if (self.pending_config_notice) |notice| {
             self.pending_config_notice = null;
             config_mod.showLoadNoticeText(self.rt, notice);
@@ -11507,7 +12069,10 @@ const Client = struct {
         }
 
         var timer: Timer = .start(self.rt);
-        while (self.running and !self.mapped and timer.read() < 5 * std.time.ns_per_s) {
+        // #932 — KWin 의 일반 창은 포커스 요청이 나갈 때까지 (첫 frame callback) 더 기다린다. 안내가
+        // 먼저 뜨면 그 요청을 보내지 않아서 (`requestPlacedFocus`), 포커스 뺏기 방지 2 단계 이상에서
+        // 본 창이 다른 창 뒤에 남는다.
+        while (self.running and (!self.mapped or self.placed_focus_pending) and timer.read() < 5 * std.time.ns_per_s) {
             // #521 — 여기는 5 초 상한이 있어 신호를 영원히 삼키지는 않지만, 로그아웃을
             // 최대 5 초 늦출 이유가 없다. 빠져나가면 아래 `!self.mapped` 가 걸려 새 instance
             // prompt 를 접는다 — `running` 이 이미 false 라 곧 종료 경로로 간다.
@@ -12082,6 +12647,15 @@ fn fillBuffer(memory: []u8, width: i32, height: i32, stride: i32) void {
 /// `showConfigNotice` 의 콜백이 ctx 를 받지 않아 (세 host 공용 시그니처) 여기에 둔다.
 /// 그 호출이 동기라 **그 동안만** 살아 있고, 부르는 쪽이 `defer` 로 비운다.
 var g_notice_client: ?*Client = null;
+
+/// #932 — `system_open.linux_deferred_open` 훅이 Client 를 찾는 자리. 그 훅은 세 OS 공용
+/// 호출부 (`app_actions` · `link` · config 안내) 가 ctx 없이 부른다. `run` 이 채우고 `deinit` 이 비운다.
+var g_open_client: ?*Client = null;
+
+fn deferredOpenHook(path: []const u8) bool {
+    const c = g_open_client orelse return false;
+    return c.requestExternalOpen(path);
+}
 
 fn yieldTopmostForNotice() void {
     if (g_notice_client) |c| c.yieldTopmostUntilNextShow();
