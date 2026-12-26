@@ -54,6 +54,8 @@ if [ "${1:-}" = --inner ]; then
   MODE=$2 W=$3 RESULT=0
   OUTPUTS=1; [ "$MODE" = multi ] && OUTPUTS=2
   export WAYLAND_DISPLAY=wl-kdetop
+  # 시험용 D-Bus 는 이 주소를 모르는 채로 서비스를 띄운다. 알리지 않으면 포털 · ksecretd 가 화면을 못 찾고 abort 한다.
+  dbus-update-activation-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP
   KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 QT_FORCE_STDERR_LOGGING=1 QT_LOGGING_RULES='js.debug=true' \
     kwin_wayland --virtual --width "$KWIN_W" --height "$KWIN_H" --output-count $OUTPUTS --no-lockscreen --no-kactivities --socket $WAYLAND_DISPLAY > "$W/shell.log" 2>&1 & SHELL_PID=$!
   kw() { gdbus call --session --dest org.kde.KWin --object-path "$1" --method "$2" "${@:3}" 2>&1; }
@@ -441,7 +443,7 @@ BIN=$ROOT/zig-out/bin/tildaz
 [ "${1:-}" = --bin ] && { BIN=$(readlink -f "$2"); shift 2; }
 [ $# = 0 ] || { sed -n 2,43p "$0"; exit 2; }
 [ -x "$BIN" ] || { echo "빌드가 없다: $BIN" >&2; exit 1; }
-for t in kwin_wayland kscreen-doctor kreadconfig6 foot gdbus dbus-run-session python3; do command -v $t > /dev/null || { echo "없다: $t" >&2; exit 1; }; done
+for t in kwin_wayland kscreen-doctor kreadconfig6 foot gdbus dbus-run-session dbus-update-activation-environment python3; do command -v $t > /dev/null || { echo "없다: $t" >&2; exit 1; }; done
 
 if [ $MODE = all ]; then # 전부 — 회차마다 한 줄로 요약한다
   FAILED=0 TOTAL=0

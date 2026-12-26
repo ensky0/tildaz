@@ -2251,12 +2251,15 @@ grim shot.png                                                          # sway �
   - **가상 KWin 에는 plasmashell 이 없어요.** 앱은 일반 창을 놓을 자리를 plasmashell 에 물어요. 답이 없으면 layer-shell 로
     물러서서, 일반 창을 재려던 회차가 layer-shell 을 재요. 그래서 가짜를 띄우고, 두 도구가 창의 종류부터 확인해요
     (layer-shell 창은 모든 가상 데스크톱에 있어요 — KWin 스크립트의 `onAllDesktops`).
-  - **시험용 D-Bus 세션에서 GTK4 프로그램을 띄우면 포털이 죽어 코어덤프가 쌓여요.** GTK4 는 시작할 때 포털
-    (`org.freedesktop.portal.Desktop` — 앱이 데스크톱 설정을 묻는 창구) 을 불러요. 도구는 환경을 비운 채
-    `dbus-run-session` 을 열어서, 그 D-Bus 가 띄운 `xdg-desktop-portal-kde` 와 `ksecretd` 는 화면을 못 찾고
-    abort 해요. 2026-12-26 에 가짜 패널 한 번마다 16 개씩, 사흘 동안 2,689 개 (2.9 GB) 가 쌓였어요. 화면에는
-    안 보여요. 그런 프로그램은 `GDK_DEBUG=no-portals` 로 띄워요 (`fake-panel_linux.py` 가 스스로 정해요).
-    확인은 `coredumpctl list --since today | tail` 이에요.
+  - **시험용 D-Bus 세션에는 화면 주소를 알려 줘요.** 도구는 환경을 비운 채 `dbus-run-session` 을 열고, 그 안에서
+    `WAYLAND_DISPLAY` 를 정해요. 그 D-Bus 는 그 주소를 모르는 채로 서비스를 띄워요. 그래서 포털
+    (`org.freedesktop.portal.Desktop` — 앱이 데스크톱 설정을 묻는 창구) 의 `xdg-desktop-portal-kde` 와 `ksecretd` 가
+    화면을 못 찾고 abort 해요. 화면에는 안 보이고 코어덤프만 쌓여요. 2026-12-26 에 GTK4 인 가짜 패널 한 번마다
+    16 개씩, 사흘 동안 2,689 개 (2.9 GB) 가 쌓였어요. Qt 인 Spectacle 도 같았어요 (#931).
+    - `export WAYLAND_DISPLAY=…` 바로 뒤에 `dbus-update-activation-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP` 를
+      불러요. 두 도구 (`kde-toplevel-check` · `raise-check kde`) 가 그렇게 해요.
+    - 가짜 패널은 포털을 아예 안 불러요 (`GDK_DEBUG=no-portals` — `fake-panel_linux.py` 가 스스로 정해요).
+    - 확인은 `coredumpctl list --since today | tail` 이에요.
   - **가상 출력의 배율은 `--scale` 로 안 바뀌어요.** KWin 의 출력 설정이 1 로 되돌려요. 뜬 뒤에
     `kscreen-doctor output.Virtual-0.scale.1.5` 로 바꿔요. 모니터 둘은 `--output-count 2` 이고, 끄고 켜기는
     `kscreen-doctor output.Virtual-1.disable` · `.enable` 이에요.

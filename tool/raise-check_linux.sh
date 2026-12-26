@@ -40,6 +40,8 @@ DE=${1:-}; case "$DE" in kde | gnome | cinnamon | cosmic | hyprland | sway) shif
 if [ $DE = kde ] && [ "${1:-}" = --inner ]; then
   W=$2 BIN=$3 RESULT=0
   export WAYLAND_DISPLAY=wl-raise
+  # 시험용 D-Bus 는 이 주소를 모르는 채로 서비스를 띄운다. 알리지 않으면 포털 · ksecretd 가 화면을 못 찾고 abort 한다.
+  dbus-update-activation-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP
   KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 QT_FORCE_STDERR_LOGGING=1 QT_LOGGING_RULES='js.debug=true' \
     kwin_wayland --virtual --width 1600 --height 900 --no-lockscreen --no-kactivities --socket $WAYLAND_DISPLAY > "$W/shell.log" 2>&1 & SHELL_PID=$!
   kw() { gdbus call --session --dest org.kde.KWin --object-path "$1" --method "$2" "${@:3}" 2>&1; }
